@@ -482,6 +482,70 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	});
 });
 
+/**
+ * Desempenho por modelo de post (teste A/B) e cliques por hora do dia.
+ * Clique/venda são atribuídos ao post mais recente daquele link (oferta+canal)
+ * enviado antes dele.
+ */
+routerAdd('GET', '/api/app/desempenho', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	const dias = Math.min(90, Math.max(1, Number(e.request.url.query().get('dias') || 30)));
+	const desde = u.dataPB(Date.now() - dias * 86400000);
+	const posts = e.app.findRecordsByFilter('posts', "status = 'enviado' && enviado_em >= {:d}", 'enviado_em', 20000, 0, { d: desde });
+	const nomes = {};
+	for (const m of e.app.findRecordsByFilter('modelos', '', '', 500, 0)) nomes[m.id] = m.getString('nome');
+	const porLink = {};
+	const porOfertaGrupo = {};
+	const stats = {};
+	const chave = (p) => {
+		const nome = nomes[p.getString('modelo')] || (p.getString('texto_base') ? 'Texto editado' : 'Texto livre');
+		const n = p.getString('modelo') && p.getInt('variacao') > 0 ? `${nome} · variação ${p.getInt('variacao') + 1}` : nome;
+		if (!stats[n]) stats[n] = { modelo: n, posts: 0, cliques: 0, vendas: 0, comissao: 0 };
+		return n;
+	};
+	for (const p of posts) {
+		const k = chave(p);
+		stats[k].posts++;
+		const t = u.lerData(p, 'enviado_em').getTime();
+		const lk = p.getString('link');
+		if (lk) (porLink[lk] = porLink[lk] || []).push({ t, k });
+		const og = p.getString('oferta') + ':' + p.getString('grupo');
+		(porOfertaGrupo[og] = porOfertaGrupo[og] || []).push({ t, k });
+	}
+	const atribuir = (lista, t) => {
+		if (!lista) return null;
+		let melhor = null;
+		for (const x of lista) if (x.t <= t) melhor = x;
+		return melhor;
+	};
+	const porHora = [];
+	for (let h = 0; h < 24; h++) porHora.push({ hora: h, cliques: 0, vendas: 0 });
+	for (const c of e.app.findRecordsByFilter('cliques', 'created >= {:d}', '', 100000, 0, { d: desde })) {
+		const t = u.lerData(c, 'created');
+		porHora[t.getHours()].cliques++;
+		const x = atribuir(porLink[c.getString('link')], t.getTime());
+		if (x) stats[x.k].cliques++;
+	}
+	for (const v of e.app.findRecordsByFilter('vendas', 'cancelada = false && data_compra >= {:d}', '', 20000, 0, { d: desde })) {
+		const t = u.lerData(v, 'data_compra');
+		if (t) porHora[t.getHours()].vendas++;
+		const x = t && atribuir(porOfertaGrupo[v.getString('oferta') + ':' + v.getString('grupo')], t.getTime());
+		if (x) {
+			stats[x.k].vendas++;
+			stats[x.k].comissao += v.getFloat('comissao');
+		}
+	}
+	const modelos = Object.keys(stats)
+		.map((k) => stats[k])
+		.map((m) => Object.assign(m, { comissao: Math.round(m.comissao * 100) / 100, cliques_por_post: m.posts ? Math.round((m.cliques / m.posts) * 10) / 10 : 0 }))
+		.sort((a, b) => b.cliques_por_post - a.cliques_por_post);
+	// sugestão: as 4 horas com mais cliques (só com volume mínimo)
+	const total = porHora.reduce((a, h) => a + h.cliques, 0);
+	const picos = total >= 30 ? porHora.slice().sort((a, b) => b.cliques - a.cliques).slice(0, 4).map((h) => h.hora).sort((a, b) => a - b) : [];
+	return e.json(200, { dias, modelos, por_hora: porHora, horarios_sugeridos: picos.map((h) => (h < 10 ? '0' : '') + h + ':00') });
+});
+
 // ---------------------------------------------------------------- encurtador público
 
 routerAdd('GET', '/r/{codigo}', (e) => {

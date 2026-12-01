@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/pocketbase';
-	import { podeEditar, noPlano } from '$lib/state.svelte';
+	import { podeEditar, noPlano, ehDono, appState } from '$lib/state.svelte';
+	import { pb } from '$lib/pocketbase';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg, baixarCsv, brl, dataHoraBR } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -14,15 +15,28 @@
 	let dias = $state(30);
 	let r = $state<any>(null);
 	let sincronizando = $state(false);
+	let desemp = $state<any>(null);
 
 	async function carregar() {
 		try {
-			r = await api(`resumo?dias=${dias}`);
+			[r, desemp] = await Promise.all([api(`resumo?dias=${dias}`), api(`desempenho?dias=${dias}`)]);
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		}
 	}
 	onMount(carregar);
+
+	async function aplicarHorarios() {
+		try {
+			const cfg = await pb.collection('configuracoes').getFirstListItem('');
+			appState.config = await pb
+				.collection('configuracoes')
+				.update(cfg.id, { envio_horarios: desemp.horarios_sugeridos.join(', ') });
+			toast('Horários de pico aplicados a todos os canais (sem horário próprio).', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
 
 	async function atualizarVendas() {
 		sincronizando = true;
@@ -251,6 +265,75 @@
 			{/if}
 		</section>
 	</div>
+
+	{#if desemp}
+		<div class="mt-4 grid gap-4 lg:grid-cols-2">
+			<section class="card card-pad">
+				<h2 class="section-title mb-1">Melhores horários</h2>
+				<p class="mb-3 text-[12.5px] text-fg-dim">
+					{#if desemp.horarios_sugeridos.length}Mais cliques às <b class="text-fg">
+							{desemp.horarios_sugeridos.join(', ')}
+						</b>.{:else}Ainda sem cliques suficientes para sugerir horários.{/if}
+				</p>
+				<BarChart
+					categorias={desemp.por_hora.map((h: any) => `${h.hora}h`)}
+					rotulosEixo={desemp.por_hora.map((h: any) => (h.hora % 3 === 0 ? `${h.hora}h` : ''))}
+					series={[
+						{
+							nome: 'Cliques',
+							cor: 'var(--viz-1)',
+							valores: desemp.por_hora.map((h: any) => h.cliques)
+						}
+					]}
+					altura={180}
+					titulo="Cliques por hora do dia"
+				/>
+				{#if ehDono() && desemp.horarios_sugeridos.length}
+					<button class="btn btn-ghost btn-sm mt-2" onclick={aplicarHorarios}>
+						<Icon nome="clock" size={13} /> Usar estes horários nos canais
+					</button>
+				{/if}
+			</section>
+			<section class="card">
+				<div class="border-b border-line-soft px-5 py-3.5">
+					<h2 class="section-title">Modelos de post (teste A/B)</h2>
+					<p class="text-[12px] text-fg-dim">Qual texto traz mais cliques e vendas por post.</p>
+				</div>
+				{#if !desemp.modelos.length}
+					<EmptyState icon="modelos" title="Nenhum post enviado no período" />
+				{:else}
+					<div class="overflow-x-auto">
+						<table class="table text-[13px]">
+							<thead>
+								<tr>
+									<th>Modelo</th><th class="text-right">Posts</th><th class="text-right">
+										Cliques/post
+									</th><th class="text-right">Vendas</th><th class="text-right">Comissão</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each desemp.modelos as m, i (m.modelo)}
+									<tr>
+										<td class="max-w-[220px] truncate">
+											{#if i === 0 && desemp.modelos.length > 1}🏆
+											{/if}{m.modelo}
+										</td>
+										<td class="num text-right">{m.posts}</td>
+										<td class="num text-right">{String(m.cliques_por_post).replace('.', ',')}</td>
+										<td class="num text-right">{m.vendas}</td>
+										<td class="num text-right">{brl(m.comissao)}</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
+					<p class="px-5 py-2 text-[11.5px] text-fg-dim">
+						Poucos posts ainda dizem pouco — compare depois de algumas dezenas de envios por modelo.
+					</p>
+				{/if}
+			</section>
+		</div>
+	{/if}
 
 	<p class="mt-4 flex items-start gap-2 text-[12.5px] text-fg-dim">
 		<Icon nome="info" size={14} class="mt-0.5 shrink-0" />

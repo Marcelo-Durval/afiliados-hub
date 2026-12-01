@@ -215,6 +215,7 @@
 			await pb.collection('grupos').update(edit.id, {
 				modelo: edit.modelo || '',
 				intervalo_min: Number(edit.intervalo_min || 0),
+				horarios: edit.horarios || '',
 				editores: edit.editores,
 				ativo: edit.ativo
 			});
@@ -399,7 +400,7 @@
 						<div class="truncate text-[12px] text-fg-dim">
 							{g.tipo === 'canal' ? 'Canal' : 'Grupo'}
 							· {catsDe(g.id).length ? catsDe(g.id).join(', ') : 'nenhuma categoria aponta para cá'}
-							{#if g.intervalo_min}· a cada {g.intervalo_min} min{/if}
+							{#if g.horarios}· às {g.horarios}{:else if g.intervalo_min}· a cada {g.intervalo_min} min{/if}
 							{#if g.editores?.length}· {g.editores.length} editor(es) liberado(s){/if}
 						</div>
 					</div>
@@ -444,6 +445,12 @@
 					<input class="input" type="number" min="0" max="1440" bind:value={edit.intervalo_min} />
 				</Field>
 			</div>
+			<Field
+				label="Horários de pico (opcional)"
+				hint="Ex.: 08:00, 12:00, 19:00, 21:00 — um post por horário. Vazio = usa o geral (ou o intervalo)."
+			>
+				<input class="input" bind:value={edit.horarios} placeholder="08:00, 12:00, 19:00, 21:00" />
+			</Field>
 			<div>
 				<span class="field-label">Editores que podem postar aqui</span>
 				{#if !usuarios.length}

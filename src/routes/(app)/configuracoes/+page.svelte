@@ -64,6 +64,7 @@
 				'bloqueio_palavras',
 				'auto_score_min',
 				'envio_max_dia',
+				'envio_horarios',
 				'aquecimento_ativo',
 				'aquecimento_inicial',
 				'aquecimento_passo'
@@ -317,6 +318,18 @@
 					<input class="input" type="time" bind:value={cfg.envio_inicio} />
 				</Field>
 				<Field label="Até"><input class="input" type="time" bind:value={cfg.envio_fim} /></Field>
+				<div class="col-span-2">
+					<Field
+						label="Horários de pico (opcional)"
+						hint="Ex.: 08:00, 12:00, 19:00, 21:00 — cada canal recebe um post por horário (o canal pode ter os seus em WhatsApp e grupos). Vazio = janela + intervalo abaixo. Relatórios sugere os horários pelos cliques."
+					>
+						<input
+							class="input"
+							bind:value={cfg.envio_horarios}
+							placeholder="08:00, 12:00, 19:00, 21:00"
+						/>
+					</Field>
+				</div>
 				<Field label="Intervalo por grupo (min)" hint="Ritmo do “próximo horário livre”.">
 					<input
 						class="input"

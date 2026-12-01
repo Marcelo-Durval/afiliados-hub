@@ -448,6 +448,26 @@ await passo('proteção do número: limite diário remarca para amanhã; número
 	await req('POST', '/api/app/whatsapp/reserva', { ligar: false }, dono);
 });
 
+await passo('horários de pico: um post por horário fixo; desempenho por modelo e por hora', async () => {
+	await req('PATCH', `/api/collections/grupos/records/${grupoVip.id}`, { horarios: '12:00, 08:00' }, dono);
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	const h = [];
+	for (const id of [ofertaId, panela.id]) {
+		const r = await req('POST', '/api/app/posts/agendar', { oferta: id, grupos: [grupoVip.id], forcar: true }, dono);
+		const quando = new Date(r.json.criados[0].agendado_para.replace(' ', 'T'));
+		// horário de Brasília (UTC−3)
+		h.push(`${(quando.getUTCHours() + 21) % 24}:${String(quando.getUTCMinutes()).padStart(2, '0')}`);
+		await req('POST', `/api/app/posts/${r.json.criados[0].id}/acao`, { acao: 'cancelar' }, dono);
+	}
+	assert.ok(h.every((x) => x === '8:00' || x === '12:00'), 'só nos horários: ' + h);
+	await req('PATCH', `/api/collections/grupos/records/${grupoVip.id}`, { horarios: '' }, dono);
+	const d = await req('GET', '/api/app/desempenho?dias=30', null, dono);
+	assert.equal(d.status, 200, d.txt);
+	assert.equal(d.json.por_hora.length, 24);
+	assert.ok(d.json.modelos.length > 0 && d.json.modelos.every((m) => m.posts > 0));
+	assert.ok(d.json.modelos.some((m) => m.cliques > 0), 'o clique do teste foi atribuído a um modelo');
+});
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
 	const acoes = r.json.items.map((i) => i.acao);

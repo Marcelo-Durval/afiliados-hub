@@ -31,10 +31,23 @@ function ajustarJanela(data, inicioMin, fimMin) {
 	return d;
 }
 
+/** "08:00, 12:00 19:00" → [480, 720, 1140] (minutos do dia, ordenados, sem repetir). */
+function lerHorarios(txt) {
+	const out = [];
+	const re = /([01]?\d|2[0-3]):([0-5]\d)/g;
+	let m;
+	while ((m = re.exec(String(txt || '')))) {
+		const v = Number(m[1]) * 60 + Number(m[2]);
+		if (out.indexOf(v) < 0) out.push(v);
+	}
+	return out.sort((a, b) => a - b);
+}
+
 function proximoHorario(app, grupo, cfg, minimo) {
 	const u = util();
 	const intervalo = grupo.getInt('intervalo_min') || cfg.getInt('envio_intervalo_min') || 20;
 	let candidato = minimo ? new Date(minimo.getTime()) : new Date();
+	let ultimo = null;
 	const ultimos = app.findRecordsByFilter(
 		'posts',
 		"grupo = {:g} && (status = 'agendado' || status = 'enviando' || status = 'enviado')",
@@ -43,12 +56,26 @@ function proximoHorario(app, grupo, cfg, minimo) {
 		0,
 		{ g: grupo.id }
 	);
-	if (ultimos.length) {
-		const ultimo = u.lerData(ultimos[0], 'agendado_para');
-		if (ultimo) {
-			const depois = new Date(ultimo.getTime() + intervalo * 60000);
-			if (depois > candidato) candidato = depois;
+	if (ultimos.length) ultimo = u.lerData(ultimos[0], 'agendado_para');
+
+	// horários de pico: um post por horário, no primeiro horário livre depois do último post
+	const horarios = lerHorarios(grupo.getString('horarios') || cfg.getString('envio_horarios'));
+	if (horarios.length) {
+		const base = ultimo && ultimo.getTime() + 60000 > candidato.getTime() ? new Date(ultimo.getTime() + 60000) : candidato;
+		for (let d = 0; d < 60; d++) {
+			const dia = new Date(base.getTime());
+			dia.setDate(dia.getDate() + d);
+			for (const h of horarios) {
+				const t = new Date(dia.getTime());
+				t.setHours(Math.floor(h / 60), h % 60, 0, 0);
+				if (t.getTime() >= base.getTime()) return t;
+			}
 		}
+	}
+
+	if (ultimo) {
+		const depois = new Date(ultimo.getTime() + intervalo * 60000);
+		if (depois > candidato) candidato = depois;
 	}
 	candidato.setSeconds(0, 0);
 	return ajustarJanela(candidato, u.minutosDe(cfg.getString('envio_inicio'), 8 * 60), u.minutosDe(cfg.getString('envio_fim'), 22 * 60));
@@ -536,4 +563,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

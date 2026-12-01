@@ -47,6 +47,12 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Modelos com condições:** cada modelo diz o que o texto promete (preço caiu, vendas mínimas, nota mínima, desconto mínimo, loja oficial, cupom, parcelamento). O padrão **Sortear entre os compatíveis** só usa modelos cuja promessa a oferta cumpre (ex.: "Campeão de vendas" só com 1.000+ vendas e nota 4,7+); escolhido à mão, a prévia avisa. O modelo **Oferta do dia (neutro)** não promete nada e serve de reserva.
 - **Qualidade e nota:** filtros de nota mínima, vendas mínimas, só lojas oficiais, palavras e lojas bloqueadas (já vem com "réplica", "1ª linha"…). Cada oferta ganha uma **nota de 0 a 100** (desconto, comissão em R$, vendas, avaliação, queda de preço, loja oficial); o modo automático pega as de maior nota primeiro.
 
+### Horários e teste A/B
+
+- **Horários de pico:** além de "um post a cada X minutos", dá para definir horários fixos (geral ou por canal, ex.: `08:00, 12:00, 19:00, 21:00`) — cada canal recebe um post por horário, no primeiro horário livre.
+- **Melhores horários:** Relatórios mostra os cliques por hora do dia e sugere os 4 horários de pico (botão para aplicar a todos os canais).
+- **Teste A/B dos modelos:** cada post guarda o modelo e a variação usados; Relatórios mostra posts, cliques por post, vendas e comissão por modelo/variação (clique e venda atribuídos ao post mais recente daquele link).
+
 ### Proteção do número
 
 - **Limite diário por número** (padrão 80): passou, o resto da fila vai para o dia seguinte.
