@@ -49,7 +49,10 @@
 				if (e?.status === 401 || e?.status === 403) pb.authStore.clear();
 			});
 		pb.send('/api/app/info', {})
-			.then((i) => (appState.demo = !!i.demo))
+			.then((i) => {
+				appState.demo = !!i.demo;
+				appState.plano = i.plano || null;
+			})
 			.catch(() => {});
 		pb.collection('configuracoes')
 			.getFirstListItem('')

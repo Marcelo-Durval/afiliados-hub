@@ -484,7 +484,10 @@ function despachar(app) {
  */
 function limiteDiario(cfg, reserva) {
 	const u = util();
-	const max = cfg.getInt('envio_max_dia');
+	// teto do plano (se houver) vale mesmo que a configuração peça mais
+	const tetoPlano = require(`${__hooks}/lib/plano.js`).atual().max_posts_dia;
+	let max = cfg.getInt('envio_max_dia');
+	if (tetoPlano && (!max || max > tetoPlano)) max = tetoPlano;
 	if (reserva || !cfg.getBool('aquecimento_ativo')) return max;
 	const inicio = u.lerData(cfg, 'aquecimento_inicio');
 	if (!inicio) return max;

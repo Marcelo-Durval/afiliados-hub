@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { appState } from '$lib/state.svelte';
+	import { appState, noPlano } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg, dataHoraBR } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -145,6 +145,24 @@
 			Salvar
 		</button>{/snippet}
 </PageHeader>
+
+{#if appState.plano?.nome || appState.plano?.max_canais || appState.plano?.max_usuarios || appState.plano?.max_posts_dia}
+	<section class="card mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 px-5 py-3 text-[13px]">
+		<span class="font-semibold">Plano {appState.plano?.nome || 'contratado'}</span>
+		{#if appState.plano?.max_canais}<span class="text-fg-dim">
+				até {appState.plano.max_canais} canal(is)
+			</span>{/if}
+		{#if appState.plano?.max_usuarios}<span class="text-fg-dim">
+				até {appState.plano.max_usuarios} usuário(s)
+			</span>{/if}
+		{#if appState.plano?.max_posts_dia}<span class="text-fg-dim">
+				até {appState.plano.max_posts_dia} posts/dia
+			</span>{/if}
+		{#if !noPlano('automatico')}<span class="text-fg-dim">sem modo automático</span>{/if}
+		{#if !noPlano('vendas')}<span class="text-fg-dim">sem relatório de vendas</span>{/if}
+		{#if !noPlano('reserva')}<span class="text-fg-dim">sem número reserva</span>{/if}
+	</section>
+{/if}
 
 {#if cfg}
 	<div class="grid gap-4 lg:grid-cols-2">
@@ -408,7 +426,8 @@
 			<div class="flex items-center justify-between">
 				<h2 class="section-title">Modo automático</h2>
 				<label class="flex items-center gap-2 text-[13.5px]">
-					<input type="checkbox" bind:checked={cfg.auto_ativo} /> Ligado
+					<input type="checkbox" bind:checked={cfg.auto_ativo} disabled={!noPlano('automatico')} />
+					{noPlano('automatico') ? 'Ligado' : 'Fora do plano'}
 				</label>
 			</div>
 			<p class="text-[12.5px] text-fg-dim">

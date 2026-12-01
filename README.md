@@ -53,6 +53,22 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Aquecimento:** quando um número novo é conectado, começa com 10 posts/dia e sobe 10 por dia até o limite (configurável).
 - **Número reserva:** segunda sessão do WAHA (WAHA Core aceita várias); se o principal cair, o reserva assume os envios — precisa ser admin dos mesmos canais. Avisos no ntfy quando cada um cai/volta.
 
+### Planos (para vender)
+
+Os limites do plano vêm de variáveis no `.env` da instância, que o SaaS Hub preenche pelo plano vendido (Projetos → Planos → _Variáveis do plano_). Sem variável = sem limite.
+
+| Variável              | Efeito                                                            |
+| --------------------- | ----------------------------------------------------------------- |
+| `PLANO_NOME`          | nome mostrado em Configurações                                    |
+| `PLANO_MAX_CANAIS`    | canais/grupos ativos (canal novo além do limite entra desativado) |
+| `PLANO_MAX_USUARIOS`  | logins da equipe                                                  |
+| `PLANO_MAX_POSTS_DIA` | teto do limite diário de envio                                    |
+| `PLANO_AUTOMATICO=0`  | desliga o modo automático                                         |
+| `PLANO_VENDAS=0`      | desliga o relatório de compras fechadas                           |
+| `PLANO_RESERVA=0`     | desliga o número reserva                                          |
+
+Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POSTS_DIA=40; PLANO_AUTOMATICO=0; PLANO_VENDAS=0; PLANO_RESERVA=0`), **Pro** (`PLANO_MAX_CANAIS=10; PLANO_MAX_USUARIOS=3; PLANO_RESERVA=0`) e **Agência** (sem variáveis). Teste: `npm run test:plano`.
+
 ### Primeiros passos e demonstração
 
 - **Primeiros passos:** o painel do dono mostra um checklist (Shopee, endereço dos links, WhatsApp, canais, canal de cada categoria, primeira oferta e, opcional, avisos) com o que falta e o link para resolver.

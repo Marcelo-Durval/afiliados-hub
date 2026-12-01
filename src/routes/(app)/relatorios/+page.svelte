@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/pocketbase';
-	import { podeEditar } from '$lib/state.svelte';
+	import { podeEditar, noPlano } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg, baixarCsv, brl, dataHoraBR } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -97,7 +97,7 @@
 					{d} dias
 				</button>
 			{/each}
-			{#if podeEditar()}
+			{#if podeEditar() && noPlano('vendas')}
 				<button class="btn btn-ghost btn-sm" disabled={sincronizando} onclick={atualizarVendas}>
 					<Icon nome="refresh" size={13} />
 					{sincronizando ? 'Atualizando…' : 'Atualizar vendas'}

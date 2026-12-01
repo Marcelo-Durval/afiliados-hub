@@ -280,6 +280,7 @@ routerAdd('POST', '/api/app/whatsapp/reserva', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);
 	const ligar = !!u.corpo(e).ligar;
+	if (ligar) require(`${__hooks}/lib/plano.js`).exigirRecurso('reserva', 'O número reserva');
 	const cfg = u.config(e.app);
 	if (!ligar && cfg.getString('waha_sessao_reserva')) {
 		try {
@@ -344,11 +345,13 @@ routerAdd('POST', '/api/app/whatsapp/canal', (e) => {
 	}
 	rec.set('nome', c.nome);
 	rec.set('tipo', 'canal');
-	rec.set('ativo', true);
+	const plano = require(`${__hooks}/lib/plano.js`).atual();
+	const ativos = e.app.countRecords('grupos', $dbx.exp('ativo = 1 AND chat_id != {:c}', { c: c.chat_id }));
+	rec.set('ativo', !(plano.max_canais && ativos >= plano.max_canais));
 	rec.set('sumiu', false);
 	e.app.save(rec);
 	u.auditar(e.app, user.id, 'whatsapp.canal', c.nome, rec.id);
-	return e.json(200, { id: rec.id, nome: c.nome, chat_id: c.chat_id });
+	return e.json(200, { id: rec.id, nome: c.nome, chat_id: c.chat_id, ativo: rec.getBool('ativo') });
 });
 
 // ---------------------------------------------------------------- configurações / segredos
@@ -378,6 +381,7 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 routerAdd('POST', '/api/app/vendas/sincronizar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);
+	require(`${__hooks}/lib/plano.js`).exigirRecurso('vendas', 'O relatório de compras fechadas');
 	const r = require(`${__hooks}/lib/vendas.js`).sincronizar(e.app, u.corpo(e).dias || 30);
 	u.auditar(e.app, user.id, 'vendas.sincronizar', r.mensagem, '');
 	return e.json(200, r);
@@ -538,7 +542,7 @@ routerAdd('GET', '/r/{codigo}', (e) => {
 routerAdd('GET', '/api/app/info', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e);
-	return e.json(200, { demo: require(`${__hooks}/lib/demo.js`).ativo() });
+	return e.json(200, { demo: require(`${__hooks}/lib/demo.js`).ativo(), plano: require(`${__hooks}/lib/plano.js`).atual() });
 });
 
 // ---------------------------------------------------------------- crons
@@ -557,6 +561,7 @@ cronAdd('app_vendas', '17 */2 * * *', () => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const cfg = u.config($app);
 	if (!cfg.getString('shopee_app_id') || !u.segredo($app, 'shopee_secret')) return;
+	if (!require(`${__hooks}/lib/plano.js`).atual().vendas) return;
 	try {
 		const r = require(`${__hooks}/lib/vendas.js`).sincronizar($app, 30);
 		if (r.novas) console.log('[vendas]', r.mensagem);
@@ -745,3 +750,24 @@ onRecordDeleteRequest(
 	'grupos',
 	'categorias'
 );
+
+// ---------------------------------------------------------------- limites do plano
+
+onRecordUpdateRequest((e) => {
+	const plano = require(`${__hooks}/lib/plano.js`).atual();
+	if (plano.max_canais && e.record.getBool('ativo') && !e.record.original().getBool('ativo')) {
+		const ativos = e.app.countRecords('grupos', $dbx.exp('ativo = 1 AND id != {:id}', { id: e.record.id }));
+		if (ativos >= plano.max_canais) {
+			throw new BadRequestError(`Seu plano permite ${plano.max_canais} canal(is)/grupo(s) ativo(s). Desative outro ou faça upgrade.`);
+		}
+	}
+	e.next();
+}, 'grupos');
+
+onRecordCreateRequest((e) => {
+	const plano = require(`${__hooks}/lib/plano.js`).atual();
+	if (plano.max_usuarios && e.app.countRecords('users') >= plano.max_usuarios) {
+		throw new BadRequestError(`Seu plano permite ${plano.max_usuarios} usuário(s). Remova alguém ou faça upgrade.`);
+	}
+	e.next();
+}, 'users');

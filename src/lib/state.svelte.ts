@@ -6,6 +6,7 @@ type AppState = {
 	usuario: Record<string, any> | null;
 	config: Record<string, any> | null;
 	demo: boolean;
+	plano: Record<string, any> | null;
 	loading: boolean;
 	loadingText: string;
 	toasts: Toast[];
@@ -15,6 +16,7 @@ export const appState = $state<AppState>({
 	usuario: null,
 	config: null,
 	demo: false,
+	plano: null,
 	loading: false,
 	loadingText: '',
 	toasts: []
@@ -23,3 +25,7 @@ export const appState = $state<AppState>({
 export const papel = (): Papel => (appState.usuario?.role as Papel) || 'analista';
 export const podeEditar = () => papel() === 'dono' || papel() === 'editor';
 export const ehDono = () => papel() === 'dono';
+
+/** Recurso liberado no plano (sem plano informado = tudo liberado). */
+export const noPlano = (recurso: 'automatico' | 'vendas' | 'reserva') =>
+	appState.plano?.[recurso] !== false;

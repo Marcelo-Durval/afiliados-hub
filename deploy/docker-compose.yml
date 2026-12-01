@@ -27,6 +27,14 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-}
       # 1 = modo demonstração (Shopee e WhatsApp simulados, dados de exemplo)
       APP_DEMO: ${APP_DEMO:-}
+      # limites do plano (o SaaS Hub preenche pelo plano vendido; vazio = sem limite)
+      PLANO_NOME: ${PLANO_NOME:-}
+      PLANO_MAX_CANAIS: ${PLANO_MAX_CANAIS:-}
+      PLANO_MAX_USUARIOS: ${PLANO_MAX_USUARIOS:-}
+      PLANO_MAX_POSTS_DIA: ${PLANO_MAX_POSTS_DIA:-}
+      PLANO_AUTOMATICO: ${PLANO_AUTOMATICO:-}
+      PLANO_VENDAS: ${PLANO_VENDAS:-}
+      PLANO_RESERVA: ${PLANO_RESERVA:-}
       WAHA_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:?defina WAHA_API_KEY}
     ports:

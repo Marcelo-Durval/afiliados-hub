@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { ehDono } from '$lib/state.svelte';
+	import { ehDono, noPlano } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -311,8 +311,14 @@
 			</div>
 			<div class="flex flex-wrap gap-2">
 				{#if !reservaLigada}
-					<button class="btn btn-ghost" disabled={ocupado} onclick={() => ligarReserva(true)}>
-						<Icon nome="plus" size={15} /> Ativar reserva
+					<button
+						class="btn btn-ghost"
+						disabled={ocupado || !noPlano('reserva')}
+						title={noPlano('reserva') ? '' : 'Fora do seu plano'}
+						onclick={() => ligarReserva(true)}
+					>
+						<Icon nome="plus" size={15} />
+						{noPlano('reserva') ? 'Ativar reserva' : 'Reserva: fora do plano'}
 					</button>
 				{:else}
 					{#if waR?.status !== 'WORKING' && waR?.status !== 'SCAN_QR_CODE' && waR?.status !== 'STARTING'}
