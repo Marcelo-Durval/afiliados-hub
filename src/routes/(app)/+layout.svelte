@@ -7,6 +7,7 @@
 	import { iniciais } from '$lib/format';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { aplicarCorDaMarca, theme } from '$lib/theme.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 
 	let { children } = $props();
@@ -48,6 +49,7 @@
 				// só derruba a sessão se o servidor recusou o login (não em queda de rede/aba recarregando)
 				if (e?.status === 401 || e?.status === 403) pb.authStore.clear();
 			});
+		carregarMarca();
 		pb.send('/api/app/info', {})
 			.then((i) => {
 				appState.demo = !!i.demo;
@@ -66,6 +68,21 @@
 	$effect(() => {
 		const item = NAV.find((i) => i.dono && page.url.pathname.startsWith(i.href));
 		if (pronto && item && appState.usuario && !ehDono()) goto('/', { replaceState: true });
+	});
+
+	function carregarMarca() {
+		fetch('/api/app/publico')
+			.then((r) => r.json())
+			.then((m) => {
+				appState.marca = m;
+				aplicarCorDaMarca(m.cor);
+			})
+			.catch(() => {});
+	}
+	// ao trocar claro/escuro, reaplica a cor da marca no modo novo
+	$effect(() => {
+		void theme.mode;
+		if (appState.marca?.cor) aplicarCorDaMarca(appState.marca.cor);
 	});
 
 	function sair() {
@@ -90,12 +107,20 @@
 			style="background: var(--surface-2)"
 		>
 			<div class="flex items-center gap-2.5 px-5 pt-5 pb-4">
-				<div
-					class="flex h-9 w-9 items-center justify-center rounded-lg"
-					style="background: var(--accent); color: var(--accent-ink)"
-				>
-					<Icon nome="sacola" size={18} />
-				</div>
+				{#if appState.marca?.logo}
+					<img
+						src={appState.marca.logo}
+						alt=""
+						class="h-9 w-9 shrink-0 rounded-lg object-contain"
+					/>
+				{:else}
+					<div
+						class="flex h-9 w-9 items-center justify-center rounded-lg"
+						style="background: var(--accent); color: var(--accent-ink)"
+					>
+						<Icon nome="sacola" size={18} />
+					</div>
+				{/if}
 				<div class="min-w-0">
 					<div class="heading truncate text-[15px] font-bold">
 						{appState.config?.nome_empresa || 'Afiliados Hub'}

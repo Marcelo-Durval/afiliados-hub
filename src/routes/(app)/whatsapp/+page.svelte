@@ -216,6 +216,7 @@
 				modelo: edit.modelo || '',
 				intervalo_min: Number(edit.intervalo_min || 0),
 				horarios: edit.horarios || '',
+				convite: edit.convite || '',
 				editores: edit.editores,
 				ativo: edit.ativo
 			});
@@ -445,6 +446,18 @@
 					<input class="input" type="number" min="0" max="1440" bind:value={edit.intervalo_min} />
 				</Field>
 			</div>
+			{#if edit.tipo === 'canal'}
+				<Field
+					label="Link de convite do canal"
+					hint="Usado nos botões “Entre no canal” da vitrine."
+				>
+					<input
+						class="input"
+						bind:value={edit.convite}
+						placeholder="https://whatsapp.com/channel/..."
+					/>
+				</Field>
+			{/if}
 			<Field
 				label="Horários de pico (opcional)"
 				hint="Ex.: 08:00, 12:00, 19:00, 21:00 — um post por horário. Vazio = usa o geral (ou o intervalo)."

@@ -75,6 +75,11 @@ Os limites do plano vêm de variáveis no `.env` da instância, que o SaaS Hub p
 
 Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POSTS_DIA=40; PLANO_AUTOMATICO=0; PLANO_VENDAS=0; PLANO_RESERVA=0`), **Pro** (`PLANO_MAX_CANAIS=10; PLANO_MAX_USUARIOS=3; PLANO_RESERVA=0`) e **Agência** (sem variáveis). Teste: `npm run test:plano`.
 
+### Marca do cliente e vitrine pública
+
+- **Marca:** logo e cor da marca (Configurações → Marca e vitrine) aparecem no painel, no login e na vitrine. A cor vira o destaque do tema, a menos que a pessoa escolha outro tema de propósito.
+- **Vitrine (`/vitrine`, sem login):** ofertas das últimas 72 h (ou as aprovadas), filtro por categoria e botões "Receba as ofertas no WhatsApp" com o convite de cada canal — para link na bio do Instagram/TikTok. Cada oferta da vitrine tem link curto próprio (Sub ID `avulso`), então os cliques e as vendas dela aparecem separados dos canais.
+
 ### Primeiros passos e demonstração
 
 - **Primeiros passos:** o painel do dono mostra um checklist (Shopee, endereço dos links, WhatsApp, canais, canal de cada categoria, primeira oferta e, opcional, avisos) com o que falta e o link para resolver.

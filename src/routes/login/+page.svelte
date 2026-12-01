@@ -4,6 +4,9 @@
 	import { pb, SESSAO_EXPIRADA_KEY } from '$lib/pocketbase';
 	import { erroMsg } from '$lib/format';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import { aplicarCorDaMarca } from '$lib/theme.svelte';
+
+	let marca = $state<{ nome: string; logo: string; cor: string } | null>(null);
 
 	let identidade = $state('');
 	let senha = $state('');
@@ -13,6 +16,13 @@
 
 	onMount(() => {
 		if (pb.authStore.isValid) goto('/', { replaceState: true });
+		fetch('/api/app/publico')
+			.then((r) => r.json())
+			.then((m) => {
+				marca = m;
+				aplicarCorDaMarca(m.cor);
+			})
+			.catch(() => {});
 		try {
 			if (sessionStorage.getItem(SESSAO_EXPIRADA_KEY)) {
 				aviso = 'Sua sessão expirou. Entre de novo.';
@@ -43,14 +53,20 @@
 <main class="flex min-h-dvh items-center justify-center px-4 py-10">
 	<div class="w-full max-w-sm">
 		<div class="mb-7 flex items-center gap-3">
-			<div
-				class="flex h-11 w-11 items-center justify-center rounded-lg"
-				style="background: var(--accent); color: var(--accent-ink)"
-			>
-				<Icon nome="sacola" size={22} />
-			</div>
+			{#if marca?.logo}
+				<img src={marca.logo} alt="" class="h-11 w-11 rounded-lg object-contain" />
+			{:else}
+				<div
+					class="flex h-11 w-11 items-center justify-center rounded-lg"
+					style="background: var(--accent); color: var(--accent-ink)"
+				>
+					<Icon nome="sacola" size={22} />
+				</div>
+			{/if}
 			<div>
-				<h1 class="heading text-[22px] leading-tight font-bold">Afiliados Hub</h1>
+				<h1 class="heading text-[22px] leading-tight font-bold">
+					{marca?.nome || 'Afiliados Hub'}
+				</h1>
 				<p class="text-[13px] text-fg-dim">Ofertas no WhatsApp no piloto automático</p>
 			</div>
 		</div>

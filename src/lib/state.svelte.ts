@@ -7,6 +7,7 @@ type AppState = {
 	config: Record<string, any> | null;
 	demo: boolean;
 	plano: Record<string, any> | null;
+	marca: { nome: string; cor: string; logo: string; vitrine: boolean } | null;
 	loading: boolean;
 	loadingText: string;
 	toasts: Toast[];
@@ -17,6 +18,7 @@ export const appState = $state<AppState>({
 	config: null,
 	demo: false,
 	plano: null,
+	marca: null,
 	loading: false,
 	loadingText: '',
 	toasts: []

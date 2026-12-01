@@ -110,3 +110,15 @@ export function initTheme() {
 	}
 	setTheme(PALETTES.some((p) => p.id === salvo) ? (salvo as string) : DEFAULT_LIGHT_ID);
 }
+
+/**
+ * Cor da marca do cliente (Configurações → Marca): vira o destaque do painel,
+ * a menos que a pessoa tenha escolhido outro tema de propósito.
+ * Não salva nada — se a empresa trocar a cor, todo mundo vê a nova.
+ */
+export function aplicarCorDaMarca(hex: string | null | undefined) {
+	if (!browser || !hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+	const salvo = ler(KEY_THEME);
+	if (salvo && salvo !== DEFAULT_LIGHT_ID && salvo !== DEFAULT_DARK_ID) return;
+	aplicar(buildCustomVars(theme.mode, hex));
+}

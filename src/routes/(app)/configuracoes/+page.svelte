@@ -65,6 +65,10 @@
 				'auto_score_min',
 				'envio_max_dia',
 				'envio_horarios',
+				'cor_marca',
+				'vitrine_ativa',
+				'vitrine_titulo',
+				'vitrine_texto',
 				'aquecimento_ativo',
 				'aquecimento_inicial',
 				'aquecimento_passo'
@@ -91,6 +95,24 @@
 		} finally {
 			salvando = false;
 		}
+	}
+
+	async function enviarLogo(ev: Event) {
+		const arq = (ev.currentTarget as HTMLInputElement).files?.[0];
+		if (!arq) return;
+		try {
+			const fd = new FormData();
+			fd.append('logo', arq);
+			cfg = await pb.collection('configuracoes').update(cfg.id, fd);
+			appState.config = cfg;
+			toast('Logo atualizada.', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+	async function removerLogo() {
+		cfg = await pb.collection('configuracoes').update(cfg.id, { logo: null });
+		appState.config = cfg;
 	}
 
 	function gerarTopico() {
@@ -534,6 +556,92 @@
 				<Icon nome="send" size={15} />
 				{testandoNtfy ? 'Enviando…' : 'Salvar e enviar teste'}
 			</button>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<h2 class="section-title">Marca e vitrine</h2>
+			<div class="flex items-center gap-3">
+				{#if cfg.logo}
+					<img
+						src={pb.files.getURL(cfg, cfg.logo)}
+						alt="Logo"
+						class="h-14 w-14 rounded-lg border border-line object-contain"
+					/>
+				{:else}
+					<div
+						class="flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-line text-[11px] text-fg-dim"
+					>
+						logo
+					</div>
+				{/if}
+				<div class="flex flex-col gap-1.5">
+					<label class="btn btn-ghost btn-sm cursor-pointer">
+						<Icon nome="plus" size={13} />
+						{cfg.logo ? 'Trocar logo' : 'Enviar logo'}
+						<input
+							type="file"
+							accept="image/png,image/jpeg,image/webp,image/svg+xml"
+							class="sr-only"
+							onchange={enviarLogo}
+						/>
+					</label>
+					{#if cfg.logo}<button class="btn btn-ghost btn-sm" onclick={removerLogo}>
+							Remover
+						</button>{/if}
+				</div>
+				<label class="ml-auto flex items-center gap-2 text-[13px]">
+					Cor da marca
+					<input
+						type="color"
+						class="h-9 w-12 cursor-pointer rounded border border-line"
+						value={cfg.cor_marca || '#1f6feb'}
+						oninput={(e) => (cfg.cor_marca = (e.currentTarget as HTMLInputElement).value)}
+					/>
+					{#if cfg.cor_marca}<button
+							class="btn btn-ghost btn-sm"
+							onclick={() => (cfg.cor_marca = '')}
+						>
+							Padrão
+						</button>{/if}
+				</label>
+			</div>
+			<p class="text-[12px] text-fg-dim">
+				Aparecem no painel, no login e na vitrine (PNG, JPG, WebP ou SVG até 2 MB).
+			</p>
+			<div class="border-t border-line-soft pt-3">
+				<label class="flex items-center gap-2 text-[13.5px] font-semibold">
+					<input type="checkbox" bind:checked={cfg.vitrine_ativa} /> Vitrine pública ligada
+				</label>
+				<p class="field-hint">
+					Página aberta (sem login) com as ofertas das últimas 72 h e os botões para entrar nos
+					canais — para link na bio.
+					{#if cfg.vitrine_ativa}Endereço: <a href="/vitrine" target="_blank">
+							{(cfg.link_base || '').replace(/\/+$/, '')}/vitrine
+						</a>{/if}
+				</p>
+				{#if cfg.vitrine_ativa}
+					<div class="mt-2 grid gap-3">
+						<Field label="Título">
+							<input
+								class="input"
+								bind:value={cfg.vitrine_titulo}
+								maxlength="120"
+								placeholder="Ofertas do dia"
+							/>
+						</Field>
+						<Field label="Texto de apresentação">
+							<textarea
+								class="input min-h-[60px]"
+								bind:value={cfg.vitrine_texto}
+								maxlength="500"
+								placeholder="Os melhores achados da Shopee, todo dia."></textarea>
+						</Field>
+					</div>
+					<p class="field-hint">
+						Os botões dos canais usam o link de convite de cada canal (WhatsApp e grupos → Ajustes).
+					</p>
+				{/if}
+			</div>
 		</section>
 	</div>
 {/if}

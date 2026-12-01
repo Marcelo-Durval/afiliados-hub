@@ -345,6 +345,7 @@ routerAdd('POST', '/api/app/whatsapp/canal', (e) => {
 	}
 	rec.set('nome', c.nome);
 	rec.set('tipo', 'canal');
+	if (/whatsapp\.com\/channel\//i.test(String(u.corpo(e).link || ''))) rec.set('convite', String(u.corpo(e).link).trim());
 	const plano = require(`${__hooks}/lib/plano.js`).atual();
 	const ativos = e.app.countRecords('grupos', $dbx.exp('ativo = 1 AND chat_id != {:c}', { c: c.chat_id }));
 	rec.set('ativo', !(plano.max_canais && ativos >= plano.max_canais));
@@ -544,6 +545,80 @@ routerAdd('GET', '/api/app/desempenho', (e) => {
 	const total = porHora.reduce((a, h) => a + h.cliques, 0);
 	const picos = total >= 30 ? porHora.slice().sort((a, b) => b.cliques - a.cliques).slice(0, 4).map((h) => h.hora).sort((a, b) => a - b) : [];
 	return e.json(200, { dias, modelos, por_hora: porHora, horarios_sugeridos: picos.map((h) => (h < 10 ? '0' : '') + h + ':00') });
+});
+
+// ---------------------------------------------------------------- marca e vitrine (públicas)
+
+/** Nome, cor e logo da empresa — usados no login e na vitrine (sem login). */
+routerAdd('GET', '/api/app/publico', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const cfg = u.config(e.app);
+	const logo = cfg.getString('logo');
+	return e.json(200, {
+		nome: cfg.getString('nome_empresa'),
+		cor: cfg.getString('cor_marca'),
+		logo: logo ? `/api/files/configuracoes/${cfg.id}/${logo}` : '',
+		vitrine: cfg.getBool('vitrine_ativa')
+	});
+});
+
+/** Ofertas do dia para a vitrine pública (cada uma com link curto próprio, Sub ID "avulso"). */
+routerAdd('GET', '/api/app/vitrine', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const cfg = u.config(e.app);
+	if (!cfg.getBool('vitrine_ativa')) throw new NotFoundError('Vitrine desligada.');
+	const fila = require(`${__hooks}/lib/fila.js`);
+	const vistos = {};
+	const ofertas = [];
+	const posts = e.app.findRecordsByFilter('posts', "status = 'enviado' && enviado_em >= {:d}", '-enviado_em', 200, 0, { d: u.dataPB(Date.now() - 72 * 3600000) });
+	const candidatas = posts.map((p) => p.getString('oferta'));
+	if (candidatas.length < 12) {
+		for (const o of e.app.findRecordsByFilter('ofertas', "status = 'aprovada'", '-updated', 30, 0)) candidatas.push(o.id);
+	}
+	const cats = {};
+	for (const c of e.app.findRecordsByFilter('categorias', '', '', 100, 0)) cats[c.id] = { nome: c.getString('nome'), cor: c.getString('cor') };
+	for (const id of candidatas) {
+		if (vistos[id] || ofertas.length >= 24) continue;
+		vistos[id] = true;
+		let o;
+		try {
+			o = e.app.findRecordById('ofertas', id);
+		} catch (_) {
+			continue;
+		}
+		if (o.getString('status') === 'descartada') continue;
+		let url = '';
+		try {
+			url = fila.urlDoLink(e.app, fila.linkCurto(e.app, o, null).rec);
+		} catch (err) {
+			continue; // sem link de afiliado (plataforma fora do ar): não mostra
+		}
+		ofertas.push({
+			id: o.id,
+			titulo: o.getString('titulo'),
+			imagem: o.getString('imagem_url'),
+			preco: o.getFloat('preco'),
+			preco_de: o.getFloat('preco_de'),
+			desconto: o.getFloat('desconto'),
+			loja: o.getString('loja'),
+			categoria: cats[o.getString('categoria')] || null,
+			url
+		});
+	}
+	const canais = e.app
+		.findRecordsByFilter('grupos', "ativo = true && convite != ''", 'nome', 50, 0)
+		.map((g) => ({ nome: g.getString('nome'), convite: g.getString('convite') }));
+	e.response.header().set('Cache-Control', 'public, max-age=120');
+	const logo = cfg.getString('logo');
+	return e.json(200, {
+		nome: cfg.getString('nome_empresa'),
+		titulo: cfg.getString('vitrine_titulo') || 'Ofertas do dia',
+		texto: cfg.getString('vitrine_texto'),
+		cor: cfg.getString('cor_marca'),
+		logo: logo ? `/api/files/configuracoes/${cfg.id}/${logo}` : '',
+		canais,
+		ofertas
+	});
 });
 
 // ---------------------------------------------------------------- encurtador público

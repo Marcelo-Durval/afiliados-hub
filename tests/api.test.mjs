@@ -468,6 +468,27 @@ await passo('horários de pico: um post por horário fixo; desempenho por modelo
 	assert.ok(d.json.modelos.some((m) => m.cliques > 0), 'o clique do teste foi atribuído a um modelo');
 });
 
+await passo('marca e vitrine pública: dados sem login, ofertas com link curto próprio e convites dos canais', async () => {
+	const pub = await req('GET', '/api/app/publico');
+	assert.equal(pub.status, 200);
+	assert.equal(pub.json.vitrine, false);
+	assert.equal((await req('GET', '/api/app/vitrine')).status, 404, 'desligada não aparece');
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	assert.equal((await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { vitrine_ativa: true, cor_marca: '#ff5722', vitrine_titulo: 'Achados' }, dono)).status, 200);
+	assert.equal((await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { cor_marca: 'vermelho' }, dono)).status, 400, 'cor inválida recusada');
+	const v = await req('GET', '/api/app/vitrine');
+	assert.equal(v.status, 200, v.txt);
+	assert.equal(v.json.titulo, 'Achados');
+	assert.equal(v.json.cor, '#ff5722');
+	assert.ok(v.json.ofertas.length >= 1);
+	assert.match(v.json.ofertas[0].url, /^https:\/\/ofertas\.exemplo\.com\.br\/r\//);
+	assert.ok(v.json.canais.some((c) => c.convite === 'https://whatsapp.com/channel/0029VaPromo123'), 'convite guardado ao adicionar o canal');
+	const cod = /\/r\/(\w+)/.exec(v.json.ofertas[0].url)[1];
+	const lk = (await req('GET', `/api/collections/links/records?filter=${encodeURIComponent(`codigo="${cod}"`)}`, null, dono)).json.items[0];
+	assert.equal(lk.grupo, '', 'link próprio da vitrine (Sub ID avulso)');
+	assert.match(lk.destino, /afavulso/);
+});
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
 	const acoes = r.json.items.map((i) => i.acao);
