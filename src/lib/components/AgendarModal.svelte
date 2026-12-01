@@ -25,6 +25,8 @@
 	let totalVariacoes = $state(1);
 	let textoLivre = $state('');
 	let previa = $state('');
+	let modeloNome = $state('');
+	let avisosModelo = $state<string[]>([]);
 	let quandoModo = $state<'proximo' | 'agora' | 'data'>('proximo');
 	let dataHora = $state(paraInputLocal());
 	let descricao = $state('');
@@ -126,6 +128,8 @@
 				texto: modo === 'livre' ? textoLivre : ''
 			});
 			previa = r.texto;
+			modeloNome = r.modelo_nome || '';
+			avisosModelo = r.avisos || [];
 			if (modo === 'modelo') {
 				totalVariacoes = r.variacoes || 1;
 				if (!textoLivre) textoLivre = r.base;
@@ -365,7 +369,7 @@
 								atualizarPrevia();
 							}}
 						>
-							<option value="">Automático (grupo → categoria → padrão)</option>
+							<option value="">Automático (sorteio entre os compatíveis)</option>
 							{#each modelos as m (m.id)}<option value={m.id}>
 									{m.nome}{m.padrao ? ' (padrão)' : ''}
 								</option>{/each}
@@ -384,9 +388,23 @@
 							</button>
 						{/if}
 					</div>
-					{#if totalVariacoes > 1}<p class="field-hint">
+					{#if !modeloId && modeloNome}
+						<p class="field-hint">
+							Prévia com “{modeloNome}”. No envio, o sorteio escolhe entre os modelos cuja promessa
+							esta oferta cumpre.
+						</p>
+					{:else if totalVariacoes > 1}<p class="field-hint">
 							No envio, uma das {totalVariacoes} variações é sorteada para cada grupo.
 						</p>{/if}
+					{#if avisosModelo.length}
+						<div
+							class="rounded-lg px-3 py-2 text-[12.5px]"
+							style="background: var(--yellow-soft); color: var(--yellow)"
+						>
+							<b>O texto promete algo que esta oferta não cumpre:</b>
+							{#each avisosModelo as a}<div>• {a}</div>{/each}
+						</div>
+					{/if}
 					<button class="btn btn-ghost btn-sm" onclick={usarComoLivre}>
 						<Icon nome="pencil" size={13} /> Partir deste texto e editar
 					</button>

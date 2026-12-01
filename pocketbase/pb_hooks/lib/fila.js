@@ -56,6 +56,7 @@ function proximoHorario(app, grupo, cfg, minimo) {
 
 /** Escolhe o modelo: o pedido → o do grupo → o da categoria → o padrão → qualquer um. */
 function escolherModelo(app, modeloId, grupo, oferta) {
+	const modelo = require(`${__hooks}/lib/modelo.js`);
 	const tentar = (id) => {
 		if (!id) return null;
 		try {
@@ -64,7 +65,8 @@ function escolherModelo(app, modeloId, grupo, oferta) {
 			return null;
 		}
 	};
-	let m = tentar(modeloId) || tentar(grupo && grupo.getString('modelo'));
+	const explicito = tentar(modeloId);
+	let m = explicito || tentar(grupo && grupo.getString('modelo'));
 	if (!m && oferta && oferta.getString('categoria')) {
 		try {
 			m = tentar(app.findRecordById('categorias', oferta.getString('categoria')).getString('modelo'));
@@ -82,7 +84,28 @@ function escolherModelo(app, modeloId, grupo, oferta) {
 		const r = app.findRecordsByFilter('modelos', '', 'created', 1, 0);
 		if (r.length) m = r[0];
 	}
+	if (!m || !oferta) return m;
+	// escolhido à mão (e não é sorteio): respeita, a tela mostra o aviso das condições
+	if (explicito && !explicito.getBool('sorteio')) return explicito;
+	// sorteio, ou modelo automático cujas promessas não batem com a oferta: sorteia entre os compatíveis
+	if (m.getBool('sorteio') || modelo.condicoesFalhas(modelo.condicoesDe(m), oferta).length) {
+		const compat = app
+			.findRecordsByFilter('modelos', 'sorteio = false', 'created', 200, 0)
+			.filter((x) => modelo.variacoesDe(x).length && !modelo.condicoesFalhas(modelo.condicoesDe(x), oferta).length);
+		if (compat.length) return compat[Math.floor(Math.random() * compat.length)];
+		if (m.getBool('sorteio')) {
+			const qualquer = app.findRecordsByFilter('modelos', 'sorteio = false', 'created', 1, 0);
+			return qualquer.length ? qualquer[0] : m;
+		}
+	}
 	return m;
+}
+
+/** Avisos quando o modelo promete algo que a oferta não cumpre (ex.: "Campeão" com 30 vendas). */
+function avisosDoModelo(m, oferta) {
+	if (!m || !oferta || m.getBool('sorteio')) return [];
+	const modelo = require(`${__hooks}/lib/modelo.js`);
+	return modelo.condicoesFalhas(modelo.condicoesDe(m), oferta).map((f) => `“${m.getString('nome')}”: ${f}.`);
 }
 
 /** Link curto (um por oferta + grupo). Gera o link de afiliado na plataforma na primeira vez. */
@@ -122,14 +145,76 @@ function montarTexto(app, oferta, grupo, opcoes) {
 	const link = linkCurto(app, oferta, grupo);
 	let base = String((opcoes && opcoes.texto) || '').trim();
 	let modeloRec = null;
+	let variacao = 0;
 	if (!base) {
 		modeloRec = escolherModelo(app, opcoes && opcoes.modelo, grupo, oferta);
-		base = modelo.sortearVariacao(modeloRec ? modelo.variacoesDe(modeloRec) : []);
+		const s = modelo.sortearComIndice(modeloRec ? modelo.variacoesDe(modeloRec) : []);
+		base = s.texto;
+		variacao = s.indice;
 	}
-	let texto = modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), link.url));
-	// garante que o link sempre vai no post, mesmo se o modelo esquecer o {link}
-	if (texto.indexOf(link.url) < 0) texto = `${texto}\n\n${link.url}`;
-	return { texto, modelo: modeloRec, link };
+	return { texto: renderizarPost(oferta, base, link.url), base, variacao, modelo: modeloRec, link };
+}
+
+/** Preenche o modelo com os dados atuais da oferta; o link sempre vai no post. */
+function renderizarPost(oferta, base, url) {
+	const modelo = require(`${__hooks}/lib/modelo.js`);
+	let texto = modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), url));
+	if (texto.indexOf(url) < 0) texto = `${texto}\n\n${url}`;
+	return texto;
+}
+
+/** URL que vai no post para um registro de link (curto, ou o de afiliado se não houver domínio). */
+function urlDoLink(app, linkRec) {
+	const base = util().linkBase(app);
+	return base ? `${base}/r/${linkRec.getString('codigo')}` : linkRec.getString('destino');
+}
+
+/**
+ * Confere a oferta na plataforma segundos antes do envio.
+ * Devolve { ok, motivo, texto }: texto = post remontado com o preço atual.
+ * Erro de rede/API sobe como exceção (o despacho tenta de novo depois).
+ */
+function validarAntesDeEnviar(app, p, cfg, cache) {
+	const u = util();
+	const brl = u.brl;
+	const ofertaId = p.getString('oferta');
+	let oferta = app.findRecordById('ofertas', ofertaId);
+	const fim = u.lerData(oferta, 'oferta_fim');
+	if (fim && fim.getTime() < Date.now()) return { ok: false, motivo: 'A promoção já terminou na Shopee — não enviado.' };
+	if (oferta.getString('plataforma') !== 'shopee' || !cfg.getString('shopee_app_id') || !u.segredo(app, 'shopee_secret')) return { ok: true };
+	// referência: o preço que está escrito no post (ou o da oferta, em posts antigos)
+	const precoAntes = p.getFloat('preco_texto') || oferta.getFloat('preco');
+	if (!cache[ofertaId]) {
+		const plat = require(`${__hooks}/lib/plataformas/shopee.js`);
+		const dados = plat.produtoOuNulo(app, oferta.getString('item_id'), oferta.getString('shop_id'));
+		if (!dados) cache[ofertaId] = { sumiu: true };
+		else {
+			require(`${__hooks}/lib/ofertas.js`).gravar(app, dados, {});
+			cache[ofertaId] = { ok: true };
+		}
+	}
+	if (cache[ofertaId].sumiu) return { ok: false, motivo: 'O produto saiu da Shopee ou do programa de afiliados — não enviado.' };
+	oferta = app.findRecordById('ofertas', ofertaId);
+	const precoAgora = oferta.getFloat('preco');
+	const tol = cfg.getFloat('envio_tolerancia_pct');
+	if (precoAntes > 0 && precoAgora > precoAntes * (1 + tol / 100) + 0.009) {
+		return { ok: false, motivo: `O preço subiu de ${brl(precoAntes)} para ${brl(precoAgora)} — não enviado. Reagende se ainda valer a pena.` };
+	}
+	const base = p.getString('texto_base');
+	if (!base) {
+		// texto editado à mão: não dá para remontar; se o preço mudou, alguém precisa revisar
+		if (precoAntes > 0 && Math.abs(precoAgora - precoAntes) >= 0.01) {
+			return { ok: false, motivo: `O preço mudou de ${brl(precoAntes)} para ${brl(precoAgora)} depois que o texto foi editado — revise e envie de novo.` };
+		}
+		return { ok: true };
+	}
+	let linkRec = null;
+	try {
+		linkRec = app.findRecordById('links', p.getString('link'));
+	} catch (_) {}
+	if (!linkRec) return { ok: true };
+	p.set('preco_texto', precoAgora);
+	return { ok: true, texto: renderizarPost(oferta, base, urlDoLink(app, linkRec)) };
 }
 
 function podeUsarGrupo(usuario, grupo) {
@@ -220,6 +305,9 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		post.set('grupo', grupo.id);
 		post.set('modelo', montado.modelo ? montado.modelo.id : '');
 		post.set('texto', montado.texto);
+		post.set('texto_base', montado.base);
+		post.set('variacao', montado.variacao);
+		post.set('preco_texto', oferta.getFloat('preco'));
 		post.set('link', montado.link.rec.id);
 		post.set('agendado_para', u.dataPB(horario));
 		post.set('status', 'agendado');
@@ -282,6 +370,7 @@ function despachar(app) {
 
 	const inicio = Date.now();
 	let enviados = 0;
+	const cacheValidacao = {};
 	for (let i = 0; i < vencidos.length; i++) {
 		if (Date.now() - inicio > 45000) break;
 		const p = app.findRecordById('posts', vencidos[i].id);
@@ -294,6 +383,24 @@ function despachar(app) {
 			grupo = app.findRecordById('grupos', p.getString('grupo'));
 			if (!grupo.getBool('ativo')) throw new Error('Grupo desativado.');
 			const chat = grupo.getString('chat_id');
+			if (cfg.getBool('envio_validar')) {
+				const v = validarAntesDeEnviar(app, p, cfg, cacheValidacao);
+				if (!v.ok) {
+					p.set('status', 'erro');
+					p.set('erro', v.motivo);
+					app.save(p);
+					require(`${__hooks}/lib/ntfy.js`).enviar(app, 'erros', 'Post barrado na conferência de preço', `${grupo.getString('nome')}: ${v.motivo}`, {
+						prioridade: 3,
+						tags: ['mag'],
+						caminho: '/fila'
+					});
+					continue;
+				}
+				if (v.texto && v.texto !== p.getString('texto')) {
+					p.set('texto', v.texto);
+					app.save(p);
+				}
+			}
 			// canal (@newsletter) não tem "digitando": publica direto
 			const canal = waha.ehCanal(chat);
 			if (!canal) {
@@ -355,4 +462,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

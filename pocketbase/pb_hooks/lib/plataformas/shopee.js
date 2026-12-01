@@ -20,6 +20,34 @@ const ORDEM = { relevancia: 1, mais_vendidos: 2, maior_comissao: 5, menor_preco:
 
 const CAMPOS_OFERTA = `itemId productName shopId shopName imageUrl productLink offerLink
 	priceMin priceMax priceDiscountRate commissionRate commission sales ratingStar`;
+// campos extras (loja oficial, fim da promoção): se a API recusar, o sistema
+// lembra e passa a buscar só os campos básicos — a busca nunca para por causa deles
+const CAMPOS_EXTRA = 'shopType periodEndTime';
+
+function camposOferta() {
+	let semExtra = false;
+	try {
+		semExtra = !!$app.store().get('shopee_sem_extra');
+	} catch (_) {}
+	return semExtra ? CAMPOS_OFERTA : `${CAMPOS_OFERTA} ${CAMPOS_EXTRA}`;
+}
+
+/** Roda a consulta; se o erro for de campo extra desconhecido, repete sem eles. */
+function consultarOfertas(app, montar) {
+	try {
+		return graphql(app, montar(camposOferta()));
+	} catch (err) {
+		const msg = String((err && err.message) || err);
+		if (/shopType|periodEndTime|Cannot query field|unknown field/i.test(msg) && camposOferta() !== CAMPOS_OFERTA) {
+			try {
+				$app.store().set('shopee_sem_extra', true);
+			} catch (_) {}
+			console.log('[shopee] campos extras recusados, seguindo sem eles:', msg);
+			return graphql(app, montar(CAMPOS_OFERTA));
+		}
+		throw err;
+	}
+}
 
 function credenciais(app) {
 	const util = require(`${__hooks}/lib/util.js`);
@@ -96,7 +124,10 @@ function normalizar(n) {
 		avaliacao: num(n.ratingStar),
 		loja: String(n.shopName || ''),
 		link_produto: n.productLink || '',
-		link_oferta: n.offerLink || ''
+		link_oferta: n.offerLink || '',
+		// shopType: 1 = loja oficial (Shopee Mall); pode vir como lista ou número
+		loja_oficial: Array.isArray(n.shopType) ? n.shopType.indexOf(1) >= 0 : Number(n.shopType) === 1,
+		oferta_fim: num(n.periodEndTime) > 0 ? num(n.periodEndTime) * 1000 : 0
 	};
 }
 
@@ -108,7 +139,7 @@ function buscarOfertas(app, opcoes) {
 	const limite = Math.min(50, Math.max(1, Number(opcoes.limite || 20)));
 	const args = [`sortType: ${ordem}`, `page: ${pagina}`, `limit: ${limite}`];
 	if (palavra) args.push(`keyword: ${JSON.stringify(palavra)}`);
-	const data = graphql(app, `{ productOfferV2(${args.join(', ')}) { nodes { ${CAMPOS_OFERTA} } pageInfo { page limit hasNextPage } } }`);
+	const data = consultarOfertas(app, (campos) => `{ productOfferV2(${args.join(', ')}) { nodes { ${campos} } pageInfo { page limit hasNextPage } } }`);
 	const conn = data.productOfferV2 || {};
 	return {
 		ofertas: (conn.nodes || []).map(normalizar),
@@ -121,12 +152,17 @@ function produto(app, itemId, shopId) {
 	if (!/^\d+$/.test(String(itemId)) || !/^\d+$/.test(String(shopId))) {
 		throw new BadRequestError('Link da Shopee sem identificação do produto.');
 	}
-	const data = graphql(app, `{ productOfferV2(itemId: ${itemId}, shopId: ${shopId}, limit: 1) { nodes { ${CAMPOS_OFERTA} } } }`);
+	const r = produtoOuNulo(app, itemId, shopId);
+	if (!r) throw new BadRequestError('A Shopee não retornou este produto no programa de afiliados (pode não ter comissão).');
+	return r;
+}
+
+/** Igual a produto(), mas devolve null quando o item saiu do programa/da Shopee. */
+function produtoOuNulo(app, itemId, shopId) {
+	if (!/^\d+$/.test(String(itemId)) || !/^\d+$/.test(String(shopId))) return null;
+	const data = consultarOfertas(app, (campos) => `{ productOfferV2(itemId: ${itemId}, shopId: ${shopId}, limit: 1) { nodes { ${campos} } } }`);
 	const nodes = (data.productOfferV2 && data.productOfferV2.nodes) || [];
-	if (!nodes.length) {
-		throw new BadRequestError('A Shopee não retornou este produto no programa de afiliados (pode não ter comissão).');
-	}
-	return normalizar(nodes[0]);
+	return nodes.length ? normalizar(nodes[0]) : null;
 }
 
 /** Gera o link curto de afiliado. subIds: até 5 textos alfanuméricos (rastreio por grupo). */
@@ -228,6 +264,7 @@ module.exports = {
 	ehLinkShopee,
 	buscarOfertas,
 	produto,
+	produtoOuNulo,
 	importarPorLink,
 	gerarLinkAfiliado,
 	conversoes,

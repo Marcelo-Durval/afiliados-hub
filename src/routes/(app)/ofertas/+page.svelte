@@ -261,6 +261,7 @@
 		</select>
 		<select class="input sm:max-w-48" bind:value={ordem} onchange={() => carregar(1)}>
 			<option value="-created">Mais recentes</option>
+			<option value="-score">Melhores (nota)</option>
 			<option value="-desconto">Maior desconto</option>
 			<option value="-queda_pct">Maior queda de preço</option>
 			<option value="-comissao_taxa">Maior comissão</option>
@@ -315,6 +316,18 @@
 								· ★ {o.avaliacao.toFixed(1)}{/if}
 						</div>
 						<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+							{#if o.score}
+								<span
+									class="chip"
+									style="cursor:default; padding: 0 6px; font-size: 11px; font-weight: 600"
+									title="Nota de 0 a 100: desconto, comissão, vendas, avaliação, queda de preço e loja oficial"
+								>
+									nota {o.score}
+								</span>
+							{/if}
+							{#if o.loja_oficial}<span class="text-[11px] font-semibold text-blue">
+									Loja oficial
+								</span>{/if}
 							<span class="text-accent">
 								comissão {o.comissao_taxa}%{#if o.comissao_valor}
 									({brl(o.comissao_valor)}){/if}

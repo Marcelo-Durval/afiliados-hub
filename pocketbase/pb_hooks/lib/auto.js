@@ -33,14 +33,19 @@ function rodar(app, ofertaIds) {
 		return usadosHoje[gid];
 	};
 
-	let agendados = 0;
+	const scoreMin = cfg.getFloat('auto_score_min');
+	// melhores primeiro: o limite diário por canal fica com as ofertas de nota mais alta
+	const candidatas = [];
 	for (const id of ofertaIds) {
-		let o;
 		try {
-			o = app.findRecordById('ofertas', id);
-		} catch (_) {
-			continue;
-		}
+			candidatas.push(app.findRecordById('ofertas', id));
+		} catch (_) {}
+	}
+	candidatas.sort((a, b) => b.getFloat('score') - a.getFloat('score'));
+
+	let agendados = 0;
+	for (const o of candidatas) {
+		if (scoreMin > 0 && o.getFloat('score') < scoreMin) continue;
 		if (o.getString('status') === 'descartada' || !o.getString('categoria')) continue;
 		if (o.getFloat('desconto') < descMin || o.getFloat('comissao_taxa') < comMin) continue;
 		if (soQueda && !(o.getFloat('queda_pct') > 0)) continue;

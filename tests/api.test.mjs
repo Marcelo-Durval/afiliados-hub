@@ -166,23 +166,32 @@ await passo('canal entra pelo link de convite (só se a conta for dona/admin)', 
 });
 
 await passo('modelos do afiliado: trechos opcionais [[…]] e alternativas [[a||b]]', async () => {
-	const r = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 0 }, dono);
+	const modelos = (await req('GET', '/api/collections/modelos/records?perPage=50', null, dono)).json.items;
+	const mid = (nome) => modelos.find((m) => m.nome.startsWith(nome)).id;
+	const r = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: mid('Baixou muito') }, dono);
 	assert.equal(r.status, 200, r.txt);
-	// modelo padrão "Sortear entre todos", variação 0 = "Baixou muito"
 	assert.match(r.json.texto, /^📉 BAIXOU MUITO/);
+	assert.match(r.json.avisos.join(' '), /preço não caiu/, 'escolhido à mão: mostra o que o texto promete e a oferta não cumpre');
+	// sorteio (padrão) nunca escolhe um modelo cuja promessa a oferta não cumpre
+	for (let i = 0; i < 12; i++) {
+		const sorteado = await req('POST', '/api/app/posts/previa', { oferta: ofertaId }, dono);
+		assert.notEqual(sorteado.json.modelo_nome, 'Baixou muito (menor preço)');
+		assert.deepEqual(sorteado.json.avisos, []);
+	}
 	assert.match(r.json.texto, /✨ \*Fone Bluetooth TWS com Case\*/);
 	assert.match(r.json.texto, /💰 \*De ~R\$ 99,83~ por R\$ 59,90\*\n/, 'sem parcelamento o "(ou …)" some e a linha fica');
 	assert.doesNotMatch(r.json.texto, /\[\[|\]\]|\{/);
 	// com parcelamento o trecho opcional aparece; [[a||b]] escolhe a alternativa completa
 	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { parcelas: 10, parcela_sem_juros: true }, dono);
-	const p2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 0 }, dono);
+	const p2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: mid('Baixou muito') }, dono);
 	assert.match(p2.json.texto, /por R\$ 59,90\* \(ou \*10x de R\$ 5,99 sem juros\*\)/);
-	const camp = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 5 }, dono);
+	const camp = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: mid('Campeão') }, dono);
+	assert.deepEqual(camp.json.avisos, [], '1.520 vendas e nota 4,8: o "Campeão" vale');
 	assert.match(camp.json.texto, /💳 \*Parcele em 10x de R\$ 5,99 sem juros\*/);
 	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { parcelas: 0 }, dono);
-	const camp2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 5 }, dono);
+	const camp2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: mid('Campeão') }, dono);
 	assert.match(camp2.json.texto, /💳 \*Por R\$ 59,90 à vista\*/);
-	const garimpo = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 2 }, dono);
+	const garimpo = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: mid('Garimpo') }, dono);
 	assert.doesNotMatch(garimpo.json.texto, /cupom \*/, 'sem cupom a linha do cupom some');
 	assert.doesNotMatch(r.json.texto, /\{/);
 });
@@ -356,6 +365,41 @@ await passo('compras fechadas: relatório de conversões por canal (Sub ID) + av
 	assert.equal((await req('POST', '/api/app/ntfy/testar', {}, dono)).status, 200);
 	const est2 = await (await fetch('http://127.0.0.1:8787/_estado')).json();
 	assert.match(est2.ntfy[1].title, /Teste de aviso/);
+});
+
+await passo('filtros de qualidade: palavras bloqueadas e nota (score) das ofertas', async () => {
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	assert.match(cfg.bloqueio_palavras, /réplica/);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { bloqueio_palavras: 'pressão' }, dono);
+	const r = await req('POST', '/api/app/ofertas/buscar', { palavra: 'x', desconto_min: 0 }, dono);
+	assert.equal(r.json.ignoradas, 1, 'panela de pressão barrada pela palavra');
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { bloqueio_palavras: '' }, dono);
+	const o = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono)).json;
+	assert.ok(o.score > 30 && o.score <= 100, 'nota calculada: ' + o.score);
+});
+
+await passo('conferência antes de enviar: preço caiu → texto atualizado; subiu demais → não envia', async () => {
+	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	await ctl({ precoFone: '59.9', precoPanela: '299' });
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	for (const id of [ofertaId, panela.id]) await req('POST', `/api/app/ofertas/${id}/atualizar`, {}, dono);
+	const a = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: 'agora', forcar: true }, dono);
+	const b = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], quando: 'agora', forcar: true }, dono);
+	const ids = [a.json.criados[0].id, b.json.criados[0].id];
+	await ctl({ precoFone: '55.9', precoPanela: '349' });
+	let posts = [];
+	for (let i = 0; i < 100; i++) {
+		posts = await Promise.all(ids.map(async (id) => (await req('GET', `/api/collections/posts/records/${id}`, null, dono)).json));
+		if (posts.every((p) => p.status === 'enviado' || p.status === 'erro')) break;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	assert.equal(posts[0].status, 'enviado', posts[0].erro);
+	assert.match(posts[0].texto, /R\$ 55,90/, 'remontado com o preço novo');
+	assert.equal(posts[1].status, 'erro');
+	assert.match(posts[1].erro, /subiu de R\$ 299,00 para R\$ 349,00/);
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.match(est.enviados[est.enviados.length - 1].text, /R\$ 55,90/);
+	await ctl({ precoFone: '59.9', precoPanela: '299' });
 });
 
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {

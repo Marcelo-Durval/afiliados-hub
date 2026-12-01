@@ -35,7 +35,7 @@ function rodar(app, forcar) {
 			const g = ofertas.gravarBusca(
 				app,
 				r.ofertas,
-				{ descontoMin: cfg.getFloat('busca_desconto_min'), comissaoMin: cfg.getFloat('busca_comissao_min') },
+				ofertas.filtrosDaConfig(cfg),
 				{ origem: 'busca', palavra: palavra }
 			);
 			novas += g.novas;

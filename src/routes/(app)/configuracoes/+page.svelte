@@ -54,7 +54,15 @@
 				'envio_intervalo_min',
 				'envio_pausa_min_seg',
 				'envio_pausa_max_seg',
-				'duplicata_horas'
+				'duplicata_horas',
+				'envio_validar',
+				'envio_tolerancia_pct',
+				'busca_avaliacao_min',
+				'busca_vendas_min',
+				'busca_so_oficiais',
+				'bloqueio_lojas',
+				'bloqueio_palavras',
+				'auto_score_min'
 			];
 			const dados: Record<string, unknown> = {};
 			for (const c of campos) dados[c] = cfg[c];
@@ -239,7 +247,32 @@
 						<option value="menor_preco">Menor preço</option>
 					</select>
 				</Field>
+				<Field label="Avaliação mínima">
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="5"
+						step="0.1"
+						bind:value={cfg.busca_avaliacao_min}
+					/>
+				</Field>
+				<Field label="Vendas mínimas">
+					<input class="input" type="number" min="0" bind:value={cfg.busca_vendas_min} />
+				</Field>
 			</div>
+			<label class="flex items-center gap-2 text-[13px]">
+				<input type="checkbox" bind:checked={cfg.busca_so_oficiais} /> Só lojas oficiais
+			</label>
+			<Field
+				label="Palavras bloqueadas"
+				hint="Separadas por vírgula. Oferta com uma delas no título não entra (ex.: réplica)."
+			>
+				<textarea class="input min-h-[60px]" bind:value={cfg.bloqueio_palavras}></textarea>
+			</Field>
+			<Field label="Lojas bloqueadas" hint="Separadas por vírgula (parte do nome da loja).">
+				<textarea class="input min-h-[60px]" bind:value={cfg.bloqueio_lojas}></textarea>
+			</Field>
 			<div class="flex flex-wrap items-center gap-3">
 				<button class="btn btn-ghost" disabled={rodando} onclick={rodarBusca}>
 					<Icon nome="search" size={15} />
@@ -297,6 +330,25 @@
 				Um envio por vez, com “digitando…” e pausa aleatória entre um e outro — reduz o risco de o
 				WhatsApp bloquear o número.
 			</p>
+			<div class="rounded-lg border border-line p-3">
+				<label class="flex items-center gap-2 text-[13.5px] font-semibold">
+					<input type="checkbox" bind:checked={cfg.envio_validar} /> Conferir o preço na Shopee antes
+					de enviar
+				</label>
+				<p class="field-hint">
+					Segundos antes de cada post: se o produto sumiu, a promoção acabou ou o preço subiu mais
+					que a tolerância, o post não sai (e avisa). Se o preço caiu, o texto é atualizado.
+				</p>
+				<div class="mt-2 flex items-center gap-2 text-[13px]">
+					Tolerância de alta <input
+						class="input w-20 py-1"
+						type="number"
+						min="0"
+						max="100"
+						bind:value={cfg.envio_tolerancia_pct}
+					/> %
+				</div>
+			</div>
 		</section>
 
 		<section class="card card-pad space-y-3">
@@ -327,6 +379,9 @@
 				</Field>
 				<Field label="Máximo por canal por dia">
 					<input class="input" type="number" min="1" max="200" bind:value={cfg.auto_max_dia} />
+				</Field>
+				<Field label="Nota mínima (0–100)" hint="As de nota maior entram primeiro.">
+					<input class="input" type="number" min="0" max="100" bind:value={cfg.auto_score_min} />
 				</Field>
 				<label class="mt-6 flex items-center gap-2 text-[13px]">
 					<input type="checkbox" bind:checked={cfg.auto_so_queda} /> Só se o preço caiu

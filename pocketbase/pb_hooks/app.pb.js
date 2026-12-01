@@ -31,7 +31,10 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	const gravado = require(`${__hooks}/lib/ofertas.js`).gravarBusca(
 		e.app,
 		r.ofertas,
-		{ descontoMin: b.desconto_min, comissaoMin: b.comissao_min },
+		require(`${__hooks}/lib/ofertas.js`).filtrosDaConfig(require(`${__hooks}/lib/util.js`).config(e.app), {
+			descontoMin: b.desconto_min != null ? b.desconto_min : null,
+			comissaoMin: b.comissao_min != null ? b.comissao_min : null
+		}),
 		{ origem: 'busca', palavra: b.palavra || '', usuario: user.id }
 	);
 	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}": ${gravado.novas} novas, ${gravado.atualizadas} atualizadas`, '');
@@ -120,6 +123,8 @@ routerAdd('POST', '/api/app/posts/previa', (e) => {
 		return e.json(200, {
 			base: base,
 			modelo: m ? m.id : '',
+			modelo_nome: m ? m.getString('nome') : '',
+			avisos: fila.avisosDoModelo(m, oferta),
 			variacoes: vars.length,
 			texto: modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
 		});
@@ -186,6 +191,10 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 				const t = String(b.texto || '').trim();
 				if (!t) throw new BadRequestError('Texto vazio.');
 				p.set('texto', t);
+				p.set('texto_base', ''); // editado à mão: vale o texto como está
+				try {
+					p.set('preco_texto', e.app.findRecordById('ofertas', p.getString('oferta')).getFloat('preco'));
+				} catch (_) {}
 			}
 			if (b.agendado_para) {
 				const d = new Date(b.agendado_para);
@@ -214,7 +223,7 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 			if (st !== 'enviado') throw new BadRequestError('Só posts já enviados podem ser reenviados.');
 			{
 				const novo = new Record(p.collection());
-				for (const c of ['oferta', 'grupo', 'modelo', 'texto', 'link']) novo.set(c, p.get(c));
+				for (const c of ['oferta', 'grupo', 'modelo', 'texto', 'link', 'texto_base', 'variacao', 'preco_texto']) novo.set(c, p.get(c));
 				novo.set('agendado_para', u.dataPB(new Date()));
 				novo.set('status', 'agendado');
 				novo.set('tentativas', 0);

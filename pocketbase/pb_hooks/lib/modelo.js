@@ -104,6 +104,42 @@ function renderizar(texto, vars) {
 		.trim();
 }
 
+/**
+ * Condições de um modelo (o que o texto promete) que a oferta NÃO cumpre.
+ * Lista vazia = o modelo pode ser usado. o = Record de oferta.
+ */
+function condicoesFalhas(cond, o) {
+	const c = cond || {};
+	const f = [];
+	if (c.queda && !(o.getFloat('queda_pct') > 0 || (o.getFloat('preco_anterior') > 0 && o.getFloat('preco') <= o.getFloat('menor_preco_30d')))) {
+		f.push('o preço não caiu');
+	}
+	if (c.vendas_min && o.getFloat('vendas') < Number(c.vendas_min)) f.push(`menos de ${c.vendas_min} vendas`);
+	if (c.avaliacao_min && o.getFloat('avaliacao') < Number(c.avaliacao_min)) f.push(`avaliação abaixo de ${String(c.avaliacao_min).replace('.', ',')}`);
+	if (c.desconto_min && o.getFloat('desconto') < Number(c.desconto_min)) f.push(`desconto abaixo de ${c.desconto_min}%`);
+	if (c.loja_oficial && !o.getBool('loja_oficial')) f.push('não é loja oficial');
+	if (c.cupom && !o.getString('cupom').trim()) f.push('sem cupom');
+	if (c.parcelamento && o.getInt('parcelas') < 2) f.push('sem parcelamento');
+	return f;
+}
+
+function condicoesDe(rec) {
+	try {
+		const v = JSON.parse(rec.getString('condicoes') || '{}');
+		return v && typeof v === 'object' ? v : {};
+	} catch (_) {
+		return {};
+	}
+}
+
+/** Sorteia uma variação e diz qual foi (índice), para medir o resultado de cada uma. */
+function sortearComIndice(variacoes) {
+	const lista = (Array.isArray(variacoes) ? variacoes : []).map((v) => String(v || '')).filter((v) => v.trim());
+	if (!lista.length) return { texto: '*{titulo}*\n{preco}\n{link}', indice: 0 };
+	const i = Math.floor(Math.random() * lista.length);
+	return { texto: lista[i], indice: i };
+}
+
 /** Sorteia uma das variações do modelo. */
 function sortearVariacao(variacoes) {
 	const lista = (Array.isArray(variacoes) ? variacoes : []).filter((v) => String(v || '').trim());
@@ -140,4 +176,4 @@ function variacoesDe(rec) {
 	}
 }
 
-module.exports = { CAMPOS, variaveis, renderizar, sortearVariacao, ofertaParaObjeto, variacoesDe, brl };
+module.exports = { condicoesFalhas, condicoesDe, sortearComIndice, CAMPOS, variaveis, renderizar, sortearVariacao, ofertaParaObjeto, variacoesDe, brl };

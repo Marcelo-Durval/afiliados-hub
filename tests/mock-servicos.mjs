@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 const PORTA = Number(process.env.MOCK_PORT || 8787);
 const APP_ID = '123';
 const SECRET = 'segredo';
-export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0, precoFone: '59.9', subIdVenda: '', ntfy: [] };
+export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0, precoFone: '59.9', precoPanela: '299', subIdVenda: '', ntfy: [] };
 
 const produtos = [
 	{ itemId: 22334455667, shopId: 111222, productName: 'Fone Bluetooth TWS com Case', shopName: 'Loja Som', imageUrl: 'https://cf.shopee.com.br/file/fone.jpg', productLink: 'https://shopee.com.br/product/111222/22334455667', offerLink: 'https://s.shopee.com.br/longo1', priceMin: '59.9', priceMax: '59.9', priceDiscountRate: 40, commissionRate: '0.08', commission: '4.79', sales: 1520, ratingStar: '4.8' },
@@ -48,6 +48,7 @@ function shopee(req, res, corpo) {
 	if (query.includes('productOfferV2')) {
 		const item = /itemId: (\d+)/.exec(query);
 		produtos[0].priceMin = estado.precoFone;
+		produtos[1].priceMin = estado.precoPanela;
 		const nodes = item ? produtos.filter((p) => String(p.itemId) === item[1]) : produtos;
 		return json(res, 200, { data: { productOfferV2: { nodes, pageInfo: { page: 1, limit: 30, hasNextPage: false } } } });
 	}

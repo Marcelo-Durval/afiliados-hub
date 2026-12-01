@@ -13,6 +13,29 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 
+	type Cond = {
+		queda?: boolean;
+		vendas_min?: number;
+		avaliacao_min?: number;
+		desconto_min?: number;
+		loja_oficial?: boolean;
+		cupom?: boolean;
+		parcelamento?: boolean;
+	};
+	// o que o texto promete → quando o modelo pode ser usado
+	function resumoCond(c: Cond | null | undefined): string[] {
+		const r: string[] = [];
+		if (!c) return r;
+		if (c.queda) r.push('preço caiu');
+		if (c.vendas_min) r.push(`${c.vendas_min}+ vendas`);
+		if (c.avaliacao_min) r.push(`nota ${String(c.avaliacao_min).replace('.', ',')}+`);
+		if (c.desconto_min) r.push(`${c.desconto_min}%+ de desconto`);
+		if (c.loja_oficial) r.push('loja oficial');
+		if (c.cupom) r.push('com cupom');
+		if (c.parcelamento) r.push('com parcelamento');
+		return r;
+	}
+
 	let modelos = $state<any[]>([]);
 	let categorias = $state<any[]>([]);
 
@@ -23,7 +46,9 @@
 		padrao: boolean;
 		categoria: string;
 		variacoes: string[];
-	}>({ id: '', nome: '', padrao: false, categoria: '', variacoes: [''] });
+		sorteio: boolean;
+		cond: Cond;
+	}>({ id: '', nome: '', padrao: false, categoria: '', variacoes: [''], sorteio: false, cond: {} });
 	let ativa = $state(0);
 	let salvando = $state(false);
 	let apagar = $state<any>(null);
@@ -45,7 +70,9 @@
 			categoria: '',
 			variacoes: [
 				'🔥 *{titulo}*\n\n~De {preco_de}~\n💰 *Por {preco}* ({desconto} OFF)\n🎟️ Cupom: *{cupom}*\n\n👉 {link}'
-			]
+			],
+			sorteio: false,
+			cond: {}
 		};
 		ativa = 0;
 		aberto = true;
@@ -56,7 +83,9 @@
 			nome: m.nome,
 			padrao: m.padrao,
 			categoria: m.categoria || '',
-			variacoes: m.variacoes?.length ? [...m.variacoes] : ['']
+			variacoes: m.variacoes?.length ? [...m.variacoes] : [''],
+			sorteio: !!m.sorteio,
+			cond: { ...(m.condicoes || {}) }
 		};
 		ativa = 0;
 		aberto = true;
@@ -71,14 +100,16 @@
 	async function salvar() {
 		const variacoes = form.variacoes.map((v) => v.trim()).filter(Boolean);
 		if (!form.nome.trim()) return toast('Dê um nome ao modelo.', 'warning');
-		if (!variacoes.length) return toast('Escreva ao menos um texto.', 'warning');
+		if (!variacoes.length && !form.sorteio) return toast('Escreva ao menos um texto.', 'warning');
 		salvando = true;
 		try {
 			const dados = {
 				nome: form.nome.trim(),
 				padrao: form.padrao,
 				categoria: form.categoria,
-				variacoes
+				variacoes,
+				sorteio: form.sorteio,
+				condicoes: Object.fromEntries(Object.entries(form.cond).filter(([, v]) => v))
 			};
 			const r = form.id
 				? await pb.collection('modelos').update(form.id, dados)
@@ -143,16 +174,40 @@
 							{m.expand.categoria.nome}
 						</span>{/if}
 				</div>
-				<pre
-					class="m-3 flex-1 rounded-xl p-3 text-[12.5px] leading-snug break-words whitespace-pre-wrap"
-					style="background:#0b141a; color:#e9edef; font-family: var(--font-body)">{@html formatarWhatsApp(
-						renderizar(m.variacoes?.[0] || '', EXEMPLO)
-					)}</pre>
+				{#if m.sorteio}
+					<div
+						class="m-3 flex flex-1 flex-col items-center justify-center gap-2 rounded-xl bg-surface-4 p-5 text-center text-[13px] text-fg-muted"
+					>
+						<Icon nome="shuffle" size={20} />
+						Sorteia, para cada post, um dos modelos cuja promessa a oferta cumpre.
+					</div>
+				{:else}
+					<pre
+						class="m-3 flex-1 rounded-xl p-3 text-[12.5px] leading-snug break-words whitespace-pre-wrap"
+						style="background:#0b141a; color:#e9edef; font-family: var(--font-body)">{@html formatarWhatsApp(
+							renderizar(m.variacoes?.[0] || '', EXEMPLO)
+						)}</pre>
+				{/if}
+				{#if resumoCond(m.condicoes).length}
+					<div class="-mt-1 mb-2 flex flex-wrap gap-1 px-3">
+						<span class="text-[11.5px] text-fg-dim">Só quando:</span>
+						{#each resumoCond(m.condicoes) as c (c)}<span
+								class="chip"
+								style="cursor:default; padding: 1px 7px; font-size: 11px"
+							>
+								{c}
+							</span>{/each}
+					</div>
+				{:else if !m.sorteio}
+					<div class="-mt-1 mb-2 px-3 text-[11.5px] text-fg-dim">
+						Sem condições: vale para qualquer oferta.
+					</div>
+				{/if}
 				<div
 					class="flex items-center gap-2 border-t border-line-soft px-4 py-2.5 text-[12px] text-fg-dim"
 				>
 					<Icon nome="shuffle" size={13} />
-					{m.variacoes?.length || 0} variação(ões)
+					{m.sorteio ? 'sorteio' : `${m.variacoes?.length || 0} variação(ões)`}
 					<span class="flex-1"></span>
 					{#if podeEditar()}
 						<button
@@ -189,7 +244,61 @@
 				<label class="flex items-center gap-2 text-[13.5px]">
 					<input type="checkbox" bind:checked={form.padrao} /> Modelo padrão
 				</label>
+				<label class="mt-1.5 flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={form.sorteio} /> Sorteio (não tem texto próprio: escolhe
+					entre os modelos compatíveis)
+				</label>
 			</div>
+			{#if !form.sorteio}
+				<div class="rounded-lg border border-line p-3">
+					<span class="field-label">Usar só quando a oferta cumprir o que o texto promete</span>
+					<div class="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px]">
+						<label class="flex items-center gap-2">
+							<input type="checkbox" bind:checked={form.cond.queda} /> O preço caiu
+						</label>
+						<label class="flex items-center gap-2">
+							<input type="checkbox" bind:checked={form.cond.loja_oficial} /> Loja oficial
+						</label>
+						<label class="flex items-center gap-2">
+							<input type="checkbox" bind:checked={form.cond.cupom} /> Tem cupom
+						</label>
+						<label class="flex items-center gap-2">
+							<input type="checkbox" bind:checked={form.cond.parcelamento} /> Tem parcelamento
+						</label>
+						<label class="flex items-center gap-2">
+							Vendas mín. <input
+								class="input w-24 py-1"
+								type="number"
+								min="0"
+								bind:value={form.cond.vendas_min}
+							/>
+						</label>
+						<label class="flex items-center gap-2">
+							Nota mín. <input
+								class="input w-20 py-1"
+								type="number"
+								min="0"
+								max="5"
+								step="0.1"
+								bind:value={form.cond.avaliacao_min}
+							/>
+						</label>
+						<label class="flex items-center gap-2">
+							Desconto mín. % <input
+								class="input w-20 py-1"
+								type="number"
+								min="0"
+								max="99"
+								bind:value={form.cond.desconto_min}
+							/>
+						</label>
+					</div>
+					<p class="field-hint">
+						Ex.: “Campeão de vendas” só com 1.000+ vendas. O sorteio nunca usa um modelo cuja
+						promessa a oferta não cumpre; escolhido à mão, a tela avisa.
+					</p>
+				</div>
+			{/if}
 			<div>
 				<div class="mb-1.5 flex flex-wrap items-center gap-1.5">
 					<span class="field-label mb-0">Variações</span>
