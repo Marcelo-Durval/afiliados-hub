@@ -65,7 +65,7 @@
 		ocupadoPor = '';
 		variacao = 0;
 		const [gs, ms, lock] = await Promise.all([
-			pb.collection('grupos').getFullList({ filter: 'ativo = true', sort: 'nome' }),
+			pb.collection('grupos').getFullList({ filter: 'ativo = true', sort: 'tipo,nome' }), // canais primeiro
 			pb.collection('modelos').getFullList({ sort: '-padrao,nome' }),
 			api(`ofertas/${oferta.id}/editando`, { ligar: true }).catch(() => ({ ok: true }))
 		]);
@@ -229,7 +229,7 @@
 				</div>
 
 				<div>
-					<span class="field-label">Grupos e canais</span>
+					<span class="field-label">Canais e grupos</span>
 					{#if !grupos.length}
 						<p class="text-[13px] text-fg-dim">
 							Nenhum grupo ativo. Ative em <a href="/whatsapp">WhatsApp e grupos</a>.

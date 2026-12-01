@@ -269,6 +269,30 @@ routerAdd('POST', '/api/app/whatsapp/sincronizar', (e) => {
 	return e.json(200, { total: lista.length, novos });
 });
 
+/** Adiciona um canal pelo link de convite (já ativo — o canal costuma ser a via principal). */
+routerAdd('POST', '/api/app/whatsapp/canal', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const c = require(`${__hooks}/lib/waha.js`).canalPorConvite(e.app, u.corpo(e).link);
+	if (!c.podePostar) {
+		throw new BadRequestError('A conta conectada não é dona nem admin deste canal — o WhatsApp não deixa postar. Adicione o número como admin do canal.');
+	}
+	let rec;
+	try {
+		rec = e.app.findFirstRecordByFilter('grupos', 'chat_id = {:c}', { c: c.chat_id });
+	} catch (_) {
+		rec = new Record(e.app.findCollectionByNameOrId('grupos'));
+		rec.set('chat_id', c.chat_id);
+	}
+	rec.set('nome', c.nome);
+	rec.set('tipo', 'canal');
+	rec.set('ativo', true);
+	rec.set('sumiu', false);
+	e.app.save(rec);
+	u.auditar(e.app, user.id, 'whatsapp.canal', c.nome, rec.id);
+	return e.json(200, { id: rec.id, nome: c.nome, chat_id: c.chat_id });
+});
+
 // ---------------------------------------------------------------- configurações / segredos
 
 routerAdd('GET', '/api/app/segredos', (e) => {

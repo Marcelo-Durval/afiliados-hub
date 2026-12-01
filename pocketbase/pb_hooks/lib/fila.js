@@ -262,10 +262,14 @@ function despachar(app) {
 			grupo = app.findRecordById('grupos', p.getString('grupo'));
 			if (!grupo.getBool('ativo')) throw new Error('Grupo desativado.');
 			const chat = grupo.getString('chat_id');
-			waha.digitando(app, chat, true);
-			sleep(u.aleatorioEntre(1500, 3500));
+			// canal (@newsletter) não tem "digitando": publica direto
+			const canal = waha.ehCanal(chat);
+			if (!canal) {
+				waha.digitando(app, chat, true);
+				sleep(u.aleatorioEntre(1500, 3500));
+			}
 			const msgId = waha.enviarTexto(app, chat, p.getString('texto'));
-			waha.digitando(app, chat, false);
+			if (!canal) waha.digitando(app, chat, false);
 			p.set('status', 'enviado');
 			p.set('enviado_em', u.dataPB(new Date()));
 			p.set('waha_msg_id', msgId);

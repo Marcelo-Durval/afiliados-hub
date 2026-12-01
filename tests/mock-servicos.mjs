@@ -52,7 +52,13 @@ function waha(req, res, corpo) {
 	}
 	if (url === '/api/default/groups') return json(res, 200, [{ id: { _serialized: '120363000000000001@g.us' }, subject: 'Ofertas VIP' }, { id: '120363000000000002@g.us', name: 'Casa & Cozinha' }]);
 	if (url === '/api/default/channels') return json(res, 200, [{ id: '120363999999999999@newsletter', name: 'Canal Ofertas', role: 'OWNER' }, { id: 'x@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' }]);
-	if (url === '/api/startTyping' || url === '/api/stopTyping') return json(res, 200, {});
+	if (url === '/api/default/channels/0029VaPromo123') return json(res, 200, { id: '120363888888888888@newsletter', name: 'Achadinhos Oficial', role: 'OWNER' });
+	if (url === '/api/default/channels/0029VaAlheio99') return json(res, 200, { id: '120363777777777777@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' });
+	if (url === '/api/startTyping' || url === '/api/stopTyping') {
+		const b = JSON.parse(corpo || '{}');
+		if (String(b.chatId).endsWith('@newsletter')) estado.digitandoEmCanal = true;
+		return json(res, 200, {});
+	}
 	if (url === '/api/sendText') {
 		if (estado.falharEnvio > 0) {
 			estado.falharEnvio--;

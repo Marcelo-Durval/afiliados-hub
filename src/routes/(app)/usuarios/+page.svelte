@@ -57,17 +57,15 @@
 				toast('Acesso atualizado.', 'success');
 			} else {
 				const senha = gerarSenha();
-				await pb
-					.collection('users')
-					.create({
-						name: form.name,
-						email: form.email.trim(),
-						emailVisibility: true,
-						role: form.role,
-						ativo: true,
-						password: senha,
-						passwordConfirm: senha
-					});
+				await pb.collection('users').create({
+					name: form.name,
+					email: form.email.trim(),
+					emailVisibility: true,
+					role: form.role,
+					ativo: true,
+					password: senha,
+					passwordConfirm: senha
+				});
 				senhaGerada = senha;
 			}
 			carregar();

@@ -85,7 +85,7 @@ for (let i = 0; i < 50; i++) {
 	await new Promise((r) => setTimeout(r, 200));
 }
 
-let dono, ofertaId, grupoVip, grupoCasa, postId, codigo;
+let dono, ofertaId, grupoVip, grupoCasa, canalId, postId, codigo;
 
 await passo('login do dono criado pela migration (HUB_ADMIN_*)', async () => {
 	const r = await req('POST', '/api/collections/users/auth-with-password', { identity: 'dono@teste.com', password: 'senha-forte-123' });
@@ -151,6 +151,20 @@ await passo('sincroniza grupos e canais do WhatsApp (novos nascem desativados)',
 	}
 });
 
+await passo('canal entra pelo link de convite (só se a conta for dona/admin)', async () => {
+	const r = await req('POST', '/api/app/whatsapp/canal', { link: 'https://whatsapp.com/channel/0029VaPromo123' }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.chat_id, '120363888888888888@newsletter');
+	canalId = r.json.id;
+	const c = (await req('GET', `/api/collections/grupos/records/${canalId}`, null, dono)).json;
+	assert.equal(c.tipo, 'canal');
+	assert.equal(c.ativo, true);
+	const alheio = await req('POST', '/api/app/whatsapp/canal', { link: 'https://whatsapp.com/channel/0029VaAlheio99' }, dono);
+	assert.equal(alheio.status, 400);
+	assert.match(alheio.json.message, /dona nem admin/);
+	assert.equal((await req('POST', '/api/app/whatsapp/canal', { link: 'qualquer coisa ;)' }, dono)).status, 400);
+});
+
 await passo('prévia usa o modelo padrão e some com a linha do cupom vazio', async () => {
 	const r = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 0 }, dono);
 	assert.equal(r.status, 200, r.txt);
@@ -162,9 +176,9 @@ await passo('prévia usa o modelo padrão e some com a linha do cupom vazio', as
 });
 
 await passo('agendar no próximo horário respeita intervalo por grupo', async () => {
-	const r = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id, grupoCasa.id], quando: 'agora' }, dono);
+	const r = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [canalId, grupoVip.id, grupoCasa.id], quando: 'agora' }, dono);
 	assert.equal(r.status, 200, r.txt);
-	assert.equal(r.json.criados.length, 2);
+	assert.equal(r.json.criados.length, 3);
 	postId = r.json.criados[0].id;
 	const dup = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id] }, dono);
 	assert.equal(dup.json.criados.length, 0);
@@ -211,10 +225,12 @@ await passo('o último dono não pode ser rebaixado', async () => {
 	assert.equal(r.status, 400);
 });
 
-await passo('cron de despacho envia pelo WAHA com prévia de link (aguarda até 80 s)', async () => {
+await passo('cron de despacho envia no canal e nos grupos pelo WAHA (aguarda até 80 s)', async () => {
 	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ falharEnvio: 0 }) });
-	for (let i = 0; i < 80 && estado.enviados.length < 2; i++) await new Promise((r) => setTimeout(r, 1000));
-	assert.equal(estado.enviados.length, 2, 'os dois posts saíram');
+	for (let i = 0; i < 80 && estado.enviados.length < 3; i++) await new Promise((r) => setTimeout(r, 1000));
+	assert.equal(estado.enviados.length, 3, 'os três posts saíram');
+	assert.ok(estado.enviados.some((m) => m.chatId === '120363888888888888@newsletter'), 'postou no canal');
+	assert.ok(!estado.digitandoEmCanal, 'canal não recebe "digitando"');
 	assert.equal(estado.enviados[0].linkPreview, true);
 	assert.ok(estado.enviados.some((m) => m.chatId === '120363000000000001@g.us'));
 	const p = (await req('GET', `/api/collections/posts/records/${postId}`, null, dono)).json;

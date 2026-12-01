@@ -124,7 +124,12 @@ function listarChats(app) {
 	return out;
 }
 
+function ehCanal(chatId) {
+	return /@newsletter$/.test(String(chatId || ''));
+}
+
 function digitando(app, chatId, ligado) {
+	if (ehCanal(chatId)) return;
 	try {
 		chamar('POST', ligado ? '/api/startTyping' : '/api/stopTyping', { session: sessao(app), chatId: chatId });
 	} catch (_) {}
@@ -143,4 +148,26 @@ function enviarTexto(app, chatId, texto) {
 	return idDe(j.id) || idDe(j.key && j.key.id) || '';
 }
 
-module.exports = { status, iniciar, qr, sair, listarChats, digitando, enviarTexto };
+/**
+ * Acha um canal pelo link de convite (https://whatsapp.com/channel/<código>),
+ * pelo código ou pelo id (...@newsletter). A conta precisa ser dona/admin para postar.
+ */
+function canalPorConvite(app, entrada) {
+	const txt = String(entrada || '').trim();
+	let ref = txt;
+	const m = /whatsapp\.com\/channel\/([A-Za-z0-9_-]+)/i.exec(txt);
+	if (m) ref = m[1];
+	if (!/^[A-Za-z0-9_-]+(@newsletter)?$/.test(ref) && !/^\d+@newsletter$/.test(ref)) {
+		throw new BadRequestError('Cole o link do canal (whatsapp.com/channel/...) ou o id que termina em @newsletter.');
+	}
+	const s = sessao(app);
+	const r = chamar('GET', `/api/${encodeURIComponent(s)}/channels/${encodeURIComponent(ref)}`);
+	if (r.status === 404) throw new BadRequestError('Canal não encontrado. Confira o link.');
+	if (r.status >= 400 || !r.json) throw falhou(r, 'Não consegui consultar o canal');
+	const id = idDe(r.json.id);
+	if (!ehCanal(id)) throw new BadRequestError('O WhatsApp não devolveu o id do canal.');
+	const role = String(r.json.role || '').toUpperCase();
+	return { chat_id: id, nome: r.json.name || id, tipo: 'canal', role: role, podePostar: !role || role === 'OWNER' || role === 'ADMIN' };
+}
+
+module.exports = { status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

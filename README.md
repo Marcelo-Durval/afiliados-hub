@@ -3,6 +3,7 @@
 Painel para afiliados: **captura promoções**, monta o **post** com os dados do produto, gera o **link de afiliado** e **envia nos grupos e canais do WhatsApp** numa programação, com **cliques rastreados** e uma **equipe** com papéis.
 
 - **Plataformas:** começa com a **Shopee** (Affiliate Open API). **Amazon** e **Mercado Livre** já estão previstas no banco e na interface (aparecem como "em breve") — ver [Próximas integrações](#próximas-integrações).
+- **Canal do WhatsApp como via principal** (grupos também funcionam): o canal entra pelo **link de convite** e já fica ativo; o número conectado precisa ser **dono ou admin** do canal.
 - **WhatsApp:** pelo **WAHA Core** (gratuito, open source), rodando no mesmo `docker compose`. Os posts são só **texto + link** — o encurtador entrega título, foto e preço para a prévia do WhatsApp.
 - **Roda no SaaS Hub:** um projeto como os outros (`deploy/docker-compose.yml`); cada cliente/afiliado ganha sua instância isolada (próprio WhatsApp, próprias chaves e dados).
 
@@ -22,7 +23,7 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 1. **Ofertas** chegam de três jeitos: **busca automática** (palavras-chave + desconto/comissão mínimos, a cada N horas), **busca manual** e **link colado** (`shopee.com.br/...-i.<loja>.<item>`, `/product/<loja>/<item>` ou link encurtado). Entram como **Novas** e ganham **categoria automática** pelas palavras do título.
 2. A equipe **aprova** e abre **Agendar**: ajusta descrição curta, cupom e categoria, escolhe o **texto** e os **grupos**, e o **horário** (próximo horário livre, agora ou data escolhida). A prévia mostra o post como chega no WhatsApp.
 3. Ao agendar, o servidor gera **um link de afiliado por grupo** (`generateShortLink` com `subId` = grupo — as vendas ficam separadas por grupo no painel da Shopee) e um **link curto próprio** (`/r/<código>`) que vai no post.
-4. O **despacho** (cron a cada minuto) envia um post por vez: "digitando…", envio com prévia de link, **pausa aleatória** entre envios. Falhou? Tenta de novo em 5 min (até 3 vezes). WhatsApp desconectado por mais de 3 h? O post atrasado vira erro em vez de sair fora de hora.
+4. O **despacho** (cron a cada minuto) envia um post por vez: em grupo simula "digitando…" (canal publica direto), envio com prévia de link, **pausa aleatória** entre envios. Falhou? Tenta de novo em 5 min (até 3 vezes). WhatsApp desconectado por mais de 3 h? O post atrasado vira erro em vez de sair fora de hora.
 5. Cada clique em `/r/<código>` é contado (por oferta, grupo e dia) e redireciona para o link de afiliado. **Robôs de prévia** (WhatsApp, Telegram…) recebem título/foto/preço e **não contam** clique.
 
 ### Texto do post: dois modos
@@ -98,7 +99,7 @@ Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS
 
 1. **Configurações → Shopee:** App ID e Secret (painel de afiliados da Shopee → Open API) → _Salvar e testar_.
 2. **Configurações → Endereço dos links curtos:** o domínio público do painel (já vem de `APP_ORIGIN`).
-3. **WhatsApp e grupos → Conectar:** leia o QR code com um **número dedicado** (nunca o pessoal) → _Buscar grupos_ → ative os que recebem ofertas e ajuste categorias/modelo/intervalo.
+3. **WhatsApp e grupos → Conectar:** leia o QR code com um **número dedicado** (nunca o pessoal) e torne esse número **admin do canal** (no canal: ⋮ → Informações do canal → Convidar admins) → cole o **link do canal** em _Adicionar canal_. Grupos: _Buscar grupos_ → ative os que recebem ofertas.
 4. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
 
 ## Próximas integrações

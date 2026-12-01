@@ -19,6 +19,7 @@
 		'whatsapp.iniciar': 'Conectou WhatsApp',
 		'whatsapp.sair': 'Desconectou WhatsApp',
 		'whatsapp.sincronizar': 'Buscou grupos',
+		'whatsapp.canal': 'Adicionou canal',
 		'config.segredo': 'Alterou credencial',
 		'configuracoes.editar': 'Alterou configurações',
 		'usuario.criar': 'Criou acesso',

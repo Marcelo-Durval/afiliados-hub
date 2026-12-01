@@ -102,6 +102,23 @@
 		}
 	}
 
+	let linkCanal = $state('');
+	async function adicionarCanal(ev: SubmitEvent) {
+		ev.preventDefault();
+		if (!linkCanal.trim()) return;
+		ocupado = true;
+		try {
+			const r = await api('whatsapp/canal', { link: linkCanal.trim() });
+			toast(`Canal “${r.nome}” adicionado e ativo.`, 'success');
+			linkCanal = '';
+			await carregarGrupos();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			ocupado = false;
+		}
+	}
+
 	async function sincronizar() {
 		ocupado = true;
 		try {
@@ -213,8 +230,29 @@
 	{/if}
 </section>
 
+{#if ehDono() && wa?.status === 'WORKING'}
+	<form
+		class="card mb-5 flex flex-col gap-2 p-3 sm:flex-row sm:items-center"
+		onsubmit={adicionarCanal}
+	>
+		<span class="flex items-center gap-2 px-1 text-[13px] font-semibold text-fg-muted">
+			<Icon nome="canal" size={16} /> Canal
+		</span>
+		<input
+			class="input flex-1"
+			bind:value={linkCanal}
+			placeholder="Cole o link do canal (https://whatsapp.com/channel/...)"
+		/>
+		<button class="btn" disabled={ocupado || !linkCanal.trim()}>Adicionar canal</button>
+	</form>
+	<p class="-mt-3 mb-5 px-1 text-[12px] text-fg-dim">
+		O número conectado precisa ser <b>dono ou admin</b> do canal para postar. No canal: ⋮ → Informações
+		do canal → Convidar admins.
+	</p>
+{/if}
+
 <div class="mb-3 flex items-center gap-3">
-	<h2 class="section-title">Grupos e canais</h2>
+	<h2 class="section-title">Canais e grupos</h2>
 	<label class="ml-auto flex items-center gap-2 text-[13px] text-fg-muted">
 		<input type="checkbox" bind:checked={mostrarInativos} /> Mostrar desativados
 	</label>
