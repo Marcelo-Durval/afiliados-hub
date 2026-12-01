@@ -53,6 +53,7 @@ import {
 export const ICONES: Record<string, any> = {
 	painel: LayoutDashboard,
 	ofertas: Tag,
+	tag: Tag,
 	fila: CalendarClock,
 	modelos: FileText,
 	whatsapp: MessageCircle,

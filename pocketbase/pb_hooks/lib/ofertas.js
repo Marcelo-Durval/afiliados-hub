@@ -16,7 +16,7 @@ function semAcento(s) {
 function categoriaAutomatica(app, titulo) {
 	const t = semAcento(titulo);
 	if (!t) return '';
-	const cats = app.findRecordsByFilter('categorias', '', 'nome', 200, 0);
+	const cats = app.findRecordsByFilter('categorias', 'ativa = true', 'nome', 200, 0);
 	for (const c of cats) {
 		const palavras = semAcento(c.getString('palavras'))
 			.split(/[,\n]/)

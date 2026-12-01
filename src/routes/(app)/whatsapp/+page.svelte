@@ -145,14 +145,13 @@
 	}
 
 	function abrirEdicao(g: any) {
-		edit = { ...g, categorias: [...(g.categorias || [])], editores: [...(g.editores || [])] };
+		edit = { ...g, editores: [...(g.editores || [])] };
 		editAberto = true;
 	}
 
 	async function salvar() {
 		try {
 			await pb.collection('grupos').update(edit.id, {
-				categorias: edit.categorias,
 				modelo: edit.modelo || '',
 				intervalo_min: Number(edit.intervalo_min || 0),
 				editores: edit.editores,
@@ -167,7 +166,9 @@
 	}
 
 	const lista = $derived(mostrarInativos ? grupos : grupos.filter((g) => g.ativo));
-	const nomeCat = (id: string) => categorias.find((c) => c.id === id)?.nome || '';
+	// categorias que publicam neste canal/grupo (definido em Categorias e canais)
+	const catsDe = (id: string) =>
+		categorias.filter((c) => (c.destinos || []).includes(id)).map((c) => c.nome);
 </script>
 
 <PageHeader
@@ -283,9 +284,7 @@
 						</div>
 						<div class="truncate text-[12px] text-fg-dim">
 							{g.tipo === 'canal' ? 'Canal' : 'Grupo'}
-							· {g.categorias?.length
-								? g.categorias.map(nomeCat).join(', ')
-								: 'todas as categorias'}
+							· {catsDe(g.id).length ? catsDe(g.id).join(', ') : 'nenhuma categoria aponta para cá'}
 							{#if g.intervalo_min}· a cada {g.intervalo_min} min{/if}
 							{#if g.editores?.length}· {g.editores.length} editor(es) liberado(s){/if}
 						</div>
@@ -314,24 +313,12 @@
 			<label class="flex items-center gap-2 text-[13.5px]">
 				<input type="checkbox" bind:checked={edit.ativo} /> Recebe ofertas
 			</label>
-			<div>
-				<span class="field-label">Categorias deste grupo</span>
-				<div class="flex flex-wrap gap-1.5">
-					{#each categorias as c (c.id)}
-						<label class="chip {edit.categorias.includes(c.id) ? 'on' : ''}">
-							<input
-								type="checkbox"
-								class="sr-only"
-								value={c.id}
-								bind:group={edit.categorias}
-							/>{c.nome}
-						</label>
-					{/each}
-				</div>
-				<p class="field-hint">
-					Nenhuma marcada = recebe qualquer categoria. Usado para sugerir os grupos ao agendar.
-				</p>
-			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				Categorias que publicam aqui: <b class="text-fg-muted">
+					{catsDe(edit.id).join(', ') || 'nenhuma'}
+				</b>. Para mudar, use
+				<a href="/categorias">Categorias e canais</a>.
+			</p>
 			<div class="grid grid-cols-2 gap-3">
 				<Field label="Modelo de post">
 					<select class="input" bind:value={edit.modelo}>

@@ -45,7 +45,8 @@
 	function filtro() {
 		const f: string[] = [];
 		if (status) f.push(pb.filter('status = {:s}', { s: status }));
-		if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));
+		if (categoria === '_sem') f.push("categoria = ''");
+		else if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));
 		if (texto.trim()) f.push(pb.filter('(titulo ~ {:t} || loja ~ {:t})', { t: texto.trim() }));
 		return f.join(' && ');
 	}
@@ -67,8 +68,9 @@
 	}
 
 	onMount(() => {
+		if (new URLSearchParams(location.search).get('sem_categoria')) categoria = '_sem';
 		pb.collection('categorias')
-			.getFullList({ sort: 'nome' })
+			.getFullList({ sort: 'nome', expand: 'destinos', filter: 'ativa = true' })
 			.then((c) => (categorias = c));
 		carregar();
 		// outra pessoa da equipe mexeu? atualiza a lista
@@ -143,6 +145,45 @@
 		}
 	}
 
+	let marcadas = $state<string[]>([]);
+	let agendandoLote = $state(false);
+
+	const corCat = (id: string) => categorias.find((c) => c.id === id)?.cor || 'var(--border)';
+	function destinoDe(id: string) {
+		const c = categorias.find((x) => x.id === id);
+		if (!c) return 'sem destino';
+		const nomes = (c.expand?.destinos || []).map((d: any) => d.nome);
+		return nomes.length ? nomes.join(', ') : 'sem canal';
+	}
+
+	async function classificar(o: any, cat: string) {
+		try {
+			const r = await pb
+				.collection('ofertas')
+				.update(o.id, { categoria: cat }, { expand: 'categoria' });
+			Object.assign(o, r);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	async function agendarLote() {
+		agendandoLote = true;
+		try {
+			const r = await api('posts/agendar-lote', { ofertas: marcadas });
+			if (r.criados)
+				toast(`${r.criados} post(s) na programação, cada um no canal da sua categoria.`, 'success');
+			for (const a of (r.avisos || []).slice(0, 4)) toast(a, 'warning', 7000);
+			if (!r.criados && !r.avisos?.length) toast('Nada foi agendado.', 'warning');
+			marcadas = [];
+			carregar(1);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			agendandoLote = false;
+		}
+	}
+
 	function abrirAgendar(o: any) {
 		selecionada = o;
 		agendarAberto = true;
@@ -203,6 +244,7 @@
 		/>
 		<select class="input sm:max-w-48" bind:value={categoria} onchange={() => carregar(1)}>
 			<option value="">Todas as categorias</option>
+			<option value="_sem">Sem categoria</option>
 			{#each categorias as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
 		</select>
 		<select class="input sm:max-w-48" bind:value={ordem} onchange={() => carregar(1)}>
@@ -226,7 +268,9 @@
 {:else}
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
 		{#each ofertas as o (o.id)}
-			<article class="card flex flex-col overflow-hidden">
+			<article
+				class="card flex flex-col overflow-hidden {marcadas.includes(o.id) ? 'border-accent' : ''}"
+			>
 				<div class="flex gap-3 p-3.5">
 					{#if o.imagem_url}
 						<Thumb src={o.imagem_url} class="h-24 w-24 shrink-0 rounded-xl object-cover" />
@@ -262,11 +306,32 @@
 								comissão {o.comissao_taxa}%{#if o.comissao_valor}
 									({brl(o.comissao_valor)}){/if}
 							</span>
-							{#if o.expand?.categoria}<span class="text-fg-dim">
-									· {o.expand.categoria.nome}
-								</span>{/if}
 						</div>
 					</div>
+				</div>
+				<div class="flex items-center gap-2 border-t border-line-soft px-3 py-2">
+					{#if podeEditar() && o.status !== 'descartada'}
+						<input type="checkbox" aria-label="Selecionar" bind:group={marcadas} value={o.id} />
+					{/if}
+					<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background: {corCat(o.categoria)}"
+					></span>
+					{#if podeEditar()}
+						<select
+							class="input py-1.5 text-[12.5px]"
+							value={o.categoria || ''}
+							onchange={(ev) => classificar(o, (ev.currentTarget as HTMLSelectElement).value)}
+						>
+							<option value="">Sem categoria</option>
+							{#each categorias as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
+						</select>
+					{:else}
+						<span class="text-[12.5px] text-fg-muted">
+							{o.expand?.categoria?.nome || 'Sem categoria'}
+						</span>
+					{/if}
+					<span class="shrink-0 truncate text-[11.5px] text-fg-dim" title="Canal da categoria">
+						→ {destinoDe(o.categoria)}
+					</span>
 				</div>
 				<div class="mt-auto flex items-center gap-1.5 border-t border-line-soft px-3 py-2.5">
 					<StatusBadge status={o.status} />
@@ -321,6 +386,24 @@
 			</button>
 		</div>
 	{/if}
+{/if}
+
+{#if marcadas.length}
+	<div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 lg:bottom-6 lg:pl-64">
+		<div
+			class="card flex items-center gap-3 px-4 py-2.5 shadow-2xl"
+			style="background: var(--surface)"
+		>
+			<span class="text-[13px] font-semibold whitespace-nowrap">{marcadas.length} selec.</span>
+			<button class="btn btn-ghost btn-sm" onclick={() => (marcadas = [])}>Limpar</button>
+			<button class="btn btn-sm" disabled={agendandoLote} onclick={agendarLote}>
+				<Icon nome="canal" size={14} />
+				{#if agendandoLote}Agendando…{:else}<span class="hidden sm:inline">
+						Agendar no canal da categoria
+					</span><span class="sm:hidden">Agendar nos canais</span>{/if}
+			</button>
+		</div>
+	</div>
 {/if}
 
 <Modal

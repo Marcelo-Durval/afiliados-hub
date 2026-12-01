@@ -72,13 +72,18 @@
 		grupos = gs;
 		modelos = ms;
 		if (!lock.ok) ocupadoPor = lock.por;
-		// sugere os grupos da categoria (grupo sem categoria = aceita todas)
-		selecionados = gs
-			.filter((g) => !g.categorias?.length || (categoria && g.categorias.includes(categoria)))
-			.map((g) => g.id);
+		selecionarDaCategoria();
 		modeloId = '';
 		await atualizarPrevia();
 	}
+
+	// o destino vem da categoria (Categorias e canais); dá para ajustar à mão neste post
+	function selecionarDaCategoria() {
+		const cat = categorias.find((c) => c.id === categoria);
+		const ativos = new Set(grupos.map((g) => g.id));
+		selecionados = (cat?.destinos || []).filter((id: string) => ativos.has(id));
+	}
+	const catAtual = $derived(categorias.find((c) => c.id === categoria));
 
 	async function salvarCampos() {
 		if (
@@ -221,7 +226,14 @@
 						/>
 					</Field>
 					<Field label="Categoria">
-						<select class="input" bind:value={categoria} onchange={atualizarPrevia}>
+						<select
+							class="input"
+							bind:value={categoria}
+							onchange={() => {
+								selecionarDaCategoria();
+								atualizarPrevia();
+							}}
+						>
 							<option value="">Sem categoria</option>
 							{#each categorias as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
 						</select>
@@ -229,7 +241,19 @@
 				</div>
 
 				<div>
-					<span class="field-label">Canais e grupos</span>
+					<span class="field-label">Publicar em</span>
+					{#if !categoria}
+						<p class="mb-2 text-[12.5px] text-yellow">Escolha a categoria — ela define o canal.</p>
+					{:else if !catAtual?.destinos?.length}
+						<p class="mb-2 text-[12.5px] text-yellow">
+							“{catAtual?.nome}” ainda não tem canal. Configure em
+							<a href="/categorias">Categorias e canais</a> ou marque abaixo.
+						</p>
+					{:else}
+						<p class="mb-2 text-[12.5px] text-fg-dim">
+							Canal da categoria “{catAtual.nome}” já marcado. Pode ajustar só para este post.
+						</p>
+					{/if}
 					{#if !grupos.length}
 						<p class="text-[13px] text-fg-dim">
 							Nenhum grupo ativo. Ative em <a href="/whatsapp">WhatsApp e grupos</a>.

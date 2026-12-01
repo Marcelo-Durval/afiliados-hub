@@ -103,6 +103,11 @@ routerAdd('POST', '/api/app/posts/previa', (e) => {
 	let base = String(b.texto || '').trim();
 	if (!base) {
 		let grupo = null;
+		if (!b.grupo && oferta.getString('categoria')) {
+			try {
+				b.grupo = (e.app.findRecordById('categorias', oferta.getString('categoria')).get('destinos') || [])[0] || '';
+			} catch (_) {}
+		}
 		if (b.grupo) {
 			try {
 				grupo = e.app.findRecordById('grupos', b.grupo);
@@ -137,6 +142,32 @@ routerAdd('POST', '/api/app/posts/agendar', (e) => {
 		forcar: !!b.forcar
 	});
 	return e.json(200, r);
+});
+
+/** Agenda várias ofertas, cada uma no(s) canal(is) da sua categoria, no próximo horário livre. */
+routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const ids = (Array.isArray(b.ofertas) ? b.ofertas : []).filter(Boolean).slice(0, 100);
+	if (!ids.length) throw new BadRequestError('Selecione ao menos uma oferta.');
+	const fila = require(`${__hooks}/lib/fila.js`);
+	let criados = 0;
+	const avisos = [];
+	for (const id of ids) {
+		try {
+			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo' });
+			criados += r.criados.length;
+			for (const a of r.avisos) avisos.push(a);
+		} catch (err) {
+			let titulo = '';
+			try {
+				titulo = e.app.findRecordById('ofertas', id).getString('titulo').slice(0, 50);
+			} catch (_) {}
+			avisos.push(`${titulo || 'Oferta'}: ${err.message || err}`);
+		}
+	}
+	return e.json(200, { criados, avisos });
 });
 
 /** Editar texto/horário, cancelar, reenviar ou mandar agora. */

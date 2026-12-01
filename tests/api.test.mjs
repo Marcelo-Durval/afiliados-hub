@@ -190,6 +190,30 @@ await passo('agendar no próximo horário respeita intervalo por grupo', async (
 	assert.equal(lk.destino, `https://s.shopee.com.br/afg${lk.grupo}`, 'link de afiliado com subId do grupo');
 });
 
+await passo('categoria decide o canal: agendar sem escolher grupo vai para o canal da categoria', async () => {
+	const of = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono)).json;
+	const cat = (await req('GET', `/api/collections/categorias/records/${of.categoria}`, null, dono)).json;
+	assert.equal(cat.nome, 'Eletrônicos');
+	// categoria sem canal → erro claro
+	const sem = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, forcar: true }, dono);
+	assert.equal(sem.status, 400);
+	assert.match(sem.json.message, /não tem canal de destino/);
+	const u = await req('PATCH', `/api/collections/categorias/records/${cat.id}`, { destinos: [canalId] }, dono);
+	assert.equal(u.status, 200, u.txt);
+	const r = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, forcar: true, quando: '2099-01-01T12:00:00Z' }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.criados.length, 1);
+	assert.equal(r.json.criados[0].grupo, 'Achadinhos Oficial');
+	await req('POST', `/api/app/posts/${r.json.criados[0].id}/acao`, { acao: 'cancelar' }, dono);
+	// oferta sem categoria → pede para classificar; lote junta tudo e explica o que não deu
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/ofertas/records/${panela.id}`, { categoria: '' }, dono);
+	const lote = await req('POST', '/api/app/posts/agendar-lote', { ofertas: [panela.id] }, dono);
+	assert.equal(lote.status, 200, lote.txt);
+	assert.equal(lote.json.criados, 0);
+	assert.match(lote.json.avisos[0], /sem categoria/);
+});
+
 await passo('analista só lê; editor sem permissão no grupo é barrado', async () => {
 	for (const [email, role] of [['ana@teste.com', 'analista'], ['edu@teste.com', 'editor']]) {
 		const c = await req('POST', '/api/collections/users/records', { email, emailVisibility: true, password: 'senha-123456', passwordConfirm: 'senha-123456', name: role, role, ativo: true }, dono);
@@ -198,6 +222,8 @@ await passo('analista só lê; editor sem permissão no grupo é barrado', async
 	const ana = (await req('POST', '/api/collections/users/auth-with-password', { identity: 'ana@teste.com', password: 'senha-123456' })).json.token;
 	assert.equal((await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id] }, ana)).status, 403);
 	assert.equal((await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { cupom: 'X' }, ana)).status, 404);
+	const umaCat = (await req('GET', '/api/collections/categorias/records?perPage=1', null, ana)).json.items[0];
+	assert.equal((await req('PATCH', `/api/collections/categorias/records/${umaCat.id}`, { destinos: [] }, ana)).status, 404, 'só o dono muda o destino');
 	const anaId = (await req('GET', '/api/collections/users/records?filter=' + encodeURIComponent('email="ana@teste.com"'), null, dono)).json.items[0].id;
 	assert.equal((await req('PATCH', `/api/collections/users/records/${anaId}`, { role: 'dono' }, ana)).status, 404, 'não se promove sozinho');
 	const self = await req('PATCH', `/api/collections/users/records/${anaId}`, { name: 'Ana Paula' }, ana);

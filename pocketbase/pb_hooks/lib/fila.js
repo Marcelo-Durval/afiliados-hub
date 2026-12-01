@@ -66,6 +66,11 @@ function escolherModelo(app, modeloId, grupo, oferta) {
 	};
 	let m = tentar(modeloId) || tentar(grupo && grupo.getString('modelo'));
 	if (!m && oferta && oferta.getString('categoria')) {
+		try {
+			m = tentar(app.findRecordById('categorias', oferta.getString('categoria')).getString('modelo'));
+		} catch (_) {}
+	}
+	if (!m && oferta && oferta.getString('categoria')) {
 		const r = app.findRecordsByFilter('modelos', 'categoria = {:c}', 'created', 1, 0, { c: oferta.getString('categoria') });
 		if (r.length) m = r[0];
 	}
@@ -134,8 +139,24 @@ function podeUsarGrupo(usuario, grupo) {
 	return lista.length === 0 || lista.indexOf(usuario.id) >= 0;
 }
 
+/** Canais/grupos de destino da categoria da oferta (erro claro se faltar algo). */
+function destinosDaCategoria(app, oferta) {
+	const catId = oferta.getString('categoria');
+	if (!catId) throw new BadRequestError('Oferta sem categoria — classifique antes de agendar.');
+	let cat;
+	try {
+		cat = app.findRecordById('categorias', catId);
+	} catch (_) {
+		throw new BadRequestError('Categoria da oferta não existe mais — classifique de novo.');
+	}
+	const destinos = cat.get('destinos') || [];
+	const lista = Array.isArray(destinos) ? destinos.filter(Boolean) : [];
+	if (!lista.length) throw new BadRequestError(`A categoria "${cat.getString('nome')}" ainda não tem canal de destino — configure em Categorias.`);
+	return lista;
+}
+
 /**
- * Agenda uma oferta em vários grupos.
+ * Agenda uma oferta em vários grupos (sem grupos: vai para os destinos da categoria).
  * opcoes: { grupos: string[], quando: 'proximo' | 'agora' | ISO, texto?, modelo?, forcar? }
  */
 function agendar(app, usuario, ofertaId, opcoes) {
@@ -143,8 +164,8 @@ function agendar(app, usuario, ofertaId, opcoes) {
 	const cfg = u.config(app);
 	const oferta = app.findRecordById('ofertas', ofertaId);
 	if (oferta.getString('status') === 'descartada') throw new BadRequestError('Oferta descartada — restaure antes de agendar.');
-	const grupos = (opcoes.grupos || []).filter(Boolean);
-	if (!grupos.length) throw new BadRequestError('Escolha ao menos um grupo.');
+	let grupos = (opcoes.grupos || []).filter(Boolean);
+	if (!grupos.length) grupos = destinosDaCategoria(app, oferta);
 
 	let quando = null;
 	if (opcoes.quando && opcoes.quando !== 'proximo' && opcoes.quando !== 'agora') {
@@ -316,4 +337,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

@@ -29,9 +29,6 @@
 	let apagar = $state<any>(null);
 	let apagarAberto = $state(false);
 
-	let catAberto = $state(false);
-	let catForm = $state({ id: '', nome: '', palavras: '' });
-
 	async function carregar() {
 		[modelos, categorias] = await Promise.all([
 			pb.collection('modelos').getFullList({ sort: '-padrao,nome', expand: 'categoria' }),
@@ -109,33 +106,6 @@
 			toast(erroMsg(e), 'error');
 		}
 	}
-
-	function editarCat(c?: any) {
-		catForm = c
-			? { id: c.id, nome: c.nome, palavras: c.palavras || '' }
-			: { id: '', nome: '', palavras: '' };
-		catAberto = true;
-	}
-	async function salvarCat() {
-		try {
-			const d = { nome: catForm.nome.trim(), palavras: catForm.palavras };
-			if (catForm.id) await pb.collection('categorias').update(catForm.id, d);
-			else await pb.collection('categorias').create(d);
-			catAberto = false;
-			carregar();
-		} catch (e) {
-			toast(erroMsg(e), 'error');
-		}
-	}
-	async function apagarCat() {
-		try {
-			await pb.collection('categorias').delete(catForm.id);
-			catAberto = false;
-			carregar();
-		} catch (e) {
-			toast(erroMsg(e), 'error');
-		}
-	}
 </script>
 
 <PageHeader
@@ -205,27 +175,9 @@
 	</div>
 {/if}
 
-<section class="card mt-6">
-	<div class="flex items-center justify-between border-b border-line-soft px-5 py-3.5">
-		<div>
-			<h2 class="section-title">Categorias</h2>
-			<p class="text-[12.5px] text-fg-dim">
-				Ofertas novas ganham a categoria pelas palavras do título. Grupos podem receber só certas
-				categorias.
-			</p>
-		</div>
-		{#if podeEditar()}<button class="btn btn-ghost btn-sm" onclick={() => editarCat()}>
-				<Icon nome="plus" size={13} /> Categoria
-			</button>{/if}
-	</div>
-	<div class="flex flex-wrap gap-2 p-4">
-		{#each categorias as c (c.id)}
-			<button class="chip" disabled={!podeEditar()} onclick={() => editarCat(c)} title={c.palavras}>
-				{c.nome}
-			</button>
-		{/each}
-	</div>
-</section>
+<p class="mt-5 text-[12.5px] text-fg-dim">
+	Para usar um modelo só numa categoria, escolha-o em <a href="/categorias">Categorias e canais</a>.
+</p>
 
 <Modal bind:open={aberto} title={form.id ? 'Editar modelo' : 'Novo modelo'} size="xl">
 	<div class="grid gap-5 lg:grid-cols-2">
@@ -233,14 +185,8 @@
 			<Field label="Nome" required>
 				<input class="input" bind:value={form.nome} maxlength="80" />
 			</Field>
-			<div class="grid grid-cols-2 gap-3">
-				<Field label="Usar para a categoria" hint="Opcional">
-					<select class="input" bind:value={form.categoria}>
-						<option value="">Qualquer</option>
-						{#each categorias as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
-					</select>
-				</Field>
-				<label class="mt-6 flex items-center gap-2 text-[13.5px]">
+			<div>
+				<label class="flex items-center gap-2 text-[13.5px]">
 					<input type="checkbox" bind:checked={form.padrao} /> Modelo padrão
 				</label>
 			</div>
@@ -312,25 +258,6 @@
 	{#snippet footer()}
 		<button class="btn btn-ghost" onclick={() => (aberto = false)}>Cancelar</button>
 		<button class="btn" disabled={salvando} onclick={salvar}>Salvar modelo</button>
-	{/snippet}
-</Modal>
-
-<Modal bind:open={catAberto} title={catForm.id ? 'Editar categoria' : 'Nova categoria'} size="sm">
-	<div class="space-y-3">
-		<Field label="Nome" required>
-			<input class="input" bind:value={catForm.nome} maxlength="60" />
-		</Field>
-		<Field
-			label="Palavras do título"
-			hint="Separadas por vírgula. Ex.: panela, cozinha, organizador"
-		>
-			<textarea class="input" bind:value={catForm.palavras}></textarea>
-		</Field>
-	</div>
-	{#snippet footer()}
-		{#if catForm.id}<button class="btn btn-danger mr-auto" onclick={apagarCat}>Apagar</button>{/if}
-		<button class="btn btn-ghost" onclick={() => (catAberto = false)}>Cancelar</button>
-		<button class="btn" disabled={!catForm.nome.trim()} onclick={salvarCat}>Salvar</button>
 	{/snippet}
 </Modal>
 

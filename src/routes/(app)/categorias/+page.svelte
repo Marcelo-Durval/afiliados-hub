@@ -1,0 +1,309 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { pb } from '$lib/pocketbase';
+	import { ehDono } from '$lib/state.svelte';
+	import { toast } from '$lib/services/toast';
+	import { erroMsg } from '$lib/format';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Modal from '$lib/components/ui/Modal.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+
+	const CORES = [
+		'#e0a458',
+		'#5cb5a3',
+		'#8f9ce0',
+		'#e0806f',
+		'#c58fe0',
+		'#6fb7e0',
+		'#e0c85c',
+		'#9bc46a'
+	];
+
+	let categorias = $state<any[]>([]);
+	let destinos = $state<any[]>([]);
+	let modelos = $state<any[]>([]);
+	let contagem = $state<Record<string, number>>({});
+
+	let aberto = $state(false);
+	let form = $state({
+		id: '',
+		nome: '',
+		palavras: '',
+		destinos: [] as string[],
+		modelo: '',
+		ativa: true,
+		cor: CORES[0]
+	});
+	let salvando = $state(false);
+	let apagarAberto = $state(false);
+
+	async function carregar() {
+		const [c, g, m] = await Promise.all([
+			pb.collection('categorias').getFullList({ sort: 'nome', expand: 'destinos,modelo' }),
+			pb.collection('grupos').getFullList({ sort: 'tipo,nome' }),
+			pb.collection('modelos').getFullList({ sort: 'nome' })
+		]);
+		categorias = c;
+		destinos = g;
+		modelos = m;
+		// ofertas novas por categoria
+		const novas = await pb
+			.collection('ofertas')
+			.getFullList({ filter: "status = 'nova'", fields: 'categoria' });
+		const cont: Record<string, number> = {};
+		for (const o of novas) cont[o.categoria || ''] = (cont[o.categoria || ''] || 0) + 1;
+		contagem = cont;
+	}
+	onMount(carregar);
+
+	function abrir(c?: any) {
+		form = c
+			? {
+					id: c.id,
+					nome: c.nome,
+					palavras: c.palavras || '',
+					destinos: [...(c.destinos || [])],
+					modelo: c.modelo || '',
+					ativa: c.ativa !== false,
+					cor: c.cor || CORES[0]
+				}
+			: {
+					id: '',
+					nome: '',
+					palavras: '',
+					destinos: [],
+					modelo: '',
+					ativa: true,
+					cor: CORES[categorias.length % CORES.length]
+				};
+		aberto = true;
+	}
+
+	async function salvar() {
+		salvando = true;
+		try {
+			const dados = {
+				nome: form.nome.trim(),
+				palavras: form.palavras,
+				destinos: form.destinos,
+				modelo: form.modelo,
+				ativa: form.ativa,
+				cor: form.cor
+			};
+			if (form.id) await pb.collection('categorias').update(form.id, dados);
+			else await pb.collection('categorias').create(dados);
+			aberto = false;
+			toast('Categoria salva.', 'success');
+			carregar();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			salvando = false;
+		}
+	}
+
+	async function apagar() {
+		try {
+			await pb.collection('categorias').delete(form.id);
+			apagarAberto = false;
+			aberto = false;
+			carregar();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	const semDestino = $derived(categorias.filter((c) => c.ativa !== false && !c.destinos?.length));
+</script>
+
+<PageHeader
+	title="Categorias"
+	subtitle="Cada categoria classifica a oferta e diz em qual canal ela é publicada"
+>
+	{#snippet actions()}
+		{#if ehDono()}<button class="btn" onclick={() => abrir()}>
+				<Icon nome="plus" size={15} /> Nova categoria
+			</button>{/if}
+	{/snippet}
+</PageHeader>
+
+{#if semDestino.length}
+	<p
+		class="card mb-4 flex items-start gap-2 px-4 py-3 text-[13px]"
+		style="border-color: rgba(var(--yellow-rgb), .4); color: var(--yellow)"
+	>
+		<Icon nome="alert" size={16} class="mt-0.5 shrink-0" />
+		<span>
+			Sem canal de destino: <b>{semDestino.map((c) => c.nome).join(', ')}</b>. Ofertas dessas
+			categorias não podem ser agendadas até escolher o canal.
+		</span>
+	</p>
+{/if}
+{#if contagem['']}
+	<a
+		href="/ofertas?sem_categoria=1"
+		class="card mb-4 flex items-center gap-2 px-4 py-3 text-[13px] text-fg-muted"
+	>
+		<Icon nome="info" size={16} />
+		<span>
+			<b class="text-fg">{contagem['']}</b> oferta(s) nova(s) sem categoria — classifique na tela Ofertas.
+		</span>
+	</a>
+{/if}
+
+{#if !categorias.length}
+	<div class="card">
+		<EmptyState
+			icon="tag"
+			title="Nenhuma categoria"
+			text="Crie uma categoria para cada canal (ex.: Casa → canal Achadinhos Casa)."
+		/>
+	</div>
+{:else}
+	<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+		{#each categorias as c (c.id)}
+			<button
+				class="card flex flex-col p-4 text-left transition hover:border-[rgba(var(--accent-rgb),.4)] {c.ativa ===
+				false
+					? 'opacity-60'
+					: ''}"
+				disabled={!ehDono()}
+				onclick={() => abrir(c)}
+			>
+				<div class="flex items-center gap-2">
+					<span class="h-3 w-3 shrink-0 rounded-full" style="background: {c.cor || 'var(--accent)'}"
+					></span>
+					<h3 class="heading min-w-0 flex-1 truncate font-bold">{c.nome}</h3>
+					{#if c.ativa === false}<span class="text-[11.5px] text-fg-dim">desativada</span>{/if}
+					{#if contagem[c.id]}<span
+							class="chip"
+							style="cursor:default; padding: 1px 8px; font-size: 11px"
+						>
+							{contagem[c.id]} nova(s)
+						</span>{/if}
+				</div>
+				<div class="mt-3 text-[12px] text-fg-dim">Publica em</div>
+				{#if c.expand?.destinos?.length}
+					<div class="mt-1 flex flex-wrap gap-1.5">
+						{#each c.expand.destinos as d (d.id)}
+							<span
+								class="inline-flex items-center gap-1 text-[13px] font-semibold"
+								class:text-red={!d.ativo}
+							>
+								<Icon
+									nome={d.tipo === 'canal' ? 'canal' : 'whatsapp'}
+									size={14}
+								/>{d.nome}{#if !d.ativo}<span class="text-[11px] font-normal">
+										(desativado)
+									</span>{/if}
+							</span>
+						{/each}
+					</div>
+				{:else}
+					<div class="mt-1 text-[13px] font-semibold text-yellow">Nenhum canal escolhido</div>
+				{/if}
+				<div class="mt-3 truncate text-[12px] text-fg-dim">
+					Modelo: {c.expand?.modelo?.nome || 'padrão'} · palavras: {c.palavras
+						? c.palavras.split(',').length
+						: 0}
+				</div>
+			</button>
+		{/each}
+	</div>
+{/if}
+
+<Modal bind:open={aberto} title={form.id ? 'Editar categoria' : 'Nova categoria'}>
+	<div class="space-y-4">
+		<div class="flex gap-3">
+			<div class="flex-1">
+				<Field label="Nome" required>
+					<input
+						class="input"
+						bind:value={form.nome}
+						maxlength="60"
+						placeholder="Ex.: Casa e cozinha"
+					/>
+				</Field>
+			</div>
+			<div>
+				<span class="field-label">Cor</span>
+				<div class="flex flex-wrap gap-1.5 pt-2">
+					{#each CORES as cor (cor)}
+						<button
+							type="button"
+							aria-label="Cor {cor}"
+							class="h-6 w-6 rounded-full border-2"
+							style="background:{cor}; border-color: {form.cor === cor
+								? 'var(--text)'
+								: 'transparent'}"
+							onclick={() => (form.cor = cor)}
+						></button>
+					{/each}
+				</div>
+			</div>
+		</div>
+		<div>
+			<span class="field-label">Canal de destino <span class="text-red">*</span></span>
+			{#if !destinos.length}
+				<p class="text-[13px] text-fg-dim">
+					Nenhum canal ainda. Adicione em <a href="/whatsapp">WhatsApp e grupos</a>.
+				</p>
+			{:else}
+				<div class="flex flex-wrap gap-1.5">
+					{#each destinos as d (d.id)}
+						<label
+							class="chip {form.destinos.includes(d.id) ? 'on' : ''}"
+							style={d.ativo ? '' : 'opacity:.6'}
+						>
+							<input type="checkbox" class="sr-only" value={d.id} bind:group={form.destinos} />
+							<Icon nome={d.tipo === 'canal' ? 'canal' : 'whatsapp'} size={13} />{d.nome}
+						</label>
+					{/each}
+				</div>
+				<p class="field-hint">
+					Normalmente um canal por categoria. Pode marcar mais de um (ex.: o canal da categoria + um
+					canal geral).
+				</p>
+			{/if}
+		</div>
+		<Field
+			label="Palavras para classificar sozinho"
+			hint="Separadas por vírgula. Oferta nova com uma dessas palavras no título já entra nesta categoria."
+		>
+			<textarea
+				class="input"
+				bind:value={form.palavras}
+				placeholder="panela, air fryer, organizador, jogo de cama"></textarea>
+		</Field>
+		<div class="grid grid-cols-2 gap-3">
+			<Field label="Modelo de post">
+				<select class="input" bind:value={form.modelo}>
+					<option value="">Padrão</option>
+					{#each modelos as m (m.id)}<option value={m.id}>{m.nome}</option>{/each}
+				</select>
+			</Field>
+			<label class="mt-6 flex items-center gap-2 text-[13.5px]">
+				<input type="checkbox" bind:checked={form.ativa} /> Ativa
+			</label>
+		</div>
+	</div>
+	{#snippet footer()}
+		{#if form.id}<button class="btn btn-danger mr-auto" onclick={() => (apagarAberto = true)}>
+				Apagar
+			</button>{/if}
+		<button class="btn btn-ghost" onclick={() => (aberto = false)}>Cancelar</button>
+		<button class="btn" disabled={salvando || !form.nome.trim()} onclick={salvar}>Salvar</button>
+	{/snippet}
+</Modal>
+
+<ConfirmDialog
+	bind:open={apagarAberto}
+	title="Apagar categoria?"
+	text={`As ofertas de "${form.nome}" ficam sem categoria (e sem destino) até serem classificadas de novo.`}
+	confirmLabel="Apagar"
+	danger
+	onconfirm={apagar}
+/>

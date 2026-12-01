@@ -21,14 +21,15 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 ```
 
 1. **Ofertas** chegam de três jeitos: **busca automática** (palavras-chave + desconto/comissão mínimos, a cada N horas), **busca manual** e **link colado** (`shopee.com.br/...-i.<loja>.<item>`, `/product/<loja>/<item>` ou link encurtado). Entram como **Novas** e ganham **categoria automática** pelas palavras do título.
-2. A equipe **aprova** e abre **Agendar**: ajusta descrição curta, cupom e categoria, escolhe o **texto** e os **grupos**, e o **horário** (próximo horário livre, agora ou data escolhida). A prévia mostra o post como chega no WhatsApp.
-3. Ao agendar, o servidor gera **um link de afiliado por grupo** (`generateShortLink` com `subId` = grupo — as vendas ficam separadas por grupo no painel da Shopee) e um **link curto próprio** (`/r/<código>`) que vai no post.
-4. O **despacho** (cron a cada minuto) envia um post por vez: em grupo simula "digitando…" (canal publica direto), envio com prévia de link, **pausa aleatória** entre envios. Falhou? Tenta de novo em 5 min (até 3 vezes). WhatsApp desconectado por mais de 3 h? O post atrasado vira erro em vez de sair fora de hora.
-5. Cada clique em `/r/<código>` é contado (por oferta, grupo e dia) e redireciona para o link de afiliado. **Robôs de prévia** (WhatsApp, Telegram…) recebem título/foto/preço e **não contam** clique.
+2. **Categorias e canais:** cada categoria (cadastro próprio, com cor, palavras para classificar sozinho e modelo de post) aponta para o **canal de destino** — normalmente um canal por categoria. A oferta é classificada automaticamente pelo título (ou na mão, direto no card) e, ao agendar, **o canal da categoria já vem marcado**; dá para selecionar várias ofertas e **agendar todas no canal de cada categoria** de uma vez. Oferta sem categoria ou categoria sem canal não é agendada (o sistema avisa o que falta). Só o dono muda para onde cada categoria vai; o editor classifica.
+3. A equipe **aprova** e abre **Agendar**: ajusta descrição curta, cupom e categoria, escolhe o **texto** e os **grupos**, e o **horário** (próximo horário livre, agora ou data escolhida). A prévia mostra o post como chega no WhatsApp.
+4. Ao agendar, o servidor gera **um link de afiliado por grupo** (`generateShortLink` com `subId` = grupo — as vendas ficam separadas por grupo no painel da Shopee) e um **link curto próprio** (`/r/<código>`) que vai no post.
+5. O **despacho** (cron a cada minuto) envia um post por vez: em grupo simula "digitando…" (canal publica direto), envio com prévia de link, **pausa aleatória** entre envios. Falhou? Tenta de novo em 5 min (até 3 vezes). WhatsApp desconectado por mais de 3 h? O post atrasado vira erro em vez de sair fora de hora.
+6. Cada clique em `/r/<código>` é contado (por oferta, grupo e dia) e redireciona para o link de afiliado. **Robôs de prévia** (WhatsApp, Telegram…) recebem título/foto/preço e **não contam** clique.
 
 ### Texto do post: dois modos
 
-- **Modelo pronto (padrão, sem IA, custo zero):** textos com campos `{titulo} {descricao_curta} {preco} {preco_de} {desconto} {cupom} {loja} {plataforma} {vendas} {avaliacao} {link}`. **Linha com campo vazio some** (ex.: sem cupom, a linha do cupom não aparece). Cada modelo pode ter **várias variações** — uma é sorteada a cada envio (mensagens menos repetidas). Escolha do modelo: o do agendamento → o do grupo → o da categoria → o padrão. O link sempre vai no post, mesmo que o modelo esqueça o `{link}`.
+- **Modelo pronto (padrão, sem IA, custo zero):** textos com campos `{titulo} {descricao_curta} {preco} {preco_de} {desconto} {cupom} {loja} {plataforma} {vendas} {avaliacao} {link}`. **Linha com campo vazio some** (ex.: sem cupom, a linha do cupom não aparece). Cada modelo pode ter **várias variações** — uma é sorteada a cada envio (mensagens menos repetidas). Escolha do modelo: o do agendamento → o do canal/grupo → o da categoria → o padrão. O link sempre vai no post, mesmo que o modelo esqueça o `{link}`.
 - **Editar texto:** parte do modelo e edita livremente (os campos continuam funcionando).
 - **Gerar com IA:** previsto (botão "em breve") — gera uma vez por produto, com teto mensal e volta ao modelo se falhar.
 
@@ -100,7 +101,8 @@ Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS
 1. **Configurações → Shopee:** App ID e Secret (painel de afiliados da Shopee → Open API) → _Salvar e testar_.
 2. **Configurações → Endereço dos links curtos:** o domínio público do painel (já vem de `APP_ORIGIN`).
 3. **WhatsApp e grupos → Conectar:** leia o QR code com um **número dedicado** (nunca o pessoal) e torne esse número **admin do canal** (no canal: ⋮ → Informações do canal → Convidar admins) → cole o **link do canal** em _Adicionar canal_. Grupos: _Buscar grupos_ → ative os que recebem ofertas.
-4. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
+4. **Categorias e canais:** escolha o canal de cada categoria (e ajuste as palavras de classificação).
+5. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
 
 ## Próximas integrações
 

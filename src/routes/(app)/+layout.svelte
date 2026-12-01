@@ -17,6 +17,7 @@
 	const NAV: Item[] = [
 		{ href: '/', label: 'Painel', icon: 'painel' },
 		{ href: '/ofertas', label: 'Ofertas', icon: 'ofertas' },
+		{ href: '/categorias', label: 'Categorias e canais', icon: 'tag' },
 		{ href: '/fila', label: 'Programação', icon: 'fila' },
 		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos' },
 		{ href: '/whatsapp', label: 'WhatsApp e grupos', icon: 'whatsapp' },
