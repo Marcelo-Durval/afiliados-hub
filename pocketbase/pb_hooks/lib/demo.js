@@ -1,0 +1,208 @@
+/// <reference path="../../pb_data/types.d.ts" />
+
+/**
+ * Modo demonstração (APP_DEMO=1): para o vendedor mostrar o sistema sem
+ * conectar Shopee nem WhatsApp. As chamadas à Shopee e ao WAHA são simuladas
+ * aqui dentro (nada sai do servidor) e, na primeira vez, a instância se
+ * preenche com ofertas, canais, posts, cliques e vendas de exemplo.
+ */
+
+function ativo() {
+	return $os.getenv('APP_DEMO') === '1';
+}
+
+const PRODUTOS = [
+	['Fone Bluetooth TWS com Case Carregador e Cancelamento de Ruído', 'Loja Som Oficial', 89.9, 45, 0.08, 15200, 4.8, true],
+	['Smartwatch Esportivo à Prova d’Água com Monitor Cardíaco', 'TechStore', 149.9, 38, 0.07, 4300, 4.6, false],
+	['Carregador Turbo 20W USB-C com Cabo', 'Mega Eletrônicos Oficial', 39.9, 52, 0.09, 22000, 4.9, true],
+	['Caixa de Som Bluetooth 20W Resistente à Água', 'Som Total', 119.9, 33, 0.06, 2800, 4.7, false],
+	['Air Fryer 4L Digital 1400W', 'Casa Top Oficial', 279.9, 41, 0.05, 9800, 4.8, true],
+	['Kit Organizador de Gaveta 12 Peças', 'Organiza Já', 49.9, 30, 0.1, 1500, 4.5, false],
+	['Jogo de Lençol Casal 4 Peças Algodão', 'Lar Doce Lar', 89.9, 35, 0.08, 3100, 4.6, false],
+	['Panela de Pressão Elétrica 5L Inox', 'Casa Top Oficial', 299.9, 22, 0.05, 870, 4.6, true],
+	['Brinquedo Blocos de Montar 500 Peças', 'Kids Mundo', 79.9, 48, 0.09, 6400, 4.8, false],
+	['Mochila Infantil Escolar com Rodinhas', 'Kids Mundo', 129.9, 27, 0.08, 1200, 4.5, false],
+	['Pelúcia Urso Gigante 80cm', 'Fofuras', 99.9, 40, 0.1, 2400, 4.7, false],
+	['Carrinho de Controle Remoto 4x4 Recarregável', 'Kids Mundo Oficial', 159.9, 36, 0.07, 3900, 4.6, true]
+];
+
+function produtoNode(i) {
+	const p = PRODUTOS[i];
+	// preço "anda" um pouco ao longo do dia para aparecerem quedas no histórico
+	const oscilacao = 1 + (((new Date().getHours() + i) % 5) - 2) / 100;
+	const preco = Math.round(p[2] * oscilacao * 100) / 100;
+	return {
+		itemId: 900000000 + i,
+		shopId: 7000 + i,
+		productName: p[0],
+		shopName: p[1],
+		imageUrl: `https://picsum.photos/seed/afiliados${i}/400/400`,
+		productLink: `https://shopee.com.br/product/${7000 + i}/${900000000 + i}`,
+		offerLink: `https://s.shopee.com.br/demo${i}`,
+		priceMin: String(preco),
+		priceMax: String(preco),
+		priceDiscountRate: p[3],
+		commissionRate: String(p[4]),
+		commission: String(Math.round(preco * p[4] * 100) / 100),
+		sales: p[5],
+		ratingStar: String(p[6]),
+		shopType: p[7] ? [1] : [],
+		periodEndTime: 0
+	};
+}
+
+/** Respostas simuladas da Shopee Affiliate API (mesmo formato da real). */
+function shopee(app, query) {
+	if (query.indexOf('generateShortLink') >= 0) {
+		return { generateShortLink: { shortLink: `https://s.shopee.com.br/demo${$security.randomStringWithAlphabet(8, 'abcdefghijkmnpqrstuvwxyz23456789')}` } };
+	}
+	if (query.indexOf('conversionReport') >= 0) return { conversionReport: { nodes: [], pageInfo: { hasNextPage: false, scrollId: '' } } };
+	if (query.indexOf('productOfferV2') >= 0) {
+		const m = /itemId: (\d+)/.exec(query);
+		if (m) {
+			const i = Number(m[1]) - 900000000;
+			return { productOfferV2: { nodes: PRODUTOS[i] ? [produtoNode(i)] : [] } };
+		}
+		return { productOfferV2: { nodes: PRODUTOS.map((_, i) => produtoNode(i)), pageInfo: { page: 1, limit: 50, hasNextPage: false } } };
+	}
+	return {};
+}
+
+/** Respostas simuladas do WAHA: conectado, com 3 canais; envio não sai de verdade. */
+function waha(metodo, caminho) {
+	if (/\/api\/sessions\/[^/]+$/.test(caminho) && metodo === 'GET') {
+		return { status: 200, json: { name: 'default', status: 'WORKING', me: { id: '5500000000000@c.us', pushName: 'Demonstração' } } };
+	}
+	if (/\/groups$/.test(caminho)) return { status: 200, json: [] };
+	if (/\/channels$/.test(caminho)) {
+		return {
+			status: 200,
+			json: [
+				{ id: '120363000000000101@newsletter', name: 'Achadinhos Tech', role: 'OWNER' },
+				{ id: '120363000000000102@newsletter', name: 'Achadinhos Lar', role: 'OWNER' },
+				{ id: '120363000000000103@newsletter', name: 'Achadinhos Kids', role: 'OWNER' }
+			]
+		};
+	}
+	if (/\/channels\//.test(caminho)) return { status: 200, json: { id: '120363000000000104@newsletter', name: 'Canal de demonstração', role: 'OWNER' } };
+	if (caminho === '/api/sendText') return { status: 201, json: { id: 'demo_' + Date.now() } };
+	if (/auth\/qr/.test(caminho)) return { status: 404, json: { message: 'Demonstração: já conectado' } };
+	return { status: 200, json: {} };
+}
+
+function popular(app) {
+	const u = require(`${__hooks}/lib/util.js`);
+	if (app.countRecords('ofertas') > 0) return false;
+	const cfg = u.config(app);
+	cfg.set('nome_empresa', cfg.getString('nome_empresa') || 'Achadinhos (demonstração)');
+	cfg.set('shopee_app_id', 'demo');
+	app.save(cfg);
+	u.salvarSegredo(app, 'shopee_secret', 'demo');
+
+	// ofertas
+	const ofertas = require(`${__hooks}/lib/ofertas.js`);
+	const lista = require(`${__hooks}/lib/plataformas/shopee.js`).buscarOfertas(app, { palavra: '', limite: 50 }).ofertas;
+	const ids = [];
+	for (const o of lista) ids.push(ofertas.gravar(app, o, { origem: 'busca' }).rec.id);
+
+	// canais e categorias → canal
+	const col = app.findCollectionByNameOrId('grupos');
+	const canais = {};
+	for (const [id, nome] of [
+		['120363000000000101@newsletter', 'Achadinhos Tech'],
+		['120363000000000102@newsletter', 'Achadinhos Lar'],
+		['120363000000000103@newsletter', 'Achadinhos Kids']
+	]) {
+		const g = new Record(col);
+		g.set('chat_id', id);
+		g.set('nome', nome);
+		g.set('tipo', 'canal');
+		g.set('ativo', true);
+		app.save(g);
+		canais[nome.split(' ')[1]] = g;
+	}
+	for (const c of app.findRecordsByFilter('categorias', '', '', 50, 0)) {
+		if (canais[c.getString('nome')]) {
+			c.set('destinos', [canais[c.getString('nome')].id]);
+			app.save(c);
+		}
+	}
+
+	// histórico de 14 dias: posts enviados, cliques e vendas
+	const fila = require(`${__hooks}/lib/fila.js`);
+	const agora = Date.now();
+	const db = app.db();
+	let n = 0;
+	for (const id of ids) {
+		const of = app.findRecordById('ofertas', id);
+		if (!of.getString('categoria')) continue;
+		let destinos;
+		try {
+			destinos = fila.destinosDaCategoria(app, of);
+		} catch (_) {
+			continue;
+		}
+		const grupo = app.findRecordById('grupos', destinos[0]);
+		const quando = new Date(agora - (1 + (n % 13)) * 86400000 - (n % 7) * 3600000);
+		const montado = fila.montarTexto(app, of, grupo, {});
+		const p = new Record(app.findCollectionByNameOrId('posts'));
+		p.set('oferta', of.id);
+		p.set('grupo', grupo.id);
+		p.set('texto', montado.texto);
+		p.set('texto_base', montado.base);
+		p.set('variacao', montado.variacao);
+		p.set('modelo', montado.modelo ? montado.modelo.id : '');
+		p.set('link', montado.link.rec.id);
+		p.set('agendado_para', u.dataPB(quando));
+		p.set('enviado_em', u.dataPB(quando));
+		p.set('status', 'enviado');
+		app.save(p);
+		of.set('status', 'aprovada');
+		app.save(of);
+		const cliques = 15 + ((n * 37) % 60);
+		const link = montado.link.rec;
+		for (let k = 0; k < cliques; k++) {
+			const c = new Record(app.findCollectionByNameOrId('cliques'));
+			c.set('link', link.id);
+			c.set('oferta', of.id);
+			c.set('grupo', grupo.id);
+			c.set('dispositivo', k % 5 === 0 ? 'computador' : 'celular');
+			app.save(c);
+			const dia = new Date(quando.getTime() + ((k % 48) * 3600000) / 2);
+			db.newQuery('UPDATE cliques SET created = {:d} WHERE id = {:id}').bind({ d: u.dataPB(Math.min(dia.getTime(), agora)), id: c.id }).execute();
+		}
+		link.set('cliques', cliques);
+		app.save(link);
+		const vendas = Math.floor(cliques / 18);
+		for (let k = 0; k < vendas; k++) {
+			const v = new Record(app.findCollectionByNameOrId('vendas'));
+			v.set('chave', `demo:${of.id}:${k}`);
+			v.set('plataforma', 'shopee');
+			v.set('pedido_id', `DEMO${n}${k}`);
+			v.set('status', k === 0 && n % 4 === 0 ? 'CANCELLED' : 'COMPLETED');
+			v.set('cancelada', k === 0 && n % 4 === 0);
+			v.set('data_compra', u.dataPB(quando.getTime() + 3 * 3600000));
+			v.set('item_id', of.getString('item_id'));
+			v.set('item_nome', of.getString('titulo'));
+			v.set('qtd', 1);
+			v.set('valor', of.getFloat('preco'));
+			v.set('comissao', of.getFloat('comissao_valor'));
+			v.set('sub_id', 'g' + grupo.id);
+			v.set('grupo', grupo.id);
+			v.set('oferta', of.id);
+			app.save(v);
+		}
+		n++;
+	}
+	// e algumas na fila para hoje
+	let fila_ = 0;
+	for (const id of ids.slice(0, 4)) {
+		try {
+			fila_ += fila.agendar(app, null, id, { grupos: [], quando: 'proximo', forcar: true }).criados.length;
+		} catch (_) {}
+	}
+	console.log(`[demo] instância preenchida: ${ids.length} ofertas, ${n} posts enviados, ${fila_} na fila`);
+	return true;
+}
+
+module.exports = { ativo, shopee, waha, popular };

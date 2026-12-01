@@ -5,6 +5,7 @@ export type Papel = 'dono' | 'editor' | 'analista';
 type AppState = {
 	usuario: Record<string, any> | null;
 	config: Record<string, any> | null;
+	demo: boolean;
 	loading: boolean;
 	loadingText: string;
 	toasts: Toast[];
@@ -13,6 +14,7 @@ type AppState = {
 export const appState = $state<AppState>({
 	usuario: null,
 	config: null,
+	demo: false,
 	loading: false,
 	loadingText: '',
 	toasts: []

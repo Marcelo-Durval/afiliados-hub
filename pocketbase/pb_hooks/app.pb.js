@@ -516,6 +516,13 @@ routerAdd('GET', '/r/{codigo}', (e) => {
 	return e.redirect(302, link.getString('destino'));
 });
 
+/** Informações públicas da instância para o painel (modo demonstração, plano). */
+routerAdd('GET', '/api/app/info', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	return e.json(200, { demo: require(`${__hooks}/lib/demo.js`).ativo() });
+});
+
 // ---------------------------------------------------------------- crons
 
 cronAdd('app_despacho', '* * * * *', () => {
@@ -562,6 +569,17 @@ cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
 		ntfy.enviar($app, 'whatsapp', 'WhatsApp desconectado', `Status: ${st}. Os posts agendados não saem até reconectar.`, { prioridade: 5, tags: ['rotating_light'], caminho: '/whatsapp' });
 	} else if (st === 'WORKING' && antes && antes !== 'WORKING') {
 		ntfy.enviar($app, 'whatsapp', 'WhatsApp conectado de novo', 'A fila voltou a enviar.', { prioridade: 3, tags: ['white_check_mark'], caminho: '/fila' });
+	}
+});
+
+// modo demonstração: preenche a instância na primeira vez (não faz nada fora do demo)
+cronAdd('app_demo', '* * * * *', () => {
+	const demo = require(`${__hooks}/lib/demo.js`);
+	if (!demo.ativo()) return;
+	try {
+		demo.popular($app);
+	} catch (err) {
+		console.log('[demo] erro ao preencher:', err);
 	}
 });
 

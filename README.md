@@ -41,6 +41,11 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
 - **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
 
+### Primeiros passos e demonstração
+
+- **Primeiros passos:** o painel do dono mostra um checklist (Shopee, endereço dos links, WhatsApp, canais, canal de cada categoria, primeira oferta e, opcional, avisos) com o que falta e o link para resolver.
+- **Modo demonstração (`APP_DEMO=1`):** para vender sem conectar nada — Shopee e WhatsApp são simulados dentro do servidor (nada sai), e na primeira vez a instância se preenche com 12 ofertas, 3 canais (Tech, Lar, Kids), 14 dias de posts, cliques e vendas, e alguns posts na fila. Uma faixa avisa que é demonstração.
+
 ### Equipe e papéis
 
 | Papel        | Pode                                                                        |

@@ -64,6 +64,8 @@ function assinatura(appId, secret, timestamp, payload) {
 }
 
 function graphql(app, query) {
+	const demo = require(`${__hooks}/lib/demo.js`);
+	if (demo.ativo()) return demo.shopee(app, query);
 	const { appId, secret } = credenciais(app);
 	const payload = JSON.stringify({ query: query });
 	const ts = String(Math.floor(Date.now() / 1000));

@@ -18,6 +18,8 @@ function sessao(app) {
 }
 
 function chamar(metodo, caminho, corpo, extraHeaders) {
+	const demo = require(`${__hooks}/lib/demo.js`);
+	if (demo.ativo()) return demo.waha(metodo, caminho);
 	const headers = Object.assign({ 'Content-Type': 'application/json', Accept: 'application/json' }, extraHeaders || {});
 	const key = $os.getenv('WAHA_API_KEY');
 	if (key) headers['X-Api-Key'] = key;

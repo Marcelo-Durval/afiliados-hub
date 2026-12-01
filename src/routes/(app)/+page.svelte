@@ -15,6 +15,11 @@
 	let proximos = $state<any[]>([]);
 	let plataformas = $state<any[]>([]);
 	let erro = $state('');
+	let passos = $state<
+		{ titulo: string; feito: boolean; href: string; dica: string; opcional?: boolean }[]
+	>([]);
+	let escondido = $state(false);
+	const KEY_PASSOS = 'af:primeiros-passos-ok';
 
 	onMount(async () => {
 		try {
@@ -29,15 +34,132 @@
 				expand: 'oferta,grupo'
 			});
 			proximos = r.items;
+			if (ehDono()) await montarPassos();
 		} catch (e) {
 			erro = erroMsg(e);
 		}
 	});
 
 	const shopee = $derived(plataformas.find((p) => p.id === 'shopee'));
+
+	// assistente de primeiro uso: o que falta para a operação rodar sozinha
+	async function montarPassos() {
+		try {
+			escondido = localStorage.getItem(KEY_PASSOS) === '1';
+		} catch {
+			/* sem storage */
+		}
+		const [grupos, cats, posts] = await Promise.all([
+			pb.collection('grupos').getList(1, 1, { filter: 'ativo = true' }),
+			pb.collection('categorias').getFullList({ filter: 'ativa = true', fields: 'id,destinos' }),
+			pb.collection('posts').getList(1, 1, {})
+		]);
+		const cfg: Record<string, any> = appState.config || (await pb.collection('configuracoes').getFirstListItem(''));
+		passos = [
+			{
+				titulo: 'Conectar a Shopee',
+				feito: !!shopee?.configurada,
+				href: '/configuracoes',
+				dica: 'App ID e Secret da Open API de afiliados'
+			},
+			{
+				titulo: 'Endereço dos links curtos',
+				feito: !!cfg.link_base,
+				href: '/configuracoes',
+				dica: 'o domínio deste painel, para contar cliques'
+			},
+			{
+				titulo: 'Conectar o WhatsApp',
+				feito: wa?.status === 'WORKING',
+				href: '/whatsapp',
+				dica: 'QR code com um número dedicado'
+			},
+			{
+				titulo: 'Adicionar os canais',
+				feito: grupos.totalItems > 0,
+				href: '/whatsapp',
+				dica: 'cole o link do canal (o número precisa ser admin)'
+			},
+			{
+				titulo: 'Canal de cada categoria',
+				feito: cats.length > 0 && cats.every((c: any) => c.destinos?.length),
+				href: '/categorias',
+				dica: 'Tech, Lar, Kids… cada uma no seu canal'
+			},
+			{
+				titulo: 'Agendar a primeira oferta',
+				feito: posts.totalItems > 0,
+				href: '/ofertas',
+				dica: 'ou ligue a busca e o modo automático'
+			},
+			{
+				titulo: 'Avisos no celular (ntfy)',
+				feito: !!cfg.ntfy_ativo,
+				href: '/configuracoes',
+				dica: 'saber na hora se o WhatsApp cair',
+				opcional: true
+			}
+		];
+	}
+	const pendentes = $derived(passos.filter((p) => !p.feito && !p.opcional).length);
+	function esconder() {
+		escondido = true;
+		try {
+			localStorage.setItem(KEY_PASSOS, '1');
+		} catch {
+			/* sem storage */
+		}
+	}
 </script>
 
 <PageHeader title="Painel" subtitle="Resumo dos últimos 7 dias" />
+
+{#if passos.length && (pendentes > 0 || !escondido) && !(escondido && pendentes === 0)}
+	<section class="card mb-4">
+		<div class="flex items-center gap-3 border-b border-line-soft px-5 py-3.5">
+			<h2 class="section-title">Primeiros passos</h2>
+			<span class="text-[12.5px] text-fg-dim">
+				{passos.filter((p) => p.feito).length} de {passos.length}
+			</span>
+			<div class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-4">
+				<div
+					class="h-full rounded-full"
+					style="width: {(passos.filter((p) => p.feito).length / passos.length) *
+						100}%; background: var(--accent)"
+				></div>
+			</div>
+			{#if pendentes === 0}<button class="btn btn-ghost btn-sm" onclick={esconder}>
+					Ocultar
+				</button>{/if}
+		</div>
+		<ul class="grid gap-x-4 sm:grid-cols-2">
+			{#each passos as p (p.titulo)}
+				<li>
+					<a
+						href={p.href}
+						class="flex items-center gap-3 px-5 py-2.5 text-[13px] hover:bg-surface-2"
+					>
+						<span
+							class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full {p.feito
+								? ''
+								: 'border border-line'}"
+							style={p.feito ? 'background: var(--teal); color: #fff' : ''}
+						>
+							{#if p.feito}<Icon nome="check" size={12} />{/if}
+						</span>
+						<span class="min-w-0">
+							<span class="font-semibold {p.feito ? 'text-fg-dim line-through' : 'text-fg'}">
+								{p.titulo}
+							</span>
+							{#if p.opcional}<span class="text-[11px] text-fg-dim"> (opcional)</span>{/if}
+							<span class="block truncate text-[12px] text-fg-dim">{p.dica}</span>
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
 
 {#if erro}<p class="mb-4 text-red">{erro}</p>{/if}
 

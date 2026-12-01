@@ -48,6 +48,9 @@
 				// só derruba a sessão se o servidor recusou o login (não em queda de rede/aba recarregando)
 				if (e?.status === 401 || e?.status === 403) pb.authStore.clear();
 			});
+		pb.send('/api/app/info', {})
+			.then((i) => (appState.demo = !!i.demo))
+			.catch(() => {});
 		pb.collection('configuracoes')
 			.getFirstListItem('')
 			.then((c) => (appState.config = c))
@@ -151,6 +154,14 @@
 					{appState.config?.nome_empresa || 'Afiliados Hub'}
 				</span>
 			</header>
+			{#if appState.demo}
+				<div
+					class="border-b border-line-soft px-4 py-2 text-center text-[12.5px] font-semibold"
+					style="background: var(--yellow-soft); color: var(--yellow)"
+				>
+					Modo demonstração — Shopee e WhatsApp simulados, nada é enviado de verdade.
+				</div>
+			{/if}
 			<main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pt-8 lg:pb-10">
 				{@render children()}
 			</main>

@@ -25,6 +25,8 @@ services:
       HUB_CLIENTE_NOME: ${HUB_CLIENTE_NOME:-}
       # endereço público (links curtos /r/<código> nos posts)
       APP_ORIGIN: ${APP_ORIGIN:-}
+      # 1 = modo demonstração (Shopee e WhatsApp simulados, dados de exemplo)
+      APP_DEMO: ${APP_DEMO:-}
       WAHA_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:?defina WAHA_API_KEY}
     ports:
