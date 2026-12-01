@@ -246,7 +246,7 @@ routerAdd('GET', '/api/app/whatsapp/status', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e);
 	try {
-		return e.json(200, require(`${__hooks}/lib/waha.js`).status(e.app));
+		return e.json(200, require(`${__hooks}/lib/waha.js`).status(e.app, require(`${__hooks}/lib/util.js`).sessaoPedida(e)));
 	} catch (err) {
 		return e.json(200, { status: 'OFFLINE', erro: String(err.message || err) });
 	}
@@ -255,7 +255,7 @@ routerAdd('GET', '/api/app/whatsapp/status', (e) => {
 routerAdd('POST', '/api/app/whatsapp/iniciar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);
-	const r = require(`${__hooks}/lib/waha.js`).iniciar(e.app);
+	const r = require(`${__hooks}/lib/waha.js`).iniciar(e.app, require(`${__hooks}/lib/util.js`).sessaoPedida(e));
 	u.auditar(e.app, user.id, 'whatsapp.iniciar', r.status, '');
 	return e.json(200, r);
 });
@@ -263,18 +263,36 @@ routerAdd('POST', '/api/app/whatsapp/iniciar', (e) => {
 routerAdd('GET', '/api/app/whatsapp/qr', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, require(`${__hooks}/lib/waha.js`).qr(e.app));
+	return e.json(200, require(`${__hooks}/lib/waha.js`).qr(e.app, require(`${__hooks}/lib/util.js`).sessaoPedida(e)));
 });
 
 routerAdd('POST', '/api/app/whatsapp/sair', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);
-	require(`${__hooks}/lib/waha.js`).sair(e.app);
+	require(`${__hooks}/lib/waha.js`).sair(e.app, require(`${__hooks}/lib/util.js`).sessaoPedida(e));
 	u.auditar(e.app, user.id, 'whatsapp.sair', '', '');
 	return e.json(200, { ok: true });
 });
 
 /** Traz os grupos/canais da conta conectada (novos nascem desativados). */
+/** Liga/desliga o número reserva (segunda sessão do WAHA). */
+routerAdd('POST', '/api/app/whatsapp/reserva', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const ligar = !!u.corpo(e).ligar;
+	const cfg = u.config(e.app);
+	if (!ligar && cfg.getString('waha_sessao_reserva')) {
+		try {
+			require(`${__hooks}/lib/waha.js`).sair(e.app, cfg.getString('waha_sessao_reserva'));
+		} catch (_) {}
+	}
+	cfg.set('waha_sessao_reserva', ligar ? 'reserva' : '');
+	cfg.set('wa_reserva_status', '');
+	e.app.save(cfg);
+	u.auditar(e.app, user.id, 'whatsapp.reserva', ligar ? 'Número reserva ligado' : 'Número reserva desligado', '');
+	return e.json(200, { ok: true, sessao: cfg.getString('waha_sessao_reserva') });
+});
+
 routerAdd('POST', '/api/app/whatsapp/sincronizar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);
@@ -552,24 +570,59 @@ cronAdd('app_vendas', '17 */2 * * *', () => {
 	}
 });
 
-// WhatsApp caiu/voltou → aviso no ntfy (só na mudança de estado)
+// WhatsApp caiu/voltou → aviso no ntfy (só na mudança de estado); número novo → aquecimento
 cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
 	const u = require(`${__hooks}/lib/util.js`);
-	let st = 'OFFLINE';
+	const waha = require(`${__hooks}/lib/waha.js`);
+	const ntfy = require(`${__hooks}/lib/ntfy.js`);
+	let st = { status: 'OFFLINE', conta: null };
 	try {
-		st = require(`${__hooks}/lib/waha.js`).status($app).status;
+		st = waha.status($app);
 	} catch (_) {}
 	const cfg = u.config($app);
+	let mudou = false;
 	const antes = cfg.getString('wa_ultimo_status');
-	if (antes === st) return;
-	cfg.set('wa_ultimo_status', st);
-	$app.save(cfg);
-	const ntfy = require(`${__hooks}/lib/ntfy.js`);
-	if (antes === 'WORKING' && st !== 'WORKING') {
-		ntfy.enviar($app, 'whatsapp', 'WhatsApp desconectado', `Status: ${st}. Os posts agendados não saem até reconectar.`, { prioridade: 5, tags: ['rotating_light'], caminho: '/whatsapp' });
-	} else if (st === 'WORKING' && antes && antes !== 'WORKING') {
-		ntfy.enviar($app, 'whatsapp', 'WhatsApp conectado de novo', 'A fila voltou a enviar.', { prioridade: 3, tags: ['white_check_mark'], caminho: '/fila' });
+	if (antes !== st.status) {
+		cfg.set('wa_ultimo_status', st.status);
+		mudou = true;
+		if (antes === 'WORKING' && st.status !== 'WORKING') {
+			const reserva = cfg.getString('wa_reserva_status') === 'WORKING';
+			ntfy.enviar($app, 'whatsapp', 'WhatsApp desconectado', `Status: ${st.status}. ${reserva ? 'O número reserva assumiu os envios.' : 'Os posts agendados não saem até reconectar.'}`, {
+				prioridade: reserva ? 4 : 5,
+				tags: ['rotating_light'],
+				caminho: '/whatsapp'
+			});
+		} else if (st.status === 'WORKING' && antes && antes !== 'WORKING') {
+			ntfy.enviar($app, 'whatsapp', 'WhatsApp conectado de novo', 'A fila voltou a enviar pelo número principal.', { prioridade: 3, tags: ['white_check_mark'], caminho: '/fila' });
+		}
 	}
+	// número diferente do último visto = número novo: começa o aquecimento
+	const conta = st.status === 'WORKING' && st.conta ? String(st.conta.id || '') : '';
+	if (conta && conta !== cfg.getString('wa_conta')) {
+		const primeiro = !cfg.getString('wa_conta');
+		cfg.set('wa_conta', conta);
+		if (cfg.getBool('aquecimento_ativo')) {
+			cfg.set('aquecimento_inicio', u.dataPB(new Date()));
+			ntfy.enviar($app, 'whatsapp', primeiro ? 'Número conectado' : 'Número novo conectado', `Aquecimento ligado: começa com ${cfg.getInt('aquecimento_inicial') || 10} posts/dia e sobe ${cfg.getInt('aquecimento_passo') || 10} por dia.`, { prioridade: 3, tags: ['fire'], caminho: '/configuracoes' });
+		}
+		mudou = true;
+	}
+	// número reserva
+	const nomeReserva = waha.sessaoReserva($app);
+	if (nomeReserva) {
+		let r = 'OFFLINE';
+		try {
+			r = waha.status($app, nomeReserva).status;
+		} catch (_) {}
+		if (r !== cfg.getString('wa_reserva_status')) {
+			if (cfg.getString('wa_reserva_status') === 'WORKING' && r !== 'WORKING') {
+				ntfy.enviar($app, 'whatsapp', 'Número reserva desconectado', `Status: ${r}.`, { prioridade: 3, tags: ['warning'], caminho: '/whatsapp' });
+			}
+			cfg.set('wa_reserva_status', r);
+			mudou = true;
+		}
+	}
+	if (mudou) $app.save(cfg);
 });
 
 // modo demonstração: preenche a instância na primeira vez (não faz nada fora do demo)

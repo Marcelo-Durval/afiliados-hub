@@ -41,6 +41,18 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
 - **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
 
+### Confiança no que é postado
+
+- **Conferência antes de enviar:** segundos antes de cada post o produto é consultado de novo na Shopee. Sumiu, promoção acabou ou o preço subiu mais que a tolerância (padrão 5%) → o post não sai e avisa (ntfy). Preço caiu → o texto é remontado com o preço novo. Texto editado à mão com preço diferente → pede revisão.
+- **Modelos com condições:** cada modelo diz o que o texto promete (preço caiu, vendas mínimas, nota mínima, desconto mínimo, loja oficial, cupom, parcelamento). O padrão **Sortear entre os compatíveis** só usa modelos cuja promessa a oferta cumpre (ex.: "Campeão de vendas" só com 1.000+ vendas e nota 4,7+); escolhido à mão, a prévia avisa. O modelo **Oferta do dia (neutro)** não promete nada e serve de reserva.
+- **Qualidade e nota:** filtros de nota mínima, vendas mínimas, só lojas oficiais, palavras e lojas bloqueadas (já vem com "réplica", "1ª linha"…). Cada oferta ganha uma **nota de 0 a 100** (desconto, comissão em R$, vendas, avaliação, queda de preço, loja oficial); o modo automático pega as de maior nota primeiro.
+
+### Proteção do número
+
+- **Limite diário por número** (padrão 80): passou, o resto da fila vai para o dia seguinte.
+- **Aquecimento:** quando um número novo é conectado, começa com 10 posts/dia e sobe 10 por dia até o limite (configurável).
+- **Número reserva:** segunda sessão do WAHA (WAHA Core aceita várias); se o principal cair, o reserva assume os envios — precisa ser admin dos mesmos canais. Avisos no ntfy quando cada um cai/volta.
+
 ### Primeiros passos e demonstração
 
 - **Primeiros passos:** o painel do dono mostra um checklist (Shopee, endereço dos links, WhatsApp, canais, canal de cada categoria, primeira oferta e, opcional, avisos) com o que falta e o link para resolver.

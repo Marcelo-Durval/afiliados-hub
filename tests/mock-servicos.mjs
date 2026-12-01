@@ -58,6 +58,9 @@ function shopee(req, res, corpo) {
 function waha(req, res, corpo) {
 	if (req.headers['x-api-key'] !== 'chave-waha') return json(res, 401, { message: 'Unauthorized' });
 	const url = req.url;
+	if (url === '/api/sessions/reserva' && req.method === 'GET') {
+		return json(res, 200, { name: 'reserva', status: estado.sessaoReserva || 'STOPPED', me: { id: '5581888888888@c.us', pushName: 'Reserva' } });
+	}
 	if (url === '/api/sessions/default' && req.method === 'GET') {
 		return json(res, 200, { name: 'default', status: estado.sessao, me: estado.sessao === 'WORKING' ? { id: '5581999999999@c.us', pushName: 'Ofertas' } : null });
 	}

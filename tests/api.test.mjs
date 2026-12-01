@@ -402,6 +402,52 @@ await passo('conferência antes de enviar: preço caiu → texto atualizado; sub
 	await ctl({ precoFone: '59.9', precoPanela: '299' });
 });
 
+await passo('proteção do número: limite diário remarca para amanhã; número reserva assume se o principal cair', async () => {
+	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	const hoje = new Date();
+	hoje.setHours(0, 0, 0, 0);
+	const jaHoje = (await req('GET', '/api/collections/posts/records?perPage=1&filter=' + encodeURIComponent(`status="enviado" && enviado_em >= "${hoje.toISOString().replace('T', ' ')}"`), null, dono)).json.totalItems;
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: jaHoje + 1, aquecimento_ativo: false }, dono);
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	for (const id of [ofertaId, panela.id]) await req('POST', `/api/app/ofertas/${id}/atualizar`, {}, dono);
+	const a = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true }, dono);
+	const b = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [canalId], quando: 'agora', forcar: true }, dono);
+	const ids = [a.json.criados[0].id, b.json.criados[0].id];
+	let ps = [];
+	for (let i = 0; i < 100; i++) {
+		ps = await Promise.all(ids.map(async (id) => (await req('GET', `/api/collections/posts/records/${id}`, null, dono)).json));
+		if (ps.some((p) => p.status === 'enviado') && ps.some((p) => /Limite/.test(p.erro || ''))) break;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	const enviado = ps.find((p) => p.status === 'enviado');
+	const adiado = ps.find((p) => p.status === 'agendado');
+	assert.ok(enviado, 'um saiu');
+	assert.ok(adiado && /Limite de \d+ posts\/dia/.test(adiado.erro), 'o outro foi remarcado: ' + JSON.stringify(ps.map((p) => [p.status, p.erro])));
+	assert.ok(new Date(adiado.agendado_para.replace(' ', 'T')) > new Date(), 'para amanhã');
+	await req('POST', `/api/app/posts/${adiado.id}/acao`, { acao: 'cancelar' }, dono);
+
+	// número reserva
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: 0 }, dono);
+	assert.equal((await req('POST', '/api/app/whatsapp/reserva', { ligar: true }, dono)).status, 200);
+	await ctl({ sessao: 'STOPPED', sessaoReserva: 'WORKING' });
+	const st = await req('GET', '/api/app/whatsapp/status?reserva=1', null, dono);
+	assert.equal(st.json.status, 'WORKING');
+	const c = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: 'agora', forcar: true }, dono);
+	let p = null;
+	for (let i = 0; i < 100; i++) {
+		p = (await req('GET', `/api/collections/posts/records/${c.json.criados[0].id}`, null, dono)).json;
+		if (p.status === 'enviado' || p.status === 'erro') break;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	assert.equal(p.status, 'enviado', p.erro);
+	assert.equal(p.sessao, 'reserva');
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.equal(est.enviados[est.enviados.length - 1].session, 'reserva');
+	await ctl({ sessao: 'WORKING', sessaoReserva: 'STOPPED' });
+	await req('POST', '/api/app/whatsapp/reserva', { ligar: false }, dono);
+});
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
 	const acoes = r.json.items.map((i) => i.acao);

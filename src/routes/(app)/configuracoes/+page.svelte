@@ -62,7 +62,11 @@
 				'busca_so_oficiais',
 				'bloqueio_lojas',
 				'bloqueio_palavras',
-				'auto_score_min'
+				'auto_score_min',
+				'envio_max_dia',
+				'aquecimento_ativo',
+				'aquecimento_inicial',
+				'aquecimento_passo'
 			];
 			const dados: Record<string, unknown> = {};
 			for (const c of campos) dados[c] = cfg[c];
@@ -330,6 +334,55 @@
 				Um envio por vez, com “digitando…” e pausa aleatória entre um e outro — reduz o risco de o
 				WhatsApp bloquear o número.
 			</p>
+			<div class="rounded-lg border border-line p-3">
+				<span class="field-label">Proteção do número</span>
+				<div class="grid grid-cols-2 gap-3">
+					<Field
+						label="Máximo de posts por dia"
+						hint="Por número (0 = sem limite). Passou disso, o resto vai para amanhã."
+					>
+						<input class="input" type="number" min="0" max="2000" bind:value={cfg.envio_max_dia} />
+					</Field>
+					<label class="mt-6 flex items-center gap-2 text-[13px]">
+						<input type="checkbox" bind:checked={cfg.aquecimento_ativo} /> Aquecer número novo
+					</label>
+					{#if cfg.aquecimento_ativo}
+						<Field label="Começa com (posts/dia)">
+							<input
+								class="input"
+								type="number"
+								min="1"
+								max="500"
+								bind:value={cfg.aquecimento_inicial}
+							/>
+						</Field>
+						<Field label="Sobe por dia">
+							<input
+								class="input"
+								type="number"
+								min="1"
+								max="500"
+								bind:value={cfg.aquecimento_passo}
+							/>
+						</Field>
+					{/if}
+				</div>
+				{#if cfg.aquecimento_ativo && cfg.aquecimento_inicio}
+					<p class="field-hint">
+						Número atual conectado em {dataHoraBR(cfg.aquecimento_inicio)}: hoje pode até {Math.min(
+							cfg.envio_max_dia || 9999,
+							(cfg.aquecimento_inicial || 10) +
+								Math.floor(
+									(Date.now() - new Date(cfg.aquecimento_inicio.replace(' ', 'T')).getTime()) /
+										86400000
+								) *
+									(cfg.aquecimento_passo || 10)
+						)} posts.
+					</p>
+				{:else if cfg.aquecimento_ativo}
+					<p class="field-hint">O aquecimento começa sozinho quando um número novo é conectado.</p>
+				{/if}
+			</div>
 			<div class="rounded-lg border border-line p-3">
 				<label class="flex items-center gap-2 text-[13.5px] font-semibold">
 					<input type="checkbox" bind:checked={cfg.envio_validar} /> Conferir o preço na Shopee antes

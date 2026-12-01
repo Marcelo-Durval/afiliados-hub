@@ -340,11 +340,24 @@ function despachar(app) {
 	});
 	if (!vencidos.length) return { enviados: 0 };
 
+	// número que vai enviar: o principal; se ele cair, o reserva (se houver e estiver conectado)
 	let st;
 	try {
 		st = waha.status(app);
 	} catch (_) {
 		st = { status: 'OFFLINE' };
+	}
+	let sessaoEnvio = st.sessao || cfg.getString('waha_sessao') || 'default';
+	let usandoReserva = false;
+	if (st.status !== 'WORKING' && waha.sessaoReserva(app)) {
+		try {
+			const r = waha.status(app, waha.sessaoReserva(app));
+			if (r.status === 'WORKING') {
+				st = r;
+				sessaoEnvio = r.sessao;
+				usandoReserva = true;
+			}
+		} catch (_) {}
 	}
 	if (st.status !== 'WORKING') {
 		let expirados = 0;
@@ -366,6 +379,14 @@ function despachar(app) {
 			});
 		}
 		return { enviados: 0, motivo: 'whatsapp ' + st.status };
+	}
+
+	// limite diário do número (com aquecimento para número novo)
+	const limite = limiteDiario(cfg, usandoReserva);
+	let enviadosHoje = enviadosHojePor(app, sessaoEnvio);
+	if (limite > 0 && enviadosHoje >= limite) {
+		adiarParaAmanha(app, cfg, vencidos, `Limite de ${limite} posts/dia do número atingido`);
+		return { enviados: 0, motivo: 'limite diário' };
 	}
 
 	const inicio = Date.now();
@@ -404,11 +425,12 @@ function despachar(app) {
 			// canal (@newsletter) não tem "digitando": publica direto
 			const canal = waha.ehCanal(chat);
 			if (!canal) {
-				waha.digitando(app, chat, true);
+				waha.digitando(app, chat, true, sessaoEnvio);
 				sleep(u.aleatorioEntre(1500, 3500));
 			}
-			const msgId = waha.enviarTexto(app, chat, p.getString('texto'));
-			if (!canal) waha.digitando(app, chat, false);
+			const msgId = waha.enviarTexto(app, chat, p.getString('texto'), sessaoEnvio);
+			if (!canal) waha.digitando(app, chat, false, sessaoEnvio);
+			p.set('sessao', sessaoEnvio);
 			p.set('status', 'enviado');
 			p.set('enviado_em', u.dataPB(new Date()));
 			p.set('waha_msg_id', msgId);
@@ -420,6 +442,12 @@ function despachar(app) {
 				app.save(of);
 			} catch (_) {}
 			enviados++;
+			enviadosHoje++;
+			if (limite > 0 && enviadosHoje >= limite) {
+				const resto = vencidos.slice(i + 1).map((x) => app.findRecordById('posts', x.id)).filter((x) => x.getString('status') === 'agendado');
+				adiarParaAmanha(app, cfg, resto, `Limite de ${limite} posts/dia do número atingido`);
+				break;
+			}
 		} catch (err) {
 			const tent = p.getInt('tentativas') + 1;
 			const msg = String((err && err.message) || err).slice(0, 500);
@@ -450,6 +478,49 @@ function despachar(app) {
 	return { enviados };
 }
 
+/**
+ * Limite de posts por dia do número. Com aquecimento ligado, número novo começa
+ * em `aquecimento_inicial` e sobe `aquecimento_passo` por dia até o limite.
+ */
+function limiteDiario(cfg, reserva) {
+	const u = util();
+	const max = cfg.getInt('envio_max_dia');
+	if (reserva || !cfg.getBool('aquecimento_ativo')) return max;
+	const inicio = u.lerData(cfg, 'aquecimento_inicio');
+	if (!inicio) return max;
+	const dias = Math.max(0, Math.floor((Date.now() - inicio.getTime()) / 86400000));
+	const aquecido = (cfg.getInt('aquecimento_inicial') || 10) + dias * (cfg.getInt('aquecimento_passo') || 10);
+	return max > 0 ? Math.min(max, aquecido) : aquecido;
+}
+
+function enviadosHojePor(app, sessao) {
+	const u = util();
+	const hoje = new Date();
+	hoje.setHours(0, 0, 0, 0);
+	return app.countRecords(
+		'posts',
+		$dbx.exp("status = 'enviado' AND enviado_em >= {:d} AND (sessao = {:s} OR sessao = '')", { d: u.dataPB(hoje), s: sessao })
+	);
+}
+
+/** Passa posts para o próximo dia (início da janela), mantendo o ritmo de cada grupo. */
+function adiarParaAmanha(app, cfg, posts, motivo) {
+	const u = util();
+	const amanha = new Date();
+	amanha.setDate(amanha.getDate() + 1);
+	amanha.setHours(Math.floor(u.minutosDe(cfg.getString('envio_inicio'), 480) / 60), u.minutosDe(cfg.getString('envio_inicio'), 480) % 60, 0, 0);
+	for (const p of posts) {
+		try {
+			const grupo = app.findRecordById('grupos', p.getString('grupo'));
+			p.set('agendado_para', u.dataPB(proximoHorario(app, grupo, cfg, amanha)));
+			p.set('erro', `${motivo} — remarcado para amanhã.`);
+			app.save(p);
+		} catch (err) {
+			console.log('[limite] não remarcou', p.id, err);
+		}
+	}
+}
+
 /** Posts presos em "enviando" (servidor reiniciou no meio): não reenviamos às cegas. */
 function destravar(app) {
 	const u = util();
@@ -462,4 +533,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

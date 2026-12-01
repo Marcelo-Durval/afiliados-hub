@@ -69,7 +69,68 @@
 		await Promise.all(pedidos);
 		if (wa?.status === 'SCAN_QR_CODE' || wa?.status === 'STARTING') acompanhar();
 	});
-	onDestroy(() => poll && clearInterval(poll));
+	onDestroy(() => {
+		if (poll) clearInterval(poll);
+		if (pollR) clearInterval(pollR);
+	});
+
+	// ---------- número reserva ----------
+	let reservaLigada = $state(false);
+	let waR = $state<any>(null);
+	let qrR = $state('');
+	let pollR: ReturnType<typeof setInterval> | undefined;
+
+	async function carregarReserva() {
+		const cfg = await pb.collection('configuracoes').getFirstListItem('');
+		reservaLigada = !!cfg.waha_sessao_reserva;
+		if (reservaLigada) await statusReserva();
+	}
+	async function statusReserva() {
+		waR = await api('whatsapp/status?reserva=1');
+		if (waR.status === 'SCAN_QR_CODE') {
+			try {
+				const r = await api('whatsapp/qr?reserva=1');
+				qrR = `data:${r.mimetype};base64,${r.data}`;
+			} catch {
+				qrR = '';
+			}
+		} else qrR = '';
+		if (waR.status === 'WORKING' && pollR) {
+			clearInterval(pollR);
+			pollR = undefined;
+		}
+	}
+	async function ligarReserva(v: boolean) {
+		if (!v && !confirm('Desligar o número reserva? A sessão dele será desconectada.')) return;
+		ocupado = true;
+		try {
+			await api('whatsapp/reserva', { ligar: v });
+			reservaLigada = v;
+			waR = null;
+			qrR = '';
+			if (v) await statusReserva();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			ocupado = false;
+		}
+	}
+	async function conectarReserva() {
+		ocupado = true;
+		try {
+			waR = await api('whatsapp/iniciar?reserva=1', {});
+			if (pollR) clearInterval(pollR);
+			pollR = setInterval(statusReserva, 5000);
+			setTimeout(statusReserva, 2500);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			ocupado = false;
+		}
+	}
+	onMount(() => {
+		if (ehDono()) carregarReserva().catch(() => {});
+	});
 
 	function acompanhar() {
 		if (poll) clearInterval(poll);
@@ -230,6 +291,53 @@
 		</p>
 	{/if}
 </section>
+
+{#if ehDono()}
+	<section class="card card-pad mb-5">
+		<div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+			<div class="min-w-0 flex-1">
+				<div class="flex items-center gap-2">
+					<h2 class="section-title">Número reserva</h2>
+					{#if reservaLigada && waR}<StatusBadge status={waR.status} />{/if}
+				</div>
+				<p class="mt-0.5 text-[13px] text-fg-dim">
+					Segundo número que assume os envios se o principal cair ou for bloqueado. Ele também
+					precisa ser
+					<b>admin dos mesmos canais</b>.
+					{#if waR?.status === 'WORKING' && waR.conta}Conectado como <b class="text-fg">
+							{waR.conta.nome}
+						</b>.{/if}
+				</p>
+			</div>
+			<div class="flex flex-wrap gap-2">
+				{#if !reservaLigada}
+					<button class="btn btn-ghost" disabled={ocupado} onclick={() => ligarReserva(true)}>
+						<Icon nome="plus" size={15} /> Ativar reserva
+					</button>
+				{:else}
+					{#if waR?.status !== 'WORKING' && waR?.status !== 'SCAN_QR_CODE' && waR?.status !== 'STARTING'}
+						<button
+							class="btn"
+							disabled={ocupado || waR?.status === 'OFFLINE'}
+							onclick={conectarReserva}
+						>
+							<Icon nome="qr" size={15} /> Conectar reserva
+						</button>
+					{/if}
+					<button class="btn btn-ghost" disabled={ocupado} onclick={() => ligarReserva(false)}>
+						Desligar
+					</button>
+				{/if}
+			</div>
+		</div>
+		{#if qrR}
+			<div class="mt-4 flex flex-col items-center gap-2">
+				<img src={qrR} alt="QR code do número reserva" class="h-56 w-56 rounded-xl bg-white p-2" />
+				<p class="text-[12px] text-fg-dim">Leia com o celular do número reserva.</p>
+			</div>
+		{/if}
+	</section>
+{/if}
 
 {#if ehDono() && wa?.status === 'WORKING'}
 	<form

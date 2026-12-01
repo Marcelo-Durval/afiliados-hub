@@ -106,7 +106,20 @@ function linkBase(app) {
 	return base.replace(/\/+$/, '');
 }
 
+/** ?reserva=1 (ou corpo {reserva:true}) → sessão do número reserva; senão a principal. */
+function sessaoPedida(e) {
+	let reserva = false;
+	try {
+		reserva = e.request.url.query().get('reserva') === '1' || !!(corpo(e).reserva);
+	} catch (_) {}
+	if (!reserva) return '';
+	const nome = config(e.app).getString('waha_sessao_reserva').trim();
+	if (!nome) throw new BadRequestError('Número reserva não está ligado.');
+	return nome;
+}
+
 module.exports = {
+	sessaoPedida,
 	config,
 	segredo,
 	salvarSegredo,

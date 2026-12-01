@@ -52,8 +52,8 @@ function falhou(r, contexto) {
 }
 
 /** Estado da sessão: STOPPED | STARTING | SCAN_QR_CODE | WORKING | FAILED | INEXISTENTE. */
-function status(app) {
-	const s = sessao(app);
+function status(app, nomeSessao) {
+	const s = nomeSessao || sessao(app);
 	const r = chamar('GET', `/api/sessions/${encodeURIComponent(s)}`);
 	if (r.status === 404) return { sessao: s, status: 'INEXISTENTE', conta: null };
 	if (r.status >= 400) throw falhou(r, 'Não consegui ler o status do WhatsApp');
@@ -66,9 +66,9 @@ function status(app) {
 }
 
 /** Cria (se preciso) e inicia a sessão. */
-function iniciar(app) {
-	const s = sessao(app);
-	const atual = status(app);
+function iniciar(app, nomeSessao) {
+	const s = nomeSessao || sessao(app);
+	const atual = status(app, s);
 	if (atual.status === 'INEXISTENTE') {
 		const r = chamar('POST', '/api/sessions', { name: s, start: true });
 		if (r.status >= 400) throw falhou(r, 'Não consegui criar a sessão do WhatsApp');
@@ -76,19 +76,19 @@ function iniciar(app) {
 		const r = chamar('POST', `/api/sessions/${encodeURIComponent(s)}/start`);
 		if (r.status >= 400) throw falhou(r, 'Não consegui iniciar a sessão do WhatsApp');
 	}
-	return status(app);
+	return status(app, s);
 }
 
 /** QR code para parear (PNG em base64). */
-function qr(app) {
-	const s = sessao(app);
+function qr(app, nomeSessao) {
+	const s = nomeSessao || sessao(app);
 	const r = chamar('GET', `/api/${encodeURIComponent(s)}/auth/qr?format=image`);
 	if (r.status >= 400 || !r.json) throw falhou(r, 'QR code indisponível — inicie a conexão e aguarde alguns segundos');
 	return { mimetype: r.json.mimetype || 'image/png', data: r.json.data || '' };
 }
 
-function sair(app) {
-	const s = sessao(app);
+function sair(app, nomeSessao) {
+	const s = nomeSessao || sessao(app);
 	const r = chamar('POST', `/api/sessions/${encodeURIComponent(s)}/logout`);
 	if (r.status >= 400 && r.status !== 404) throw falhou(r, 'Não consegui desconectar o WhatsApp');
 	return true;
@@ -130,17 +130,17 @@ function ehCanal(chatId) {
 	return /@newsletter$/.test(String(chatId || ''));
 }
 
-function digitando(app, chatId, ligado) {
+function digitando(app, chatId, ligado, nomeSessao) {
 	if (ehCanal(chatId)) return;
 	try {
-		chamar('POST', ligado ? '/api/startTyping' : '/api/stopTyping', { session: sessao(app), chatId: chatId });
+		chamar('POST', ligado ? '/api/startTyping' : '/api/stopTyping', { session: nomeSessao || sessao(app), chatId: chatId });
 	} catch (_) {}
 }
 
 /** Envia texto com prévia do link. Devolve o id da mensagem (quando o WAHA informa). */
-function enviarTexto(app, chatId, texto) {
+function enviarTexto(app, chatId, texto, nomeSessao) {
 	const r = chamar('POST', '/api/sendText', {
-		session: sessao(app),
+		session: nomeSessao || sessao(app),
 		chatId: chatId,
 		text: texto,
 		linkPreview: true
@@ -172,4 +172,10 @@ function canalPorConvite(app, entrada) {
 	return { chat_id: id, nome: r.json.name || id, tipo: 'canal', role: role, podePostar: !role || role === 'OWNER' || role === 'ADMIN' };
 }
 
-module.exports = { status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+/** Nome da sessão do número reserva ('' = sem reserva). */
+function sessaoReserva(app) {
+	const util = require(`${__hooks}/lib/util.js`);
+	return util.config(app).getString('waha_sessao_reserva').trim();
+}
+
+module.exports = { sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

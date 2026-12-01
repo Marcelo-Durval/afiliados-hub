@@ -54,7 +54,8 @@
 			pb.collection('categorias').getFullList({ filter: 'ativa = true', fields: 'id,destinos' }),
 			pb.collection('posts').getList(1, 1, {})
 		]);
-		const cfg: Record<string, any> = appState.config || (await pb.collection('configuracoes').getFirstListItem(''));
+		const cfg: Record<string, any> =
+			appState.config || (await pb.collection('configuracoes').getFirstListItem(''));
 		passos = [
 			{
 				titulo: 'Conectar a Shopee',

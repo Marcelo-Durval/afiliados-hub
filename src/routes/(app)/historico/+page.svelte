@@ -22,6 +22,7 @@
 		'whatsapp.sair': 'Desconectou WhatsApp',
 		'whatsapp.sincronizar': 'Buscou grupos',
 		'whatsapp.canal': 'Adicionou canal',
+		'whatsapp.reserva': 'Número reserva',
 		'config.segredo': 'Alterou credencial',
 		'configuracoes.editar': 'Alterou configurações',
 		'usuario.criar': 'Criou acesso',
