@@ -94,7 +94,9 @@
 </script>
 
 <section class="card mb-5">
-	<div class="flex flex-wrap items-center gap-3 border-b border-line-soft px-5 py-3.5">
+	<div
+		class="flex flex-col gap-3 border-b border-line-soft px-4 py-3.5 sm:flex-row sm:items-center sm:px-5"
+	>
 		<div class="min-w-0 flex-1">
 			<h2 class="section-title">Fontes de ofertas</h2>
 			<p class="text-[12.5px] text-fg-dim">
@@ -124,7 +126,7 @@
 	{:else}
 		<div class="divide-y divide-[var(--border-soft)]">
 			{#each fontes as f (f.id)}
-				<div class="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center">
+				<div class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
 					<div class="min-w-0 flex-1">
 						<div class="truncate text-[13.5px] font-semibold">{f.nome}</div>
 						<div class="truncate text-[12px] text-fg-dim">

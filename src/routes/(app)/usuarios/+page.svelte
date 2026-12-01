@@ -121,7 +121,20 @@
 		</button>{/snippet}
 </PageHeader>
 
-<div class="mb-4 grid gap-2 sm:grid-cols-3">
+<details class="mb-4 sm:hidden">
+	<summary class="cursor-pointer text-[13px] font-semibold text-fg-muted">
+		O que cada papel pode fazer
+	</summary>
+	<div class="mt-2 grid gap-2">
+		{#each PAPEIS as p (p.id)}
+			<div class="card px-4 py-3">
+				<StatusBadge status={p.id} />
+				<p class="mt-1.5 text-[12.5px] text-fg-dim">{p.desc}</p>
+			</div>
+		{/each}
+	</div>
+</details>
+<div class="mb-4 hidden gap-2 sm:grid sm:grid-cols-3">
 	{#each PAPEIS as p (p.id)}
 		<div class="card px-4 py-3">
 			<StatusBadge status={p.id} />

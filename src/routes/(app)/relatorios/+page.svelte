@@ -198,10 +198,12 @@
 				<table class="table text-[13px]">
 					<thead>
 						<tr>
-							<th>Canal/grupo</th><th class="text-right">Posts</th><th class="text-right">
+							<th>Canal/grupo</th><th class="hidden text-right sm:table-cell">Posts</th><th
+								class="text-right"
+							>
 								Cliques
 							</th><th class="text-right">Vendas</th><th class="text-right">Comissão</th><th
-								class="text-right"
+								class="hidden text-right sm:table-cell"
 							>
 								Conversão
 							</th>
@@ -210,12 +212,12 @@
 					<tbody>
 						{#each r.por_grupo as g (g.id)}
 							<tr>
-								<td class="max-w-[220px] truncate">{g.nome}</td>
-								<td class="num text-right">{g.posts}</td>
+								<td class="max-w-[140px] truncate sm:max-w-[220px]">{g.nome}</td>
+								<td class="num hidden text-right sm:table-cell">{g.posts}</td>
 								<td class="num text-right">{g.cliques}</td>
 								<td class="num text-right">{g.vendas}</td>
 								<td class="num text-right">{brl(g.comissao)}</td>
-								<td class="num text-right">{pct(g.vendas, g.cliques)}</td>
+								<td class="num hidden text-right sm:table-cell">{pct(g.vendas, g.cliques)}</td>
 							</tr>
 						{/each}
 					</tbody>
@@ -225,7 +227,7 @@
 	</section>
 
 	<div class="mt-4 grid gap-4 lg:grid-cols-2">
-		<section class="card">
+		<section class="card min-w-0">
 			<div class="border-b border-line-soft px-5 py-3.5">
 				<h2 class="section-title">Produtos que mais renderam</h2>
 			</div>
@@ -245,7 +247,7 @@
 				</ul>
 			{/if}
 		</section>
-		<section class="card">
+		<section class="card min-w-0">
 			<div class="border-b border-line-soft px-5 py-3.5">
 				<h2 class="section-title">Ofertas mais clicadas</h2>
 			</div>
@@ -268,7 +270,7 @@
 
 	{#if desemp}
 		<div class="mt-4 grid gap-4 lg:grid-cols-2">
-			<section class="card card-pad">
+			<section class="card card-pad min-w-0">
 				<h2 class="section-title mb-1">Melhores horários</h2>
 				<p class="mb-3 text-[12.5px] text-fg-dim">
 					{#if desemp.horarios_sugeridos.length}Mais cliques às <b class="text-fg">
@@ -294,7 +296,7 @@
 					</button>
 				{/if}
 			</section>
-			<section class="card">
+			<section class="card min-w-0">
 				<div class="border-b border-line-soft px-5 py-3.5">
 					<h2 class="section-title">Modelos de post (teste A/B)</h2>
 					<p class="text-[12px] text-fg-dim">Qual texto traz mais cliques e vendas por post.</p>
@@ -306,22 +308,28 @@
 						<table class="table text-[13px]">
 							<thead>
 								<tr>
-									<th>Modelo</th><th class="text-right">Posts</th><th class="text-right">
+									<th>Modelo</th><th class="hidden text-right sm:table-cell">Posts</th><th
+										class="text-right"
+									>
 										Cliques/post
-									</th><th class="text-right">Vendas</th><th class="text-right">Comissão</th>
+									</th><th class="text-right">Vendas</th><th
+										class="hidden text-right sm:table-cell"
+									>
+										Comissão
+									</th>
 								</tr>
 							</thead>
 							<tbody>
 								{#each desemp.modelos as m, i (m.modelo)}
 									<tr>
-										<td class="max-w-[220px] truncate">
+										<td class="max-w-[150px] truncate sm:max-w-[220px]">
 											{#if i === 0 && desemp.modelos.length > 1}🏆
 											{/if}{m.modelo}
 										</td>
-										<td class="num text-right">{m.posts}</td>
+										<td class="num hidden text-right sm:table-cell">{m.posts}</td>
 										<td class="num text-right">{String(m.cliques_por_post).replace('.', ',')}</td>
 										<td class="num text-right">{m.vendas}</td>
-										<td class="num text-right">{brl(m.comissao)}</td>
+										<td class="num hidden text-right sm:table-cell">{brl(m.comissao)}</td>
 									</tr>
 								{/each}
 							</tbody>

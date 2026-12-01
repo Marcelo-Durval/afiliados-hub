@@ -15,7 +15,7 @@
 	let aviso = $state('');
 
 	onMount(() => {
-		if (pb.authStore.isValid) goto('/', { replaceState: true });
+		if (pb.authStore.isValid) goto(destino(), { replaceState: true });
 		fetch('/api/app/publico')
 			.then((r) => r.json())
 			.then((m) => {
@@ -33,13 +33,19 @@
 		}
 	});
 
+	// para onde voltar depois do login (só caminhos internos)
+	function destino(): string {
+		const v = new URLSearchParams(location.search).get('volta') || '/';
+		return v.startsWith('/') && !v.startsWith('//') ? v : '/';
+	}
+
 	async function entrar(ev: SubmitEvent) {
 		ev.preventDefault();
 		erro = '';
 		carregando = true;
 		try {
 			await pb.collection('users').authWithPassword(identidade.trim(), senha);
-			goto('/', { replaceState: true });
+			goto(destino(), { replaceState: true });
 		} catch (e: any) {
 			erro = e?.status === 400 ? 'E-mail ou senha incorretos.' : erroMsg(e);
 		} finally {

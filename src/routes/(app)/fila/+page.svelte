@@ -154,7 +154,9 @@
 {/if}
 
 <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-	<div class="flex flex-wrap gap-1.5">
+	<div
+		class="-mx-4 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
+	>
 		{#each ABAS as [v, l] (v)}
 			<button
 				class="chip {aba === v ? 'on' : ''}"
@@ -221,13 +223,13 @@
 									</div>
 									{#if p.erro}<p class="mt-1 text-[12px] text-red">{p.erro}</p>{/if}
 									{#if p.expand?.link}
-										<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-											<span class="text-fg-dim">Afiliado:</span>
+										<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
 											<a
 												href={p.expand.link.destino}
 												target="_blank"
 												rel="noopener"
-												class="max-w-[260px] truncate"
+												class="hidden max-w-[260px] truncate sm:inline"
+												title="Link de afiliado"
 											>
 												{p.expand.link.destino}
 											</a>
@@ -236,7 +238,7 @@
 												title="Copiar link de afiliado"
 												onclick={() => copiar(p.expand.link.destino)}
 											>
-												<Icon nome="copy" size={12} /> afiliado
+												<Icon nome="copy" size={12} /> Afiliado
 											</button>
 											{#if linkBase}
 												<button
@@ -244,9 +246,15 @@
 													title="Copiar link curto (conta cliques)"
 													onclick={() => copiar(`${linkBase}/r/${p.expand.link.codigo}`)}
 												>
-													<Icon nome="copy" size={12} /> curto · {p.expand.link.cliques || 0} clique(s)
+													<Icon nome="copy" size={12} /> Curto
 												</button>
 											{/if}
+											<span
+												class="inline-flex items-center gap-1 text-fg-dim"
+												title="Cliques neste link"
+											>
+												<Icon nome="clique" size={12} />{p.expand.link.cliques || 0}
+											</span>
 										</div>
 									{/if}
 									<details class="mt-1">

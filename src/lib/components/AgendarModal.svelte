@@ -230,23 +230,23 @@
 						oninput={agendarPrevia}
 					/>
 				</Field>
-				<div class="grid grid-cols-2 gap-3">
-					<Field label="Parcelamento" hint="Ex.: 10 = “10x de R$ …”. 0 = sem parcelamento.">
-						<div class="flex items-center gap-2">
-							<input
-								class="input w-20"
-								type="number"
-								min="0"
-								max="24"
-								bind:value={parcelas}
-								oninput={agendarPrevia}
-							/>
-							<span class="text-[13px] text-fg-dim">x</span>
-						</div>
-					</Field>
-					<label class="mt-6 flex items-center gap-2 text-[13px]">
-						<input type="checkbox" bind:checked={semJuros} onchange={agendarPrevia} /> sem juros
-					</label>
+				<div>
+					<span class="field-label">Parcelamento</span>
+					<div class="flex items-center gap-2">
+						<input
+							class="input w-20"
+							type="number"
+							min="0"
+							max="24"
+							bind:value={parcelas}
+							oninput={agendarPrevia}
+						/>
+						<span class="text-[13px] text-fg-dim">x</span>
+						<label class="ml-2 flex items-center gap-2 text-[13px]">
+							<input type="checkbox" bind:checked={semJuros} onchange={agendarPrevia} /> sem juros
+						</label>
+					</div>
+					<p class="field-hint">Ex.: 10 = “10x de R$ …”. 0 = sem parcelamento.</p>
 				</div>
 				<div class="grid grid-cols-2 gap-3">
 					<Field label="Cupom">

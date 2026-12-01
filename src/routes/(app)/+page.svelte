@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { appState, ehDono } from '$lib/state.svelte';
+	import { appState, ehDono, podeEditar } from '$lib/state.svelte';
+	import { goto } from '$app/navigation';
+	import { toast } from '$lib/services/toast';
 	import { dataHoraBR, quando, erroMsg, brl } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import StatCard from '$lib/components/ui/StatCard.svelte';
@@ -41,6 +43,22 @@
 	});
 
 	const shopee = $derived(plataformas.find((p) => p.id === 'shopee'));
+
+	// atalho: lê o link copiado (ex.: “Copiar link” no app da Shopee) e abre o produto
+	async function colarLink() {
+		try {
+			const txt = await navigator.clipboard.readText();
+			const m = /https?:\/\/\S+/.exec(txt || '');
+			if (!m)
+				return toast(
+					'Nenhum link copiado. Copie o link do produto na Shopee e tente de novo.',
+					'warning'
+				);
+			goto(`/compartilhar?url=${encodeURIComponent(m[0])}`);
+		} catch {
+			goto('/compartilhar');
+		}
+	}
 
 	// assistente de primeiro uso: o que falta para a operação rodar sozinha
 	async function montarPassos() {
@@ -113,9 +131,16 @@
 	}
 </script>
 
-<PageHeader title="Painel" subtitle="Resumo dos últimos 7 dias" />
+<PageHeader title="Painel" subtitle="Resumo dos últimos 7 dias">
+	{#snippet actions()}
+		{#if podeEditar()}
+			<button class="btn" onclick={colarLink}><Icon nome="link" size={15} /> Colar link</button>
+			<a class="btn btn-ghost" href="/ofertas"><Icon nome="ofertas" size={15} /> Ofertas</a>
+		{/if}
+	{/snippet}
+</PageHeader>
 
-{#if passos.length && (pendentes > 0 || !escondido) && !(escondido && pendentes === 0)}
+{#if passos.length && pendentes > 0}
 	<section class="card mb-4">
 		<div class="flex items-center gap-3 border-b border-line-soft px-5 py-3.5">
 			<h2 class="section-title">Primeiros passos</h2>
@@ -129,29 +154,19 @@
 						100}%; background: var(--accent)"
 				></div>
 			</div>
-			{#if pendentes === 0}<button class="btn btn-ghost btn-sm" onclick={esconder}>
-					Ocultar
-				</button>{/if}
 		</div>
 		<ul class="grid gap-x-4 sm:grid-cols-2">
-			{#each passos as p (p.titulo)}
+			{#each passos.filter((p) => !p.feito) as p (p.titulo)}
 				<li>
 					<a
 						href={p.href}
 						class="flex items-center gap-3 px-5 py-2.5 text-[13px] hover:bg-surface-2"
 					>
 						<span
-							class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full {p.feito
-								? ''
-								: 'border border-line'}"
-							style={p.feito ? 'background: var(--teal); color: #fff' : ''}
-						>
-							{#if p.feito}<Icon nome="check" size={12} />{/if}
-						</span>
+							class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-line"
+						></span>
 						<span class="min-w-0">
-							<span class="font-semibold {p.feito ? 'text-fg-dim line-through' : 'text-fg'}">
-								{p.titulo}
-							</span>
+							<span class="font-semibold text-fg">{p.titulo}</span>
 							{#if p.opcional}<span class="text-[11px] text-fg-dim"> (opcional)</span>{/if}
 							<span class="block truncate text-[12px] text-fg-dim">{p.dica}</span>
 						</span>
@@ -160,6 +175,25 @@
 			{/each}
 		</ul>
 	</section>
+{:else if passos.length && !escondido}
+	<div class="card mb-4 flex items-center gap-3 px-4 py-2.5 text-[13px]">
+		<span
+			class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+			style="background: var(--teal); color: #fff"
+		>
+			<Icon nome="check" size={12} />
+		</span>
+		<span class="min-w-0 flex-1">
+			<b>Tudo configurado.</b>
+			{#each passos.filter((p) => !p.feito) as p (p.titulo)}<a
+					href={p.href}
+					class="ml-1 text-[12.5px]"
+				>
+					{p.titulo} (opcional)
+				</a>{/each}
+		</span>
+		<button class="btn btn-ghost btn-sm" onclick={esconder}>Ocultar</button>
+	</div>
 {/if}
 
 {#if erro}<p class="mb-4 text-red">{erro}</p>{/if}
@@ -229,7 +263,7 @@
 </div>
 
 <div class="mt-5 grid gap-4 lg:grid-cols-5">
-	<section class="card lg:col-span-3">
+	<section class="card min-w-0 lg:col-span-3">
 		<div class="flex items-center justify-between border-b border-line-soft px-5 py-3.5">
 			<h2 class="section-title">Próximos envios</h2>
 			<a href="/fila" class="text-[12.5px] font-semibold">Ver programação →</a>
@@ -264,7 +298,7 @@
 		{/if}
 	</section>
 
-	<section class="card lg:col-span-2">
+	<section class="card min-w-0 lg:col-span-2">
 		<div class="border-b border-line-soft px-5 py-3.5">
 			<h2 class="section-title">Mais clicadas (7 dias)</h2>
 		</div>

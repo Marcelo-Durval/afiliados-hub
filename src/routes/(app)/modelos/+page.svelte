@@ -252,7 +252,7 @@
 			{#if !form.sorteio}
 				<div class="rounded-lg border border-line p-3">
 					<span class="field-label">Usar só quando a oferta cumprir o que o texto promete</span>
-					<div class="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px]">
+					<div class="grid gap-x-3 gap-y-2 text-[13px] sm:grid-cols-2">
 						<label class="flex items-center gap-2">
 							<input type="checkbox" bind:checked={form.cond.queda} /> O preço caiu
 						</label>
@@ -265,7 +265,7 @@
 						<label class="flex items-center gap-2">
 							<input type="checkbox" bind:checked={form.cond.parcelamento} /> Tem parcelamento
 						</label>
-						<label class="flex items-center gap-2">
+						<label class="flex items-center justify-between gap-2">
 							Vendas mín. <input
 								class="input w-24 py-1"
 								type="number"
@@ -273,7 +273,7 @@
 								bind:value={form.cond.vendas_min}
 							/>
 						</label>
-						<label class="flex items-center gap-2">
+						<label class="flex items-center justify-between gap-2">
 							Nota mín. <input
 								class="input w-20 py-1"
 								type="number"
@@ -283,7 +283,7 @@
 								bind:value={form.cond.avaliacao_min}
 							/>
 						</label>
-						<label class="flex items-center gap-2">
+						<label class="flex items-center justify-between gap-2">
 							Desconto mín. % <input
 								class="input w-20 py-1"
 								type="number"

@@ -46,7 +46,9 @@ import {
 	Pause,
 	Play,
 	Filter,
-	ShoppingBag
+	ShoppingBag,
+	Zap,
+	Share2
 } from '@lucide/svelte';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -99,5 +101,7 @@ export const ICONES: Record<string, any> = {
 	pause: Pause,
 	play: Play,
 	filtro: Filter,
-	sacola: ShoppingBag
+	sacola: ShoppingBag,
+	raio: Zap,
+	compartilhar: Share2
 };

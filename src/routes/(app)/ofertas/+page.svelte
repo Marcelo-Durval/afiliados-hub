@@ -73,6 +73,17 @@
 
 	onMount(() => {
 		if (new URLSearchParams(location.search).get('sem_categoria')) categoria = '_sem';
+		// vindo de "Editar texto" (produto compartilhado): abre o agendamento direto
+		const abrir = new URLSearchParams(location.search).get('abrir');
+		if (abrir) {
+			pb.collection('ofertas')
+				.getOne(abrir, { expand: 'categoria' })
+				.then((o) => {
+					selecionada = o;
+					agendarAberto = true;
+				})
+				.catch(() => {});
+		}
 		pb.collection('categorias')
 			.getFullList({ sort: 'nome', expand: 'destinos', filter: 'ativa = true' })
 			.then((c) => (categorias = c));
@@ -188,6 +199,28 @@
 		}
 	}
 
+	// um toque: vai para o canal da categoria no próximo horário livre (sem abrir o editor)
+	let rapido = $state('');
+	async function agendarRapido(o: any) {
+		rapido = o.id;
+		try {
+			const r = await api('posts/agendar', { oferta: o.id, grupos: [], quando: 'proximo' });
+			if (r.criados.length) {
+				toast(
+					`Na fila: ${r.criados.map((c: any) => `${c.grupo} às ${new Date(c.agendado_para.replace(' ', 'T')).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`).join(', ')}`,
+					'success'
+				);
+				o.status = 'aprovada';
+				if (status === 'nova') ofertas = ofertas.filter((x) => x.id !== o.id);
+			}
+			for (const a of r.avisos || []) toast(a, 'warning', 6000);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			rapido = '';
+		}
+	}
+
 	function abrirAgendar(o: any) {
 		selecionada = o;
 		agendarAberto = true;
@@ -208,7 +241,7 @@
 </PageHeader>
 
 {#if podeEditar()}
-	<form class="card mb-4 flex flex-col gap-2 p-3 sm:flex-row" onsubmit={importar}>
+	<form class="card mb-4 flex flex-row gap-2 p-2.5 sm:p-3" onsubmit={importar}>
 		<div class="relative flex-1">
 			<span class="absolute top-1/2 left-3 -translate-y-1/2 text-fg-dim">
 				<Icon nome="link" size={16} />
@@ -219,14 +252,20 @@
 				placeholder="Cole o link de um produto da Shopee"
 			/>
 		</div>
-		<button class="btn" disabled={importando || !link.trim()}>
-			{importando ? 'Lendo…' : 'Adicionar e agendar'}
+		<button class="btn shrink-0" disabled={importando || !link.trim()}>
+			{#if importando}Lendo…{:else}<span class="sm:hidden">Adicionar</span><span
+					class="hidden sm:inline"
+				>
+					Adicionar e agendar
+				</span>{/if}
 		</button>
 	</form>
 {/if}
 
 <div class="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
-	<div class="flex flex-wrap gap-1.5">
+	<div
+		class="-mx-4 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
+	>
 		{#each ABAS as [v, l] (v)}
 			<button
 				class="chip {status === v ? 'on' : ''}"
@@ -259,9 +298,9 @@
 			📡 Das fontes
 		</button>
 	</div>
-	<div class="flex flex-1 flex-col gap-2 sm:flex-row lg:justify-end">
+	<div class="grid flex-1 grid-cols-2 gap-2 sm:flex sm:flex-row lg:justify-end">
 		<input
-			class="input sm:max-w-56"
+			class="input col-span-2 sm:max-w-56"
 			placeholder="Buscar título ou loja"
 			bind:value={texto}
 			oninput={filtrar}
@@ -389,9 +428,13 @@
 						→ {destinoDe(o.categoria)}
 					</span>
 				</div>
-				<div class="mt-auto flex items-center gap-1.5 border-t border-line-soft px-3 py-2.5">
+				<div
+					class="mt-auto flex items-center gap-1.5 border-t border-line-soft px-3 py-2.5 [&_.btn-icon]:shrink-0"
+				>
 					<StatusBadge status={o.status} />
-					<span class="text-[11px] text-fg-dim" title="Atualizada">{relativo(o.updated)}</span>
+					<span class="hidden text-[11px] text-fg-dim sm:inline" title="Atualizada">
+						{relativo(o.updated)}
+					</span>
 					<span class="flex-1"></span>
 					<a
 						class="btn btn-ghost btn-icon"
@@ -404,7 +447,7 @@
 					</a>
 					{#if podeEditar()}
 						<button
-							class="btn btn-ghost btn-icon"
+							class="btn btn-ghost btn-icon hidden sm:inline-flex"
 							title="Atualizar preço"
 							onclick={() => atualizarPreco(o)}
 						>
@@ -425,6 +468,14 @@
 								onclick={() => mudarStatus(o, 'descartada')}
 							>
 								<Icon nome="ban" size={15} />
+							</button>
+							<button
+								class="btn btn-ghost btn-icon"
+								title="Agendar direto: canal da categoria, próximo horário livre"
+								disabled={!o.categoria || rapido === o.id}
+								onclick={() => agendarRapido(o)}
+							>
+								<Icon nome="raio" size={15} />
 							</button>
 							<button class="btn btn-sm" onclick={() => abrirAgendar(o)}>
 								<Icon nome="fila" size={14} /> Agendar

@@ -95,6 +95,13 @@ Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POS
 - **Primeiros passos:** o painel do dono mostra um checklist (Shopee, endereço dos links, WhatsApp, canais, canal de cada categoria, primeira oferta e, opcional, avisos) com o que falta e o link para resolver.
 - **Modo demonstração (`APP_DEMO=1`):** para vender sem conectar nada — Shopee e WhatsApp são simulados dentro do servidor (nada sai), e na primeira vez a instância se preenche com 12 ofertas, 3 canais (Tech, Lar, Kids), 14 dias de posts, cliques e vendas, e alguns posts na fila. Uma faixa avisa que é demonstração.
 
+### No celular
+
+- **Instale como app** (menu → _Instalar no celular_, ou "Adicionar à tela inicial"): o painel vira um app (PWA) e aparece no **Compartilhar** do celular.
+- **Do app da Shopee direto para a fila:** no produto, _Compartilhar → Ofertas_ abre o painel com o produto já lido; escolha a categoria (se precisar) e toque em **Agendar no canal da categoria**. Também dá para **Colar link** no painel (lê o link copiado).
+- **Agendar em um toque (⚡)** em cada oferta: vai para o canal da categoria no próximo horário livre, sem abrir o editor.
+- Navegação inferior com Painel, Ofertas, Programação, Relatórios e Mais; filtros em linha rolável; tabelas enxutas no celular.
+
 ### Equipe e papéis
 
 | Papel        | Pode                                                                        |

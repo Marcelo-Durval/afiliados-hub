@@ -27,7 +27,7 @@
 		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true },
 		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true }
 	];
-	const BOTTOM = ['/', '/ofertas', '/fila', '/whatsapp'];
+	const BOTTOM = ['/', '/ofertas', '/fila', '/relatorios'];
 
 	const itens = $derived(NAV.filter((i) => !i.dono || ehDono()));
 	const ativo = (href: string) =>
@@ -35,7 +35,11 @@
 
 	onMount(() => {
 		if (!pb.authStore.isValid) {
-			goto('/login', { replaceState: true });
+			// volta para onde estava depois do login (ex.: produto compartilhado do app da Shopee)
+			const volta = page.url.pathname + page.url.search;
+			goto(volta && volta !== '/' ? `/login?volta=${encodeURIComponent(volta)}` : '/login', {
+				replaceState: true
+			});
 			return;
 		}
 		appState.usuario = pb.authStore.record;
@@ -84,6 +88,23 @@
 		void theme.mode;
 		if (appState.marca?.cor) aplicarCorDaMarca(appState.marca.cor);
 	});
+
+	// instalar no celular (PWA): o navegador avisa quando dá para instalar
+	let pedidoInstalar = $state<any>(null);
+	onMount(() => {
+		const h = (e: Event) => {
+			e.preventDefault();
+			pedidoInstalar = e;
+		};
+		window.addEventListener('beforeinstallprompt', h);
+		return () => window.removeEventListener('beforeinstallprompt', h);
+	});
+	async function instalar() {
+		if (!pedidoInstalar) return;
+		pedidoInstalar.prompt();
+		await pedidoInstalar.userChoice.catch(() => null);
+		pedidoInstalar = null;
+	}
 
 	function sair() {
 		pb.authStore.clear();
@@ -144,6 +165,16 @@
 					</a>
 				{/each}
 			</nav>
+			{#if pedidoInstalar}
+				<div class="px-3 pb-2">
+					<button class="btn btn-ghost w-full" onclick={instalar}>
+						<Icon nome="sacola" size={15} /> Instalar no celular
+					</button>
+					<p class="mt-1 px-1 text-[11px] text-fg-dim">
+						Vira um app e aparece em “Compartilhar” no app da Shopee.
+					</p>
+				</div>
+			{/if}
 			<div class="border-t border-line-soft p-3">
 				<div class="flex items-center gap-2.5 rounded-lg px-2 py-2">
 					<div
@@ -197,7 +228,7 @@
 
 		<!-- navegação inferior (celular) -->
 		<nav
-			class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line-soft pb-[env(safe-area-inset-bottom)] lg:hidden"
+			class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line-soft pb-[env(safe-area-inset-bottom)] lg:hidden"
 			style="background: var(--surface-2)"
 		>
 			{#each NAV.filter((i) => BOTTOM.includes(i.href)) as i (i.href)}
@@ -211,6 +242,15 @@
 					{i.label.split(' ')[0]}
 				</a>
 			{/each}
+			<button
+				class="flex flex-col items-center gap-1 py-2.5 text-[10.5px] font-semibold {menuAberto
+					? 'text-accent'
+					: 'text-fg-dim'}"
+				onclick={() => (menuAberto = true)}
+			>
+				<Icon nome="menu" size={19} />
+				Mais
+			</button>
 		</nav>
 	</div>
 {/if}
