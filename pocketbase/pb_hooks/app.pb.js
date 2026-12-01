@@ -355,6 +355,67 @@ routerAdd('POST', '/api/app/whatsapp/canal', (e) => {
 	return e.json(200, { id: rec.id, nome: c.nome, chat_id: c.chat_id, ativo: rec.getBool('ativo') });
 });
 
+// ---------------------------------------------------------------- fontes (canais que a conta segue)
+
+routerAdd('GET', '/api/app/fontes/seguidos', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	const ja = {};
+	for (const f of e.app.findRecordsByFilter('fontes', '', '', 500, 0)) ja[f.getString('chat_id')] = true;
+	const lista = require(`${__hooks}/lib/waha.js`)
+		.canaisSeguidos(e.app)
+		.filter((c) => !ja[c.chat_id]);
+	return e.json(200, lista);
+});
+
+/** Adiciona uma fonte: { chat_id, nome } de um canal seguido, ou { link } de convite. */
+routerAdd('POST', '/api/app/fontes', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	require(`${__hooks}/lib/plano.js`).exigirRecurso('fontes', 'Ler ofertas de canais seguidos');
+	const b = u.corpo(e);
+	let chat = String(b.chat_id || '').trim();
+	let nome = String(b.nome || '').trim();
+	let tipo = /@g\.us$/.test(chat) ? 'grupo' : 'canal';
+	if (b.link) {
+		const c = require(`${__hooks}/lib/waha.js`).canalPorConvite(e.app, b.link);
+		chat = c.chat_id;
+		nome = c.nome;
+		tipo = 'canal';
+	}
+	if (!/^[\w.-]+@(newsletter|g\.us)$/.test(chat)) throw new BadRequestError('Canal ou grupo inválido.');
+	if (e.app.countRecords('grupos', $dbx.exp('chat_id = {:c} AND ativo = 1', { c: chat }))) {
+		throw new BadRequestError('Este chat é um destino seu (recebe ofertas) — não pode ser fonte ao mesmo tempo.');
+	}
+	let rec;
+	try {
+		rec = e.app.findFirstRecordByFilter('fontes', 'chat_id = {:c}', { c: chat });
+	} catch (_) {
+		rec = new Record(e.app.findCollectionByNameOrId('fontes'));
+		rec.set('chat_id', chat);
+		rec.set('importadas', 0);
+	}
+	rec.set('nome', nome || chat);
+	rec.set('tipo', tipo);
+	rec.set('ativa', true);
+	if (b.categoria !== undefined) rec.set('categoria', b.categoria || '');
+	e.app.save(rec);
+	u.auditar(e.app, user.id, 'fonte.adicionar', rec.getString('nome'), rec.id);
+	return e.json(200, { id: rec.id, nome: rec.getString('nome') });
+});
+
+routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	require(`${__hooks}/lib/plano.js`).exigirRecurso('fontes', 'Ler ofertas de canais seguidos');
+	const f = e.app.findRecordById('fontes', e.request.pathValue('id'));
+	const r = require(`${__hooks}/lib/fontes.js`).lerFonte(e.app, f);
+	let agendados = 0;
+	if (r.ids.length) agendados = require(`${__hooks}/lib/auto.js`).rodar(e.app, r.ids).agendados;
+	u.auditar(e.app, user.id, 'fonte.ler', `${f.getString('nome')}: ${r.importadas} nova(s)`, f.id);
+	return e.json(200, { importadas: r.importadas, ignoradas: r.ignoradas, repetidas: r.repetidas, erros: r.erros, agendados });
+});
+
 // ---------------------------------------------------------------- configurações / segredos
 
 routerAdd('GET', '/api/app/segredos', (e) => {
@@ -777,6 +838,20 @@ cronAdd('app_demo', '* * * * *', () => {
 		demo.popular($app);
 	} catch (err) {
 		console.log('[demo] erro ao preencher:', err);
+	}
+});
+
+// fontes: lê os canais seguidos a cada 10 minutos
+cronAdd('app_fontes', '*/10 * * * *', () => {
+	if (!require(`${__hooks}/lib/plano.js`).atual().fontes) return;
+	if ($app.countRecords('fontes', $dbx.exp('ativa = 1')) === 0) return;
+	try {
+		const st = require(`${__hooks}/lib/waha.js`).status($app);
+		if (st.status !== 'WORKING') return;
+		const r = require(`${__hooks}/lib/fontes.js`).lerTodas($app);
+		if (r.importadas) console.log(`[fontes] ${r.importadas} oferta(s) nova(s), ${r.agendados} agendada(s)`);
+	} catch (err) {
+		console.log('[fontes] erro:', err);
 	}
 });
 

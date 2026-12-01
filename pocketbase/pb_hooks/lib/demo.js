@@ -23,8 +23,13 @@ const PRODUTOS = [
 	['Brinquedo Blocos de Montar 500 Peças', 'Kids Mundo', 79.9, 48, 0.09, 6400, 4.8, false],
 	['Mochila Infantil Escolar com Rodinhas', 'Kids Mundo', 129.9, 27, 0.08, 1200, 4.5, false],
 	['Pelúcia Urso Gigante 80cm', 'Fofuras', 99.9, 40, 0.1, 2400, 4.7, false],
-	['Carrinho de Controle Remoto 4x4 Recarregável', 'Kids Mundo Oficial', 159.9, 36, 0.07, 3900, 4.6, true]
+	['Carrinho de Controle Remoto 4x4 Recarregável', 'Kids Mundo Oficial', 159.9, 36, 0.07, 3900, 4.6, true],
+	// só aparecem pelas fontes (canais seguidos), não na busca
+	['Mop Giratório com Balde e 2 Refis', 'Limpa Fácil', 69.9, 44, 0.09, 7300, 4.7, false],
+	['Teclado Mecânico Gamer RGB Switch Azul', 'Gamer Zone Oficial', 189.9, 39, 0.08, 2100, 4.8, true],
+	['Kit 10 Potes Herméticos de Vidro', 'Casa Top Oficial', 99.9, 37, 0.07, 5600, 4.8, true]
 ];
+const NA_BUSCA = 12;
 
 function produtoNode(i) {
 	const p = PRODUTOS[i];
@@ -63,7 +68,7 @@ function shopee(app, query) {
 			const i = Number(m[1]) - 900000000;
 			return { productOfferV2: { nodes: PRODUTOS[i] ? [produtoNode(i)] : [] } };
 		}
-		return { productOfferV2: { nodes: PRODUTOS.map((_, i) => produtoNode(i)), pageInfo: { page: 1, limit: 50, hasNextPage: false } } };
+		return { productOfferV2: { nodes: PRODUTOS.slice(0, NA_BUSCA).map((_, i) => produtoNode(i)), pageInfo: { page: 1, limit: 50, hasNextPage: false } } };
 	}
 	return {};
 }
@@ -80,7 +85,22 @@ function waha(metodo, caminho) {
 			json: [
 				{ id: '120363000000000101@newsletter', name: 'Achadinhos Tech', role: 'OWNER' },
 				{ id: '120363000000000102@newsletter', name: 'Achadinhos Lar', role: 'OWNER' },
-				{ id: '120363000000000103@newsletter', name: 'Achadinhos Kids', role: 'OWNER' }
+				{ id: '120363000000000103@newsletter', name: 'Achadinhos Kids', role: 'OWNER' },
+				{ id: '120363000000000201@newsletter', name: 'Achados do Zé (concorrente)', role: 'SUBSCRIBER' },
+				{ id: '120363000000000202@newsletter', name: 'Promo Relâmpago BR', role: 'SUBSCRIBER' }
+			]
+		};
+	}
+	if (/\/messages/.test(caminho)) {
+		const agora = Math.floor(Date.now() / 1000);
+		// um produto que só existe na fonte + um que já é oferta
+		const i = NA_BUSCA + ((new Date().getMinutes() + caminho.length) % (PRODUTOS.length - NA_BUSCA));
+		const j = (new Date().getMinutes() + 3) % NA_BUSCA;
+		return {
+			status: 200,
+			json: [
+				{ id: 'd1', timestamp: agora - 900, body: `🔥 ${PRODUTOS[i][0]}\nCupom: DEMO10\nhttps://shopee.com.br/product/${7000 + i}/${900000000 + i}` },
+				{ id: 'd2', timestamp: agora - 300, body: `⚡ Achado: https://shopee.com.br/x-i.${7000 + j}.${900000000 + j}` }
 			]
 		};
 	}
@@ -127,6 +147,15 @@ function popular(app) {
 			app.save(c);
 		}
 	}
+
+	// uma fonte (canal de outro afiliado que a conta segue)
+	const fonte = new Record(app.findCollectionByNameOrId('fontes'));
+	fonte.set('chat_id', '120363000000000201@newsletter');
+	fonte.set('nome', 'Achados do Zé (concorrente)');
+	fonte.set('tipo', 'canal');
+	fonte.set('ativa', true);
+	fonte.set('importadas', 0);
+	app.save(fonte);
 
 	// histórico de 14 dias: posts enviados, cliques e vendas
 	const fila = require(`${__hooks}/lib/fila.js`);

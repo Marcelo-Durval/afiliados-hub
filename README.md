@@ -41,6 +41,16 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
 - **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
 
+### Fontes de ofertas (canais que você segue)
+
+Canais (ou grupos) de outros afiliados que o número conectado **segue** viram fonte de ofertas já filtradas (WhatsApp e grupos → _Fontes de ofertas_ → escolher entre os canais seguidos, ou colar o link de convite).
+
+- A cada 10 minutos o sistema lê as mensagens novas, pega os links da Shopee (completos ou encurtados), identifica o produto pela API e cria a oferta com o **seu link de afiliado**. O link e o texto de quem postou nunca são reaproveitados — o post sai com os seus modelos.
+- O **cupom** citado na mensagem ("Cupom: ACHEI10") é aproveitado; links da Amazon/Mercado Livre ficam para quando essas integrações chegarem.
+- Cada fonte pode ter **categoria fixa** (senão, automática pelo título) e ser pausada; mostra quantas ofertas já trouxe e o último erro.
+- As ofertas entram como "Novas" (filtro **📡 Das fontes**), passando só pelos seus bloqueios de palavras/lojas — ou vão direto para a fila do canal da categoria se o **modo automático** estiver ligado.
+- Na primeira leitura só entram as mensagens das últimas 24 h; um chat que é destino seu não pode ser fonte. Plano: `PLANO_FONTES=0` desliga.
+
 ### Confiança no que é postado
 
 - **Conferência antes de enviar:** segundos antes de cada post o produto é consultado de novo na Shopee. Sumiu, promoção acabou ou o preço subiu mais que a tolerância (padrão 5%) → o post não sai e avisa (ntfy). Preço caiu → o texto é remontado com o preço novo. Texto editado à mão com preço diferente → pede revisão.

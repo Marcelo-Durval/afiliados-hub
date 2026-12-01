@@ -12,6 +12,7 @@
  *   PLANO_AUTOMATICO=0        modo automático
  *   PLANO_VENDAS=0            relatório de compras fechadas
  *   PLANO_RESERVA=0           número reserva
+ *   PLANO_FONTES=0            ler ofertas de canais seguidos
  */
 function num(nome) {
 	const v = String($os.getenv(nome) || '').trim();
@@ -32,7 +33,8 @@ function atual() {
 		max_posts_dia: num('PLANO_MAX_POSTS_DIA'),
 		automatico: liberado('PLANO_AUTOMATICO'),
 		vendas: liberado('PLANO_VENDAS'),
-		reserva: liberado('PLANO_RESERVA')
+		reserva: liberado('PLANO_RESERVA'),
+		fontes: liberado('PLANO_FONTES')
 	};
 }
 

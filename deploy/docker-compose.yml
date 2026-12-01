@@ -35,6 +35,7 @@ services:
       PLANO_AUTOMATICO: ${PLANO_AUTOMATICO:-}
       PLANO_VENDAS: ${PLANO_VENDAS:-}
       PLANO_RESERVA: ${PLANO_RESERVA:-}
+      PLANO_FONTES: ${PLANO_FONTES:-}
       WAHA_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:?defina WAHA_API_KEY}
     ports:

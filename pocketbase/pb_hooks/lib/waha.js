@@ -172,10 +172,65 @@ function canalPorConvite(app, entrada) {
 	return { chat_id: id, nome: r.json.name || id, tipo: 'canal', role: role, podePostar: !role || role === 'OWNER' || role === 'ADMIN' };
 }
 
+/** Canais que a conta SEGUE (não é dona/admin) — candidatos a fonte de ofertas. */
+function canaisSeguidos(app) {
+	const s = sessao(app);
+	const c = chamar('GET', `/api/${encodeURIComponent(s)}/channels`);
+	if (c.status >= 400) throw falhou(c, 'Não consegui listar os canais');
+	const out = [];
+	for (const it of Array.isArray(c.json) ? c.json : []) {
+		const role = String(it.role || '').toUpperCase();
+		if (role === 'OWNER' || role === 'ADMIN') continue;
+		const id = idDe(it.id);
+		if (id) out.push({ chat_id: id, nome: it.name || id, tipo: 'canal' });
+	}
+	return out;
+}
+
+/** Converte uma mensagem do WAHA (formatos variam por motor) em { id, ts, texto }. */
+function normalizarMensagem(m) {
+	if (!m) return null;
+	const msg = m.message || m._data || {};
+	const texto =
+		m.body ||
+		m.text ||
+		m.caption ||
+		(msg.conversation || '') ||
+		(msg.extendedTextMessage && msg.extendedTextMessage.text) ||
+		(msg.imageMessage && msg.imageMessage.caption) ||
+		'';
+	let ts = Number(m.timestamp || m.messageTimestamp || m.t || 0);
+	if (ts > 1e12) ts = Math.floor(ts / 1000); // veio em ms
+	return { id: idDe(m.id) || String(m.serverId || ''), ts: ts, texto: String(texto || '') };
+}
+
+/**
+ * Últimas mensagens de um canal/grupo (mais antigas primeiro). Tenta a lista de
+ * mensagens do chat e, para canais, a prévia de mensagens do canal.
+ */
+function mensagens(app, chatId, limite) {
+	const s = encodeURIComponent(sessao(app));
+	const n = Math.min(100, Math.max(1, Number(limite || 30)));
+	const tentativas = [`/api/${s}/chats/${encodeURIComponent(chatId)}/messages?limit=${n}&downloadMedia=false`];
+	if (ehCanal(chatId)) tentativas.push(`/api/${s}/channels/${encodeURIComponent(chatId)}/messages/preview?limit=${n}&todayOnly=false`);
+	let ultimo = null;
+	for (const caminho of tentativas) {
+		const r = chamar('GET', caminho);
+		if (r.status < 400 && Array.isArray(r.json)) {
+			return r.json
+				.map(normalizarMensagem)
+				.filter((m) => m && m.texto)
+				.sort((a, b) => a.ts - b.ts);
+		}
+		ultimo = r;
+	}
+	throw falhou(ultimo || { status: 0, json: null }, 'Não consegui ler as mensagens');
+}
+
 /** Nome da sessão do número reserva ('' = sem reserva). */
 function sessaoReserva(app) {
 	const util = require(`${__hooks}/lib/util.js`);
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

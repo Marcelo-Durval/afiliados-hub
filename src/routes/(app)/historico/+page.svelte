@@ -23,6 +23,8 @@
 		'whatsapp.sincronizar': 'Buscou grupos',
 		'whatsapp.canal': 'Adicionou canal',
 		'whatsapp.reserva': 'Número reserva',
+		'fonte.adicionar': 'Adicionou fonte',
+		'fonte.ler': 'Leu fonte',
 		'config.segredo': 'Alterou credencial',
 		'configuracoes.editar': 'Alterou configurações',
 		'usuario.criar': 'Criou acesso',

@@ -10,6 +10,7 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import FontesOfertas from '$lib/components/FontesOfertas.svelte';
 
 	let wa = $state<any>(null);
 	let qr = $state('');
@@ -367,6 +368,8 @@
 		do canal → Convidar admins.
 	</p>
 {/if}
+
+<FontesOfertas conectado={wa?.status === 'WORKING'} />
 
 <div class="mb-3 flex items-center gap-3">
 	<h2 class="section-title">Canais e grupos</h2>

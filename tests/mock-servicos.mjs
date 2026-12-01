@@ -68,6 +68,15 @@ function waha(req, res, corpo) {
 	if (url === '/api/default/channels') return json(res, 200, [{ id: '120363999999999999@newsletter', name: 'Canal Ofertas', role: 'OWNER' }, { id: 'x@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' }]);
 	if (url === '/api/default/channels/0029VaPromo123') return json(res, 200, { id: '120363888888888888@newsletter', name: 'Achadinhos Oficial', role: 'OWNER' });
 	if (url === '/api/default/channels/0029VaAlheio99') return json(res, 200, { id: '120363777777777777@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' });
+	if (url.startsWith('/api/default/chats/x%40newsletter/messages') || url.startsWith('/api/default/chats/x@newsletter/messages')) {
+		const agora = Math.floor(Date.now() / 1000);
+		return json(res, 200, [
+			{ id: 'antiga', timestamp: agora - 3 * 86400, body: 'velha https://shopee.com.br/product/111222/22334455667' },
+			{ id: 'm1', timestamp: agora - 600, body: '🔥 Panela top!\n🎟️ Cupom: ACHEI10\nhttps://shopee.com.br/Panela-de-Pressao-i.333444.99887766554?smtt=0.0.9' },
+			{ id: 'm2', timestamp: agora - 300, body: '📦 Kindle na Amazon https://amzn.to/abc e de novo a panela https://shopee.com.br/product/333444/99887766554' },
+			{ id: 'm3', timestamp: agora - 120, body: 'Bom dia, pessoal! Sem link hoje.' }
+		]);
+	}
 	if (url === '/api/startTyping' || url === '/api/stopTyping') {
 		const b = JSON.parse(corpo || '{}');
 		if (String(b.chatId).endsWith('@newsletter')) estado.digitandoEmCanal = true;

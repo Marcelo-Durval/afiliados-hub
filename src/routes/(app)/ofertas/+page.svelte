@@ -25,6 +25,7 @@
 	let texto = $state('');
 	let ordem = $state('-created');
 	let soQuedas = $state(false);
+	let soFontes = $state(false);
 
 	let link = $state('');
 	let importando = $state(false);
@@ -47,6 +48,7 @@
 		const f: string[] = [];
 		if (status) f.push(pb.filter('status = {:s}', { s: status }));
 		if (soQuedas) f.push('queda_pct > 0');
+		if (soFontes) f.push("origem = 'fonte'");
 		if (categoria === '_sem') f.push("categoria = ''");
 		else if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));
 		if (texto.trim()) f.push(pb.filter('(titulo ~ {:t} || loja ~ {:t})', { t: texto.trim() }));
@@ -58,7 +60,7 @@
 		try {
 			const r = await pb
 				.collection('ofertas')
-				.getList(pg, POR_PAGINA, { filter: filtro(), sort: ordem, expand: 'categoria' });
+				.getList(pg, POR_PAGINA, { filter: filtro(), sort: ordem, expand: 'categoria,fonte' });
 			ofertas = pg === 1 ? r.items : [...ofertas, ...r.items];
 			total = r.totalItems;
 			pagina = pg;
@@ -246,6 +248,16 @@
 		>
 			📉 Só quedas
 		</button>
+		<button
+			class="chip {soFontes ? 'on' : ''}"
+			title="Só ofertas que vieram dos canais que você segue"
+			onclick={() => {
+				soFontes = !soFontes;
+				carregar(1);
+			}}
+		>
+			📡 Das fontes
+		</button>
 	</div>
 	<div class="flex flex-1 flex-col gap-2 sm:flex-row lg:justify-end">
 		<input
@@ -312,7 +324,12 @@
 								</span>{/if}
 						</div>
 						<div class="mt-1 truncate text-[11.5px] text-fg-dim">
-							{o.loja || 'Shopee'} · {o.vendas || 0} vendidos{#if o.avaliacao}
+							{#if o.expand?.fonte}<span
+									class="text-blue"
+									title="Veio da fonte {o.expand.fonte.nome}"
+								>
+									📡 {o.expand.fonte.nome} ·
+								</span>{/if}{o.loja || 'Shopee'} · {o.vendas || 0} vendidos{#if o.avaliacao}
 								· ★ {o.avaliacao.toFixed(1)}{/if}
 						</div>
 						<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">

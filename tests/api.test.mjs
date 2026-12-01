@@ -489,6 +489,33 @@ await passo('marca e vitrine pública: dados sem login, ofertas com link curto p
 	assert.match(lk.destino, /afavulso/);
 });
 
+await passo('fontes: lê o canal de outro afiliado, cria a oferta com o link próprio e aproveita o cupom', async () => {
+	const seg = await req('GET', '/api/app/fontes/seguidos', null, dono);
+	assert.equal(seg.status, 200, seg.txt);
+	assert.deepEqual(seg.json.map((c) => c.chat_id), ['x@newsletter'], 'só canais que a conta segue (não os próprios)');
+	assert.equal((await req('POST', '/api/app/fontes', { chat_id: canalId ? '120363888888888888@newsletter' : '' }, dono)).status, 400, 'destino não vira fonte');
+	const lar = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Lar"'), null, dono)).json.items[0];
+	const f = await req('POST', '/api/app/fontes', { chat_id: 'x@newsletter', nome: 'Canal de outro', categoria: lar.id }, dono);
+	assert.equal(f.status, 200, f.txt);
+	// a panela já existe como oferta (dos passos anteriores): apaga para ver a importação nascer da fonte
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	assert.equal((await req('DELETE', `/api/collections/ofertas/records/${panela.id}`, null, dono)).status, 204);
+	const r = await req('POST', `/api/app/fontes/${f.json.id}/ler`, {}, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.importadas, 1, 'a panela (link repetido conta uma vez; mensagem antiga ignorada)');
+	assert.equal(r.json.ignoradas, 1, 'link da Amazon fica para depois');
+	const nova = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	assert.equal(nova.origem, 'fonte');
+	assert.equal(nova.fonte, f.json.id);
+	assert.equal(nova.cupom, 'ACHEI10', 'cupom citado na mensagem');
+	assert.equal(nova.categoria, lar.id, 'categoria fixa da fonte');
+	const de2 = await req('POST', `/api/app/fontes/${f.json.id}/ler`, {}, dono);
+	assert.equal(de2.json.importadas, 0, 'não relê mensagens já lidas');
+	assert.equal(de2.json.repetidas, 0);
+	const fonte = (await req('GET', `/api/collections/fontes/records/${f.json.id}`, null, dono)).json;
+	assert.equal(fonte.importadas, 1);
+});
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
 	const acoes = r.json.items.map((i) => i.acao);
