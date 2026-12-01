@@ -85,7 +85,7 @@
 		>
 			<div class="flex items-center gap-2.5 px-5 pt-5 pb-4">
 				<div
-					class="flex h-9 w-9 items-center justify-center rounded-[11px]"
+					class="flex h-9 w-9 items-center justify-center rounded-lg"
 					style="background: var(--accent); color: var(--accent-ink)"
 				>
 					<Icon nome="sacola" size={18} />
@@ -102,7 +102,7 @@
 					<a
 						href={i.href}
 						onclick={() => (menuAberto = false)}
-						class="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[13.5px] font-semibold transition {ativo(
+						class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13.5px] font-semibold transition {ativo(
 							i.href
 						)
 							? 'bg-accent-soft text-accent'
@@ -114,7 +114,7 @@
 				{/each}
 			</nav>
 			<div class="border-t border-line-soft p-3">
-				<div class="flex items-center gap-2.5 rounded-[10px] px-2 py-2">
+				<div class="flex items-center gap-2.5 rounded-lg px-2 py-2">
 					<div
 						class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
 						style="background: var(--avatar-bg); color: var(--avatar-text)"

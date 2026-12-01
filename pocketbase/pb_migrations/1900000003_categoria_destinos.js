@@ -28,7 +28,10 @@ migrate(
 		cats.deleteRule = DONO;
 		app.save(cats);
 
+		const CORES = ['#1f6feb', '#15803d', '#b45309', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#4b5563'];
+		let i = 0;
 		for (const c of app.findAllRecords(cats)) {
+			if (!c.getString('cor')) c.set('cor', CORES[i++ % CORES.length]);
 			const destinos = [];
 			for (const g of app.findAllRecords(grupos)) {
 				const lista = g.get('categorias') || [];

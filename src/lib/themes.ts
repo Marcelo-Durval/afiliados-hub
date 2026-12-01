@@ -16,6 +16,119 @@ export type Palette = {
 };
 
 export const PALETTES: Palette[] = [
+	// ---------- Padrão (igual ao Motus ERP): neutros, destaque em azul ----------
+	{
+		id: 'corporativo',
+		mode: 'light',
+		name: 'Corporativo',
+		description: 'Claro e neutro, destaque em azul. O padrão do painel.',
+		preview: { bg: '#f3f4f6', surface: '#ffffff', accent: '#1f6feb', text: '#111827' },
+		vars: {
+			bg: '#f3f4f6',
+			surface: '#ffffff',
+			'surface-2': '#f9fafb',
+			'surface-3': '#ffffff',
+			'surface-4': '#f3f4f6',
+			'surface-5': '#f3f4f6',
+			border: '#e2e5ea',
+			'border-soft': '#eef0f3',
+			text: '#111827',
+			'text-muted': '#4b5563',
+			'text-dim': '#6b7280',
+			'text-faint': '#9ca3af',
+			'text-faint-2': '#9ca3af',
+			'text-faint-3': '#b6bcc6',
+			divider: '#d1d5db',
+			'scrollbar-thumb': '#cfd4dc',
+			'scrollbar-thumb-hover': '#b4bbc6',
+			'avatar-bg': '#dbe7fd',
+			'avatar-text': '#1d4ed8',
+			'tooltip-bg': '#111827',
+			'muted-soft': 'rgba(17, 24, 39, 0.05)',
+			accent: '#1f6feb',
+			'accent-hover': '#1a5fd0',
+			'accent-soft': 'rgba(31, 111, 235, 0.10)',
+			'accent-ink': '#ffffff',
+			'accent-dim': '#4f7fc8',
+			teal: '#15803d',
+			'teal-soft': 'rgba(21, 128, 61, 0.10)',
+			'teal-text': '#15803d',
+			'teal-ink': '#f0fdf4',
+			'teal-dim': '#3f8a5a',
+			blue: '#1d4ed8',
+			'blue-soft': 'rgba(29, 78, 216, 0.10)',
+			yellow: '#b45309',
+			'yellow-soft': 'rgba(180, 83, 9, 0.10)',
+			red: '#dc2626',
+			'red-soft': 'rgba(220, 38, 38, 0.10)',
+			'red-ink': '#fff7ed',
+			'red-text': '#b91c1c',
+			'red-dim': '#b4532a',
+			'bg-rgb': '243, 244, 246',
+			'text-rgb': '17, 24, 39',
+			'accent-rgb': '31, 111, 235',
+			'teal-rgb': '21, 128, 61',
+			'blue-rgb': '29, 78, 216',
+			'yellow-rgb': '180, 83, 9',
+			'red-rgb': '220, 38, 38'
+		}
+	},
+	{
+		id: 'grafite',
+		mode: 'dark',
+		name: 'Grafite',
+		description: 'Escuro neutro, destaque em azul.',
+		preview: { bg: '#0f1115', surface: '#171a21', accent: '#4c8dff', text: '#e6e8ec' },
+		vars: {
+			bg: '#0f1115',
+			surface: '#171a21',
+			'surface-2': '#1b1f27',
+			'surface-3': '#12151b',
+			'surface-4': '#1d212a',
+			'surface-5': '#20252f',
+			border: 'rgba(255, 255, 255, 0.09)',
+			'border-soft': 'rgba(255, 255, 255, 0.055)',
+			text: '#e6e8ec',
+			'text-muted': '#a7adb8',
+			'text-dim': '#8a909c',
+			'text-faint': '#6c727e',
+			'text-faint-2': '#666c78',
+			'text-faint-3': '#545a65',
+			divider: '#3a3f4a',
+			'scrollbar-thumb': '#2f3440',
+			'scrollbar-thumb-hover': '#414754',
+			'avatar-bg': '#1e2b45',
+			'avatar-text': '#9cc0ff',
+			'tooltip-bg': '#05070a',
+			'muted-soft': 'rgba(255, 255, 255, 0.06)',
+			accent: '#4c8dff',
+			'accent-hover': '#6aa0ff',
+			'accent-soft': 'rgba(76, 141, 255, 0.15)',
+			'accent-ink': '#ffffff',
+			'accent-dim': '#7f9fd6',
+			teal: '#4ec58a',
+			'teal-soft': 'rgba(78, 197, 138, 0.14)',
+			'teal-text': '#6fd6a2',
+			'teal-ink': '#0c1a13',
+			'teal-dim': '#4f9c76',
+			blue: '#7aa7ff',
+			'blue-soft': 'rgba(122, 167, 255, 0.15)',
+			yellow: '#e5b04f',
+			'yellow-soft': 'rgba(229, 176, 79, 0.14)',
+			red: '#f08467',
+			'red-soft': 'rgba(240, 132, 103, 0.14)',
+			'red-ink': '#2a0f0a',
+			'red-text': '#f4a48d',
+			'red-dim': '#b8756a',
+			'bg-rgb': '15, 17, 21',
+			'text-rgb': '230, 232, 236',
+			'accent-rgb': '76, 141, 255',
+			'teal-rgb': '78, 197, 138',
+			'blue-rgb': '122, 167, 255',
+			'yellow-rgb': '229, 176, 79',
+			'red-rgb': '240, 132, 103'
+		}
+	},
 	// ---------- Modo claro ----------
 	{
 		id: 'perola',
@@ -357,8 +470,8 @@ export const PALETTES: Palette[] = [
 	}
 ];
 
-export const DEFAULT_LIGHT_ID = 'perola';
-export const DEFAULT_DARK_ID = 'ambar';
+export const DEFAULT_LIGHT_ID = 'corporativo';
+export const DEFAULT_DARK_ID = 'grafite';
 export const CUSTOM_ID = 'personalizado';
 
 // Bases NEUTRAS do tema "Personalizado": fundo, superfícies e textos sem

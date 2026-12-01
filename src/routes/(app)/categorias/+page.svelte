@@ -11,15 +11,16 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 
+	// legíveis no tema claro e no escuro
 	const CORES = [
-		'#e0a458',
-		'#5cb5a3',
-		'#8f9ce0',
-		'#e0806f',
-		'#c58fe0',
-		'#6fb7e0',
-		'#e0c85c',
-		'#9bc46a'
+		'#1f6feb',
+		'#15803d',
+		'#b45309',
+		'#dc2626',
+		'#7c3aed',
+		'#0891b2',
+		'#db2777',
+		'#4b5563'
 	];
 
 	let categorias = $state<any[]>([]);

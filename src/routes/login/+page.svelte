@@ -44,7 +44,7 @@
 	<div class="w-full max-w-sm">
 		<div class="mb-7 flex items-center gap-3">
 			<div
-				class="flex h-11 w-11 items-center justify-center rounded-[13px]"
+				class="flex h-11 w-11 items-center justify-center rounded-lg"
 				style="background: var(--accent); color: var(--accent-ink)"
 			>
 				<Icon nome="sacola" size={22} />

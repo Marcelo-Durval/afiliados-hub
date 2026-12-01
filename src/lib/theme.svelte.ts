@@ -15,16 +15,17 @@ import { buildAccentFamily } from './color';
  * escolhida). Estado reativo (runes) e persistência em localStorage.
  * `initTheme()` roda uma vez no layout raiz, antes de qualquer tela pintar.
  */
-const KEY_THEME = 'hub_theme';
-const KEY_CUSTOM = 'hub_theme_custom';
-const KEY_LAST_LIGHT = 'hub_last_light';
-const KEY_LAST_DARK = 'hub_last_dark';
-const KEY_BG = 'hub_theme_bg'; // lido pelo script inline do app.html (evita flash)
+// v2: o padrão é o tema Corporativo (claro), igual ao Motus ERP; a chave nova faz todo mundo começar nele.
+const KEY_THEME = 'afiliados_theme_v2';
+const KEY_CUSTOM = 'afiliados_theme_custom_v2';
+const KEY_LAST_LIGHT = 'afiliados_last_light_v2';
+const KEY_LAST_DARK = 'afiliados_last_dark_v2';
+const KEY_BG = 'afiliados_theme_bg'; // lido pelo script inline do app.html (evita flash)
 
 export const theme = $state<{ id: string; mode: ThemeMode; customAccent: string }>({
-	id: DEFAULT_DARK_ID,
-	mode: 'dark',
-	customAccent: '#e0a458'
+	id: DEFAULT_LIGHT_ID,
+	mode: 'light',
+	customAccent: '#1f6feb'
 });
 
 function guardar(chave: string, valor: string) {
@@ -107,5 +108,5 @@ export function initTheme() {
 			// cai na paleta padrão
 		}
 	}
-	setTheme(PALETTES.some((p) => p.id === salvo) ? (salvo as string) : DEFAULT_DARK_ID);
+	setTheme(PALETTES.some((p) => p.id === salvo) ? (salvo as string) : DEFAULT_LIGHT_ID);
 }
