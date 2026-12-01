@@ -1,0 +1,146 @@
+/// <reference path="../../pb_data/types.d.ts" />
+
+/**
+ * Cliente do WAHA (WhatsApp HTTP API, edição Core/gratuita), que roda como
+ * serviço `waha` no mesmo docker-compose e só é acessível pela rede interna.
+ *
+ * WAHA_URL      padrão http://waha:3000
+ * WAHA_API_KEY  a mesma chave configurada no container do WAHA
+ */
+
+function base() {
+	return ($os.getenv('WAHA_URL') || 'http://waha:3000').replace(/\/+$/, '');
+}
+
+function sessao(app) {
+	const util = require(`${__hooks}/lib/util.js`);
+	return util.config(app).getString('waha_sessao') || 'default';
+}
+
+function chamar(metodo, caminho, corpo, extraHeaders) {
+	const headers = Object.assign({ 'Content-Type': 'application/json', Accept: 'application/json' }, extraHeaders || {});
+	const key = $os.getenv('WAHA_API_KEY');
+	if (key) headers['X-Api-Key'] = key;
+	let res;
+	try {
+		res = $http.send({
+			url: base() + caminho,
+			method: metodo,
+			body: corpo == null ? '' : JSON.stringify(corpo),
+			headers: headers,
+			timeout: 30
+		});
+	} catch (err) {
+		throw new BadRequestError('WhatsApp (WAHA) fora do ar ou inacessível.');
+	}
+	let json = res.json;
+	if (json == null) {
+		try {
+			json = JSON.parse(toString(res.body));
+		} catch (_) {
+			json = null;
+		}
+	}
+	return { status: res.statusCode, json: json };
+}
+
+function falhou(r, contexto) {
+	const msg = r.json && (r.json.message || r.json.error) ? `: ${r.json.message || r.json.error}` : '';
+	return new BadRequestError(`${contexto} (WAHA HTTP ${r.status})${msg}`);
+}
+
+/** Estado da sessão: STOPPED | STARTING | SCAN_QR_CODE | WORKING | FAILED | INEXISTENTE. */
+function status(app) {
+	const s = sessao(app);
+	const r = chamar('GET', `/api/sessions/${encodeURIComponent(s)}`);
+	if (r.status === 404) return { sessao: s, status: 'INEXISTENTE', conta: null };
+	if (r.status >= 400) throw falhou(r, 'Não consegui ler o status do WhatsApp');
+	const j = r.json || {};
+	return {
+		sessao: s,
+		status: j.status || 'DESCONHECIDO',
+		conta: j.me ? { id: j.me.id || '', nome: j.me.pushName || '' } : null
+	};
+}
+
+/** Cria (se preciso) e inicia a sessão. */
+function iniciar(app) {
+	const s = sessao(app);
+	const atual = status(app);
+	if (atual.status === 'INEXISTENTE') {
+		const r = chamar('POST', '/api/sessions', { name: s, start: true });
+		if (r.status >= 400) throw falhou(r, 'Não consegui criar a sessão do WhatsApp');
+	} else if (atual.status === 'STOPPED' || atual.status === 'FAILED') {
+		const r = chamar('POST', `/api/sessions/${encodeURIComponent(s)}/start`);
+		if (r.status >= 400) throw falhou(r, 'Não consegui iniciar a sessão do WhatsApp');
+	}
+	return status(app);
+}
+
+/** QR code para parear (PNG em base64). */
+function qr(app) {
+	const s = sessao(app);
+	const r = chamar('GET', `/api/${encodeURIComponent(s)}/auth/qr?format=image`);
+	if (r.status >= 400 || !r.json) throw falhou(r, 'QR code indisponível — inicie a conexão e aguarde alguns segundos');
+	return { mimetype: r.json.mimetype || 'image/png', data: r.json.data || '' };
+}
+
+function sair(app) {
+	const s = sessao(app);
+	const r = chamar('POST', `/api/sessions/${encodeURIComponent(s)}/logout`);
+	if (r.status >= 400 && r.status !== 404) throw falhou(r, 'Não consegui desconectar o WhatsApp');
+	return true;
+}
+
+function idDe(v) {
+	if (!v) return '';
+	if (typeof v === 'string') return v;
+	return v._serialized || v.id || v.JID || v.jid || '';
+}
+
+/** Lista grupos e canais (só canais em que a conta é dona/admin). */
+function listarChats(app) {
+	const s = sessao(app);
+	const out = [];
+	const g = chamar('GET', `/api/${encodeURIComponent(s)}/groups`);
+	if (g.status >= 400) throw falhou(g, 'Não consegui listar os grupos');
+	let grupos = g.json || [];
+	if (!Array.isArray(grupos)) grupos = Object.keys(grupos).map((k) => Object.assign({ id: k }, grupos[k]));
+	for (const it of grupos) {
+		const id = idDe(it.id) || idDe(it.JID) || idDe(it);
+		if (!id) continue;
+		out.push({ chat_id: id, nome: it.subject || it.name || it.Name || (it.groupMetadata && it.groupMetadata.subject) || id, tipo: 'grupo' });
+	}
+	// canais: nem todo motor suporta — falha aqui não impede os grupos
+	const c = chamar('GET', `/api/${encodeURIComponent(s)}/channels`);
+	if (c.status < 400 && Array.isArray(c.json)) {
+		for (const it of c.json) {
+			const role = String(it.role || '').toUpperCase();
+			if (role && role !== 'OWNER' && role !== 'ADMIN') continue;
+			const id = idDe(it.id);
+			if (id) out.push({ chat_id: id, nome: it.name || id, tipo: 'canal' });
+		}
+	}
+	return out;
+}
+
+function digitando(app, chatId, ligado) {
+	try {
+		chamar('POST', ligado ? '/api/startTyping' : '/api/stopTyping', { session: sessao(app), chatId: chatId });
+	} catch (_) {}
+}
+
+/** Envia texto com prévia do link. Devolve o id da mensagem (quando o WAHA informa). */
+function enviarTexto(app, chatId, texto) {
+	const r = chamar('POST', '/api/sendText', {
+		session: sessao(app),
+		chatId: chatId,
+		text: texto,
+		linkPreview: true
+	});
+	if (r.status >= 400) throw falhou(r, 'Falha ao enviar');
+	const j = r.json || {};
+	return idDe(j.id) || idDe(j.key && j.key.id) || '';
+}
+
+module.exports = { status, iniciar, qr, sair, listarChats, digitando, enviarTexto };

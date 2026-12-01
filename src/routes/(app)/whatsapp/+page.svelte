@@ -1,0 +1,334 @@
+<script lang="ts">
+	import { onMount, onDestroy } from 'svelte';
+	import { pb, api } from '$lib/pocketbase';
+	import { ehDono } from '$lib/state.svelte';
+	import { toast } from '$lib/services/toast';
+	import { erroMsg } from '$lib/format';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Modal from '$lib/components/ui/Modal.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+
+	let wa = $state<any>(null);
+	let qr = $state('');
+	let ocupado = $state(false);
+	let grupos = $state<any[]>([]);
+	let categorias = $state<any[]>([]);
+	let modelos = $state<any[]>([]);
+	let usuarios = $state<any[]>([]);
+	let mostrarInativos = $state(true);
+
+	let editAberto = $state(false);
+	let edit = $state<any>(null);
+
+	let poll: ReturnType<typeof setInterval> | undefined;
+
+	async function status() {
+		wa = await api('whatsapp/status');
+		if (wa.status === 'SCAN_QR_CODE' && ehDono()) {
+			try {
+				const r = await api('whatsapp/qr');
+				qr = `data:${r.mimetype};base64,${r.data}`;
+			} catch {
+				qr = '';
+			}
+		} else qr = '';
+		if (wa.status === 'WORKING' && poll) {
+			clearInterval(poll);
+			poll = undefined;
+			toast('WhatsApp conectado!', 'success');
+		}
+	}
+
+	async function carregarGrupos() {
+		grupos = await pb.collection('grupos').getFullList({ sort: '-ativo,tipo,nome' });
+	}
+
+	onMount(async () => {
+		await status();
+		const pedidos: Promise<any>[] = [
+			carregarGrupos(),
+			pb
+				.collection('categorias')
+				.getFullList({ sort: 'nome' })
+				.then((c) => (categorias = c)),
+			pb
+				.collection('modelos')
+				.getFullList({ sort: 'nome' })
+				.then((m) => (modelos = m))
+		];
+		if (ehDono())
+			pedidos.push(
+				pb
+					.collection('users')
+					.getFullList({ filter: "role = 'editor'", sort: 'name' })
+					.then((u) => (usuarios = u))
+			);
+		await Promise.all(pedidos);
+		if (wa?.status === 'SCAN_QR_CODE' || wa?.status === 'STARTING') acompanhar();
+	});
+	onDestroy(() => poll && clearInterval(poll));
+
+	function acompanhar() {
+		if (poll) clearInterval(poll);
+		poll = setInterval(status, 5000);
+	}
+
+	async function conectar() {
+		ocupado = true;
+		try {
+			wa = await api('whatsapp/iniciar', {});
+			acompanhar();
+			setTimeout(status, 2500);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			ocupado = false;
+		}
+	}
+
+	async function desconectar() {
+		if (!confirm('Desconectar o WhatsApp? Os envios param até conectar de novo.')) return;
+		ocupado = true;
+		try {
+			await api('whatsapp/sair', {});
+			await status();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			ocupado = false;
+		}
+	}
+
+	async function sincronizar() {
+		ocupado = true;
+		try {
+			const r = await api('whatsapp/sincronizar', {});
+			toast(
+				`${r.total} grupo(s)/canal(is) encontrados, ${r.novos} novo(s). Ative os que vão receber ofertas.`,
+				'success'
+			);
+			await carregarGrupos();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			ocupado = false;
+		}
+	}
+
+	async function alternar(g: any) {
+		try {
+			const r = await pb.collection('grupos').update(g.id, { ativo: !g.ativo });
+			Object.assign(g, r);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	function abrirEdicao(g: any) {
+		edit = { ...g, categorias: [...(g.categorias || [])], editores: [...(g.editores || [])] };
+		editAberto = true;
+	}
+
+	async function salvar() {
+		try {
+			await pb.collection('grupos').update(edit.id, {
+				categorias: edit.categorias,
+				modelo: edit.modelo || '',
+				intervalo_min: Number(edit.intervalo_min || 0),
+				editores: edit.editores,
+				ativo: edit.ativo
+			});
+			editAberto = false;
+			toast('Grupo atualizado.', 'success');
+			carregarGrupos();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	const lista = $derived(mostrarInativos ? grupos : grupos.filter((g) => g.ativo));
+	const nomeCat = (id: string) => categorias.find((c) => c.id === id)?.nome || '';
+</script>
+
+<PageHeader
+	title="WhatsApp e grupos"
+	subtitle="Conexão pelo WAHA e os grupos/canais que recebem ofertas"
+/>
+
+<section class="card card-pad mb-5">
+	<div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+		<div
+			class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+			style="background: var(--teal-soft); color: var(--teal)"
+		>
+			<Icon nome="whatsapp" size={24} />
+		</div>
+		<div class="min-w-0 flex-1">
+			<div class="flex items-center gap-2">
+				<h2 class="section-title">Conexão</h2>
+				{#if wa}<StatusBadge status={wa.status} />{/if}
+			</div>
+			<p class="mt-0.5 text-[13px] text-fg-dim">
+				{#if wa?.status === 'WORKING'}
+					Conectado como <b class="text-fg">{wa.conta?.nome || ''}</b>
+					{wa.conta?.id ? `(${String(wa.conta.id).split('@')[0]})` : ''}
+				{:else if wa?.status === 'SCAN_QR_CODE'}
+					Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho, e leia o QR code.
+				{:else if wa?.status === 'OFFLINE'}
+					O serviço WAHA não respondeu. {wa.erro || ''}
+				{:else}
+					Use um número dedicado (chip só para as ofertas), nunca o número pessoal.
+				{/if}
+			</p>
+		</div>
+		{#if ehDono()}
+			<div class="flex flex-wrap gap-2">
+				{#if wa?.status === 'WORKING'}
+					<button class="btn btn-ghost" disabled={ocupado} onclick={sincronizar}>
+						<Icon nome="refresh" size={15} /> Buscar grupos
+					</button>
+					<button class="btn btn-danger" disabled={ocupado} onclick={desconectar}>
+						<Icon nome="power" size={15} /> Desconectar
+					</button>
+				{:else if wa?.status !== 'SCAN_QR_CODE' && wa?.status !== 'STARTING'}
+					<button class="btn" disabled={ocupado || wa?.status === 'OFFLINE'} onclick={conectar}>
+						<Icon nome="qr" size={15} /> Conectar WhatsApp
+					</button>
+				{/if}
+			</div>
+		{/if}
+	</div>
+	{#if qr}
+		<div class="mt-4 flex flex-col items-center gap-2">
+			<img src={qr} alt="QR code do WhatsApp" class="h-64 w-64 rounded-xl bg-white p-2" />
+			<p class="text-[12px] text-fg-dim">O QR code se renova sozinho a cada poucos segundos.</p>
+		</div>
+	{:else if wa?.status === 'STARTING'}
+		<p class="mt-4 text-center text-[13px] text-fg-dim">
+			Iniciando… o QR code aparece em instantes.
+		</p>
+	{/if}
+</section>
+
+<div class="mb-3 flex items-center gap-3">
+	<h2 class="section-title">Grupos e canais</h2>
+	<label class="ml-auto flex items-center gap-2 text-[13px] text-fg-muted">
+		<input type="checkbox" bind:checked={mostrarInativos} /> Mostrar desativados
+	</label>
+</div>
+
+{#if !lista.length}
+	<div class="card">
+		<EmptyState
+			icon="whatsapp"
+			title="Nenhum grupo ainda"
+			text="Conecte o WhatsApp e clique em “Buscar grupos”. Só aparecem canais em que você é dono/admin."
+		/>
+	</div>
+{:else}
+	<div class="card divide-y divide-[var(--border-soft)]">
+		{#each lista as g (g.id)}
+			<div class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center">
+				<div class="flex min-w-0 flex-1 items-center gap-3">
+					<span class={g.ativo ? 'text-teal' : 'text-fg-dim'}>
+						<Icon nome={g.tipo === 'canal' ? 'canal' : 'whatsapp'} size={18} />
+					</span>
+					<div class="min-w-0">
+						<div class="truncate text-[13.5px] font-semibold">
+							{g.nome}
+							{#if g.sumiu}<span class="text-[11.5px] font-normal text-red">
+									· a conta não está mais neste chat
+								</span>{/if}
+						</div>
+						<div class="truncate text-[12px] text-fg-dim">
+							{g.tipo === 'canal' ? 'Canal' : 'Grupo'}
+							· {g.categorias?.length
+								? g.categorias.map(nomeCat).join(', ')
+								: 'todas as categorias'}
+							{#if g.intervalo_min}· a cada {g.intervalo_min} min{/if}
+							{#if g.editores?.length}· {g.editores.length} editor(es) liberado(s){/if}
+						</div>
+					</div>
+				</div>
+				{#if ehDono()}
+					<div class="flex items-center gap-2">
+						<button class="btn btn-ghost btn-sm" onclick={() => abrirEdicao(g)}>
+							<Icon nome="pencil" size={13} /> Ajustes
+						</button>
+						<button class="chip {g.ativo ? 'on' : ''}" onclick={() => alternar(g)}>
+							{g.ativo ? 'Recebe ofertas' : 'Desativado'}
+						</button>
+					</div>
+				{:else}
+					<StatusBadge status={g.ativo ? 'ativo' : 'inativo'} />
+				{/if}
+			</div>
+		{/each}
+	</div>
+{/if}
+
+<Modal bind:open={editAberto} title="Ajustes do grupo" subtitle={edit?.nome}>
+	{#if edit}
+		<div class="space-y-4">
+			<label class="flex items-center gap-2 text-[13.5px]">
+				<input type="checkbox" bind:checked={edit.ativo} /> Recebe ofertas
+			</label>
+			<div>
+				<span class="field-label">Categorias deste grupo</span>
+				<div class="flex flex-wrap gap-1.5">
+					{#each categorias as c (c.id)}
+						<label class="chip {edit.categorias.includes(c.id) ? 'on' : ''}">
+							<input
+								type="checkbox"
+								class="sr-only"
+								value={c.id}
+								bind:group={edit.categorias}
+							/>{c.nome}
+						</label>
+					{/each}
+				</div>
+				<p class="field-hint">
+					Nenhuma marcada = recebe qualquer categoria. Usado para sugerir os grupos ao agendar.
+				</p>
+			</div>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Modelo de post">
+					<select class="input" bind:value={edit.modelo}>
+						<option value="">Automático</option>
+						{#each modelos as m (m.id)}<option value={m.id}>{m.nome}</option>{/each}
+					</select>
+				</Field>
+				<Field label="Intervalo (min)" hint="0 = o geral da configuração">
+					<input class="input" type="number" min="0" max="1440" bind:value={edit.intervalo_min} />
+				</Field>
+			</div>
+			<div>
+				<span class="field-label">Editores que podem postar aqui</span>
+				{#if !usuarios.length}
+					<p class="text-[13px] text-fg-dim">Nenhum editor na equipe.</p>
+				{:else}
+					<div class="flex flex-wrap gap-1.5">
+						{#each usuarios as u (u.id)}
+							<label class="chip {edit.editores.includes(u.id) ? 'on' : ''}">
+								<input
+									type="checkbox"
+									class="sr-only"
+									value={u.id}
+									bind:group={edit.editores}
+								/>{u.name || u.email}
+							</label>
+						{/each}
+					</div>
+				{/if}
+				<p class="field-hint">Nenhum marcado = todos os editores podem postar.</p>
+			</div>
+		</div>
+	{/if}
+	{#snippet footer()}
+		<button class="btn btn-ghost" onclick={() => (editAberto = false)}>Cancelar</button>
+		<button class="btn" onclick={salvar}>Salvar</button>
+	{/snippet}
+</Modal>

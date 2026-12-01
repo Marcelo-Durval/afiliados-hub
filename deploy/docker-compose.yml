@@ -1,0 +1,57 @@
+# Uma instância do Afiliados Hub: app (PocketBase + painel) e WAHA (WhatsApp).
+# Pensado para o SaaS Hub (modo Caddy no host): nada de nome fixo de container,
+# a porta do host vem de APP_PORT e o WAHA fica só na rede interna.
+#
+#   cp deploy/.env.example deploy/.env   # edite
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+
+name: ${COMPOSE_PROJECT_NAME:-afiliados}
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - waha
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:-}
+      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:-}
+      # primeiro login do painel (papel "dono") — só no primeiro boot
+      HUB_ADMIN_EMAIL: ${HUB_ADMIN_EMAIL:-}
+      HUB_ADMIN_PASSWORD: ${HUB_ADMIN_PASSWORD:-}
+      HUB_CLIENTE_NOME: ${HUB_CLIENTE_NOME:-}
+      # endereço público (links curtos /r/<código> nos posts)
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      WAHA_URL: http://waha:3000
+      WAHA_API_KEY: ${WAHA_API_KEY:?defina WAHA_API_KEY}
+    ports:
+      - '${APP_BIND:-127.0.0.1}:${APP_PORT:-8090}:8090'
+    volumes:
+      - pb_data:/pb/pb_data
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8090/api/health >/dev/null || exit 1']
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  waha:
+    # WAHA Core (gratuito). Fixe uma versão em WAHA_IMAGE quando validar em produção.
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+      WAHA_API_KEY: ${WAHA_API_KEY:?defina WAHA_API_KEY}
+      WHATSAPP_DEFAULT_ENGINE: ${WAHA_ENGINE:-GOWS}
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+      WAHA_PRINT_QR: 'false'
+    volumes:
+      - waha_sessions:/app/.sessions
+
+volumes:
+  pb_data: {}
+  waha_sessions: {}

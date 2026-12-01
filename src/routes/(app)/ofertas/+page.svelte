@@ -1,0 +1,376 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { pb, api } from '$lib/pocketbase';
+	import { podeEditar } from '$lib/state.svelte';
+	import { toast } from '$lib/services/toast';
+	import { brl, erroMsg, relativo } from '$lib/format';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Modal from '$lib/components/ui/Modal.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import Thumb from '$lib/components/Thumb.svelte';
+	import AgendarModal from '$lib/components/AgendarModal.svelte';
+
+	const POR_PAGINA = 24;
+	let ofertas = $state<any[]>([]);
+	let categorias = $state<any[]>([]);
+	let total = $state(0);
+	let pagina = $state(1);
+	let carregando = $state(true);
+
+	let status = $state('nova');
+	let categoria = $state('');
+	let texto = $state('');
+	let ordem = $state('-created');
+
+	let link = $state('');
+	let importando = $state(false);
+
+	let buscaAberta = $state(false);
+	let busca = $state({ palavra: '', ordem: 'mais_vendidos', desconto_min: 20, comissao_min: 0 });
+	let buscando = $state(false);
+
+	let agendarAberto = $state(false);
+	let selecionada = $state<any>(null);
+
+	const ABAS = [
+		['nova', 'Novas'],
+		['aprovada', 'Aprovadas'],
+		['descartada', 'Descartadas'],
+		['', 'Todas']
+	];
+
+	function filtro() {
+		const f: string[] = [];
+		if (status) f.push(pb.filter('status = {:s}', { s: status }));
+		if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));
+		if (texto.trim()) f.push(pb.filter('(titulo ~ {:t} || loja ~ {:t})', { t: texto.trim() }));
+		return f.join(' && ');
+	}
+
+	async function carregar(pg = 1) {
+		carregando = true;
+		try {
+			const r = await pb
+				.collection('ofertas')
+				.getList(pg, POR_PAGINA, { filter: filtro(), sort: ordem, expand: 'categoria' });
+			ofertas = pg === 1 ? r.items : [...ofertas, ...r.items];
+			total = r.totalItems;
+			pagina = pg;
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			carregando = false;
+		}
+	}
+
+	onMount(() => {
+		pb.collection('categorias')
+			.getFullList({ sort: 'nome' })
+			.then((c) => (categorias = c));
+		carregar();
+		// outra pessoa da equipe mexeu? atualiza a lista
+		let t: ReturnType<typeof setTimeout>;
+		pb.collection('ofertas').subscribe('*', () => {
+			clearTimeout(t);
+			t = setTimeout(() => carregar(1), 800);
+		});
+		return () => pb.collection('ofertas').unsubscribe('*');
+	});
+
+	let debounce: ReturnType<typeof setTimeout>;
+	function filtrar() {
+		clearTimeout(debounce);
+		debounce = setTimeout(() => carregar(1), 300);
+	}
+
+	async function importar(ev: SubmitEvent) {
+		ev.preventDefault();
+		if (!link.trim()) return;
+		importando = true;
+		try {
+			const r = await api('ofertas/importar', { url: link.trim() });
+			link = '';
+			toast(r.nova ? 'Oferta adicionada.' : 'Oferta já existia — preço atualizado.', 'success');
+			const o = await pb.collection('ofertas').getOne(r.id, { expand: 'categoria' });
+			selecionada = o;
+			agendarAberto = true;
+			carregar(1);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			importando = false;
+		}
+	}
+
+	async function buscar() {
+		buscando = true;
+		try {
+			const r = await api('ofertas/buscar', { ...busca, plataforma: 'shopee' });
+			toast(
+				`${r.novas} nova(s), ${r.atualizadas} atualizada(s), ${r.ignoradas} abaixo dos filtros.`,
+				'success'
+			);
+			buscaAberta = false;
+			status = 'nova';
+			carregar(1);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			buscando = false;
+		}
+	}
+
+	async function mudarStatus(o: any, s: string) {
+		try {
+			await pb.collection('ofertas').update(o.id, { status: s });
+			ofertas = ofertas.filter((x) => x.id !== o.id || !status);
+			if (!status) o.status = s;
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	async function atualizarPreco(o: any) {
+		try {
+			await api(`ofertas/${o.id}/atualizar`, {});
+			Object.assign(o, await pb.collection('ofertas').getOne(o.id, { expand: 'categoria' }));
+			toast('Preço atualizado.', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	function abrirAgendar(o: any) {
+		selecionada = o;
+		agendarAberto = true;
+	}
+</script>
+
+<PageHeader
+	title="Ofertas"
+	subtitle="Promoções capturadas — aprove, ajuste o texto e agende nos grupos"
+>
+	{#snippet actions()}
+		{#if podeEditar()}
+			<button class="btn" onclick={() => (buscaAberta = true)}>
+				<Icon nome="search" size={15} /> Buscar na Shopee
+			</button>
+		{/if}
+	{/snippet}
+</PageHeader>
+
+{#if podeEditar()}
+	<form class="card mb-4 flex flex-col gap-2 p-3 sm:flex-row" onsubmit={importar}>
+		<div class="relative flex-1">
+			<span class="absolute top-1/2 left-3 -translate-y-1/2 text-fg-dim">
+				<Icon nome="link" size={16} />
+			</span>
+			<input
+				class="input pl-9"
+				bind:value={link}
+				placeholder="Cole o link de um produto da Shopee"
+			/>
+		</div>
+		<button class="btn" disabled={importando || !link.trim()}>
+			{importando ? 'Lendo…' : 'Adicionar e agendar'}
+		</button>
+	</form>
+{/if}
+
+<div class="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
+	<div class="flex flex-wrap gap-1.5">
+		{#each ABAS as [v, l] (v)}
+			<button
+				class="chip {status === v ? 'on' : ''}"
+				onclick={() => {
+					status = v;
+					carregar(1);
+				}}
+			>
+				{l}
+			</button>
+		{/each}
+	</div>
+	<div class="flex flex-1 flex-col gap-2 sm:flex-row lg:justify-end">
+		<input
+			class="input sm:max-w-56"
+			placeholder="Buscar título ou loja"
+			bind:value={texto}
+			oninput={filtrar}
+		/>
+		<select class="input sm:max-w-48" bind:value={categoria} onchange={() => carregar(1)}>
+			<option value="">Todas as categorias</option>
+			{#each categorias as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
+		</select>
+		<select class="input sm:max-w-48" bind:value={ordem} onchange={() => carregar(1)}>
+			<option value="-created">Mais recentes</option>
+			<option value="-desconto">Maior desconto</option>
+			<option value="-comissao_taxa">Maior comissão</option>
+			<option value="-vendas">Mais vendidas</option>
+			<option value="preco">Menor preço</option>
+		</select>
+	</div>
+</div>
+
+{#if !carregando && !ofertas.length}
+	<div class="card">
+		<EmptyState
+			icon="ofertas"
+			title="Nenhuma oferta aqui"
+			text="Busque na Shopee, cole um link, ou ligue a busca automática em Configurações."
+		/>
+	</div>
+{:else}
+	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+		{#each ofertas as o (o.id)}
+			<article class="card flex flex-col overflow-hidden">
+				<div class="flex gap-3 p-3.5">
+					{#if o.imagem_url}
+						<Thumb src={o.imagem_url} class="h-24 w-24 shrink-0 rounded-xl object-cover" />
+					{:else}
+						<div
+							class="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl bg-surface-5 text-fg-dim"
+						>
+							<Icon nome="package" />
+						</div>
+					{/if}
+					<div class="min-w-0 flex-1">
+						<h3 class="line-clamp-2 text-[13.5px] leading-snug font-semibold" title={o.titulo}>
+							{o.titulo}
+						</h3>
+						<div class="mt-1.5 flex flex-wrap items-baseline gap-x-1.5">
+							{#if o.preco_de > o.preco}<span class="text-[12px] text-fg-dim line-through">
+									{brl(o.preco_de)}
+								</span>{/if}
+							<span class="mono text-[16px] font-bold">{brl(o.preco)}</span>
+							{#if o.desconto}<span
+									class="chip"
+									style="cursor:default; padding: 1px 7px; font-size: 11px; background: var(--teal-soft); color: var(--teal-text); border-color: transparent"
+								>
+									-{Math.round(o.desconto)}%
+								</span>{/if}
+						</div>
+						<div class="mt-1 truncate text-[11.5px] text-fg-dim">
+							{o.loja || 'Shopee'} · {o.vendas || 0} vendidos{#if o.avaliacao}
+								· ★ {o.avaliacao.toFixed(1)}{/if}
+						</div>
+						<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
+							<span class="text-accent">
+								comissão {o.comissao_taxa}%{#if o.comissao_valor}
+									({brl(o.comissao_valor)}){/if}
+							</span>
+							{#if o.expand?.categoria}<span class="text-fg-dim">
+									· {o.expand.categoria.nome}
+								</span>{/if}
+						</div>
+					</div>
+				</div>
+				<div class="mt-auto flex items-center gap-1.5 border-t border-line-soft px-3 py-2.5">
+					<StatusBadge status={o.status} />
+					<span class="text-[11px] text-fg-dim" title="Atualizada">{relativo(o.updated)}</span>
+					<span class="flex-1"></span>
+					<a
+						class="btn btn-ghost btn-icon"
+						href={o.link_produto}
+						target="_blank"
+						rel="noopener"
+						title="Abrir produto"
+					>
+						<Icon nome="externo" size={15} />
+					</a>
+					{#if podeEditar()}
+						<button
+							class="btn btn-ghost btn-icon"
+							title="Atualizar preço"
+							onclick={() => atualizarPreco(o)}
+						>
+							<Icon nome="refresh" size={15} />
+						</button>
+						{#if o.status === 'descartada'}
+							<button
+								class="btn btn-ghost btn-icon"
+								title="Restaurar"
+								onclick={() => mudarStatus(o, 'nova')}
+							>
+								<Icon nome="undo" size={15} />
+							</button>
+						{:else}
+							<button
+								class="btn btn-ghost btn-icon"
+								title="Descartar"
+								onclick={() => mudarStatus(o, 'descartada')}
+							>
+								<Icon nome="ban" size={15} />
+							</button>
+							<button class="btn btn-sm" onclick={() => abrirAgendar(o)}>
+								<Icon nome="fila" size={14} /> Agendar
+							</button>
+						{/if}
+					{/if}
+				</div>
+			</article>
+		{/each}
+	</div>
+	{#if ofertas.length < total}
+		<div class="mt-4 text-center">
+			<button class="btn btn-ghost" disabled={carregando} onclick={() => carregar(pagina + 1)}>
+				Carregar mais ({total - ofertas.length})
+			</button>
+		</div>
+	{/if}
+{/if}
+
+<Modal
+	bind:open={buscaAberta}
+	title="Buscar ofertas na Shopee"
+	subtitle="As que passarem nos filtros entram como “Novas”."
+	size="sm"
+>
+	<div class="space-y-3">
+		<Field label="Palavra-chave" hint="Vazio = ofertas em destaque da Shopee.">
+			<input class="input" bind:value={busca.palavra} placeholder="Ex.: fone bluetooth" />
+		</Field>
+		<Field label="Ordenar por">
+			<select class="input" bind:value={busca.ordem}>
+				<option value="mais_vendidos">Mais vendidos</option>
+				<option value="maior_comissao">Maior comissão</option>
+				<option value="relevancia">Relevância</option>
+				<option value="menor_preco">Menor preço</option>
+			</select>
+		</Field>
+		<div class="grid grid-cols-2 gap-3">
+			<Field label="Desconto mínimo (%)">
+				<input class="input" type="number" min="0" max="99" bind:value={busca.desconto_min} />
+			</Field>
+			<Field label="Comissão mínima (%)">
+				<input
+					class="input"
+					type="number"
+					min="0"
+					max="99"
+					step="0.5"
+					bind:value={busca.comissao_min}
+				/>
+			</Field>
+		</div>
+	</div>
+	{#snippet footer()}
+		<button class="btn btn-ghost" onclick={() => (buscaAberta = false)}>Cancelar</button>
+		<button class="btn" disabled={buscando} onclick={buscar}>
+			<Icon nome="search" size={15} />
+			{buscando ? 'Buscando…' : 'Buscar'}
+		</button>
+	{/snippet}
+</Modal>
+
+{#if selecionada}
+	<AgendarModal
+		bind:open={agendarAberto}
+		oferta={selecionada}
+		{categorias}
+		onagendado={() => carregar(1)}
+	/>
+{/if}

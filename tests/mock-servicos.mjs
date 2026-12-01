@@ -1,0 +1,88 @@
+/**
+ * Dublês de teste da Shopee Affiliate API e do WAHA, para rodar o fluxo
+ * completo sem credenciais reais (usado por tests/api.test.mjs).
+ *
+ *   node tests/mock-servicos.mjs   → escuta em 127.0.0.1:8787
+ *
+ * A Shopee falsa confere a assinatura exatamente como a real
+ * (sha256(appId + timestamp + payload + secret)) com APP_ID=123 / SECRET=segredo.
+ */
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+const PORTA = Number(process.env.MOCK_PORT || 8787);
+const APP_ID = '123';
+const SECRET = 'segredo';
+export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0 };
+
+const produtos = [
+	{ itemId: 22334455667, shopId: 111222, productName: 'Fone Bluetooth TWS com Case', shopName: 'Loja Som', imageUrl: 'https://cf.shopee.com.br/file/fone.jpg', productLink: 'https://shopee.com.br/product/111222/22334455667', offerLink: 'https://s.shopee.com.br/longo1', priceMin: '59.9', priceMax: '59.9', priceDiscountRate: 40, commissionRate: '0.08', commission: '4.79', sales: 1520, ratingStar: '4.8' },
+	{ itemId: 99887766554, shopId: 333444, productName: 'Panela de Pressão Elétrica 5L', shopName: 'Casa Top', imageUrl: 'https://cf.shopee.com.br/file/panela.jpg', productLink: 'https://shopee.com.br/product/333444/99887766554', offerLink: 'https://s.shopee.com.br/longo2', priceMin: '299', priceMax: '299', priceDiscountRate: 10, commissionRate: '0.05', commission: '14.95', sales: 87, ratingStar: '4.6' }
+];
+
+function json(res, status, corpo) {
+	res.writeHead(status, { 'Content-Type': 'application/json' });
+	res.end(JSON.stringify(corpo));
+}
+
+function shopee(req, res, corpo) {
+	const auth = req.headers['authorization'] || '';
+	const m = /^SHA256 Credential=(\w+), Timestamp=(\d+), Signature=([a-f0-9]{64})$/.exec(auth);
+	if (!m) return json(res, 200, { errors: [{ message: 'Invalid Authorization Header', extensions: { code: 10020 } }] });
+	const esperado = crypto.createHash('sha256').update(m[1] + m[2] + corpo + SECRET).digest('hex');
+	if (m[1] !== APP_ID || m[3] !== esperado) return json(res, 200, { errors: [{ message: 'Invalid Signature', extensions: { code: 10020 } }] });
+	const { query } = JSON.parse(corpo);
+	if (query.includes('generateShortLink')) {
+		const sub = /subIds: \["([^"]+)"/.exec(query);
+		return json(res, 200, { data: { generateShortLink: { shortLink: `https://s.shopee.com.br/af${sub ? sub[1] : ''}` } } });
+	}
+	if (query.includes('productOfferV2')) {
+		const item = /itemId: (\d+)/.exec(query);
+		const nodes = item ? produtos.filter((p) => String(p.itemId) === item[1]) : produtos;
+		return json(res, 200, { data: { productOfferV2: { nodes, pageInfo: { page: 1, limit: 30, hasNextPage: false } } } });
+	}
+	return json(res, 200, { errors: [{ message: 'query desconhecida' }] });
+}
+
+function waha(req, res, corpo) {
+	if (req.headers['x-api-key'] !== 'chave-waha') return json(res, 401, { message: 'Unauthorized' });
+	const url = req.url;
+	if (url === '/api/sessions/default' && req.method === 'GET') {
+		return json(res, 200, { name: 'default', status: estado.sessao, me: estado.sessao === 'WORKING' ? { id: '5581999999999@c.us', pushName: 'Ofertas' } : null });
+	}
+	if (url === '/api/default/groups') return json(res, 200, [{ id: { _serialized: '120363000000000001@g.us' }, subject: 'Ofertas VIP' }, { id: '120363000000000002@g.us', name: 'Casa & Cozinha' }]);
+	if (url === '/api/default/channels') return json(res, 200, [{ id: '120363999999999999@newsletter', name: 'Canal Ofertas', role: 'OWNER' }, { id: 'x@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' }]);
+	if (url === '/api/startTyping' || url === '/api/stopTyping') return json(res, 200, {});
+	if (url === '/api/sendText') {
+		if (estado.falharEnvio > 0) {
+			estado.falharEnvio--;
+			return json(res, 500, { message: 'falha simulada' });
+		}
+		const b = JSON.parse(corpo);
+		estado.enviados.push(b);
+		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_MSG' + estado.enviados.length } });
+	}
+	if (url.startsWith('/api/default/auth/qr')) return json(res, 200, { mimetype: 'image/png', data: 'iVBORw0KGgo=' });
+	return json(res, 404, { message: 'not found ' + url });
+}
+
+export function iniciar() {
+	const srv = http.createServer((req, res) => {
+		let corpo = '';
+		req.on('data', (c) => (corpo += c));
+		req.on('end', () => {
+			if (req.url === '/_estado') return json(res, 200, estado);
+			if (req.url === '/_controle' && req.method === 'POST') {
+				Object.assign(estado, JSON.parse(corpo));
+				return json(res, 200, estado);
+			}
+			if (req.url === '/graphql') return shopee(req, res, corpo);
+			return waha(req, res, corpo);
+		});
+	});
+	return new Promise((ok) => srv.listen(PORTA, '127.0.0.1', () => ok(srv)));
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+	iniciar().then(() => console.log(`mock em http://127.0.0.1:${PORTA}`));
+}

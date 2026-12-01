@@ -1,0 +1,261 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { pb, api } from '$lib/pocketbase';
+	import { appState } from '$lib/state.svelte';
+	import { toast } from '$lib/services/toast';
+	import { erroMsg, dataHoraBR } from '$lib/format';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+
+	let cfg = $state<any>(null);
+	let temSecret = $state(false);
+	let novoSecret = $state('');
+	let salvando = $state(false);
+	let testando = $state(false);
+	let rodando = $state(false);
+
+	onMount(async () => {
+		cfg = await pb.collection('configuracoes').getFirstListItem('');
+		temSecret = (await api('segredos')).shopee_secret;
+	});
+
+	async function salvar() {
+		salvando = true;
+		try {
+			const campos = [
+				'nome_empresa',
+				'link_base',
+				'shopee_app_id',
+				'busca_ativa',
+				'busca_palavras',
+				'busca_desconto_min',
+				'busca_comissao_min',
+				'busca_intervalo_horas',
+				'busca_ordem',
+				'envio_inicio',
+				'envio_fim',
+				'envio_intervalo_min',
+				'envio_pausa_min_seg',
+				'envio_pausa_max_seg',
+				'duplicata_horas'
+			];
+			const dados: Record<string, unknown> = {};
+			for (const c of campos) dados[c] = cfg[c];
+			if (Number(dados.envio_pausa_max_seg) < Number(dados.envio_pausa_min_seg))
+				dados.envio_pausa_max_seg = dados.envio_pausa_min_seg;
+			cfg = await pb.collection('configuracoes').update(cfg.id, dados);
+			appState.config = cfg;
+			if (novoSecret.trim()) {
+				await api('segredos', { shopee_secret: novoSecret.trim() });
+				novoSecret = '';
+				temSecret = true;
+			}
+			toast('Configurações salvas.', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			salvando = false;
+		}
+	}
+
+	async function testar() {
+		testando = true;
+		try {
+			await salvar();
+			const r = await api('plataformas/shopee/testar', {});
+			toast(`Shopee OK${r.exemplo ? ` — exemplo: ${r.exemplo.slice(0, 50)}` : ''}`, 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			testando = false;
+		}
+	}
+
+	async function rodarBusca() {
+		rodando = true;
+		try {
+			await salvar();
+			const r = await api('busca-automatica/rodar', {});
+			toast(r.mensagem, r.erros?.length ? 'warning' : 'success');
+			cfg = await pb.collection('configuracoes').getOne(cfg.id);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			rodando = false;
+		}
+	}
+</script>
+
+<PageHeader title="Configurações" subtitle="Plataformas, busca automática e regras de envio">
+	{#snippet actions()}<button class="btn" disabled={salvando || !cfg} onclick={salvar}>
+			Salvar
+		</button>{/snippet}
+</PageHeader>
+
+{#if cfg}
+	<div class="grid gap-4 lg:grid-cols-2">
+		<section class="card card-pad space-y-3">
+			<h2 class="section-title">Geral</h2>
+			<Field label="Nome que aparece no painel">
+				<input class="input" bind:value={cfg.nome_empresa} />
+			</Field>
+			<Field
+				label="Endereço dos links curtos"
+				hint="Domínio deste painel. Os posts usam {cfg.link_base ||
+					'https://…'}/r/código para contar cliques."
+			>
+				<input
+					class="input"
+					type="url"
+					bind:value={cfg.link_base}
+					placeholder="https://ofertas.seudominio.com.br"
+				/>
+			</Field>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center gap-2">
+				<h2 class="section-title">Shopee — Open API de afiliados</h2>
+				{#if cfg.shopee_app_id && temSecret}<span class="text-teal">
+						<Icon nome="circle-check" size={16} />
+					</span>{/if}
+			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				No painel de afiliados da Shopee, menu Open API, peça o acesso e copie o App ID e o Secret.
+			</p>
+			<Field label="App ID">
+				<input class="input mono" bind:value={cfg.shopee_app_id} autocomplete="off" />
+			</Field>
+			<Field
+				label="Secret"
+				hint={temSecret
+					? 'Já configurado — preencha só para trocar.'
+					: 'Fica guardado só no servidor; não aparece de novo.'}
+			>
+				<input
+					class="input mono"
+					type="password"
+					bind:value={novoSecret}
+					autocomplete="new-password"
+					placeholder={temSecret ? '••••••••••••' : ''}
+				/>
+			</Field>
+			<button class="btn btn-ghost" disabled={testando} onclick={testar}>
+				<Icon nome="check" size={15} />
+				{testando ? 'Testando…' : 'Salvar e testar conexão'}
+			</button>
+			<div class="border-t border-line-soft pt-3 text-[12.5px] text-fg-dim">
+				<b class="text-fg-muted">Próximas integrações:</b> Amazon (Creators API + tag de associado) e
+				Mercado Livre (link meli.la). O painel já está preparado para elas.
+			</div>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between">
+				<h2 class="section-title">Busca automática</h2>
+				<label class="flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={cfg.busca_ativa} /> Ligada
+				</label>
+			</div>
+			<Field
+				label="Palavras-chave"
+				hint="Uma por linha (até 15). Vazio = ofertas em destaque da Shopee."
+			>
+				<textarea
+					class="input"
+					bind:value={cfg.busca_palavras}
+					placeholder={'fone bluetooth\nair fryer\nkit skincare'}></textarea>
+			</Field>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Desconto mínimo (%)">
+					<input class="input" type="number" min="0" max="99" bind:value={cfg.busca_desconto_min} />
+				</Field>
+				<Field label="Comissão mínima (%)">
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="99"
+						step="0.5"
+						bind:value={cfg.busca_comissao_min}
+					/>
+				</Field>
+				<Field label="A cada (horas)">
+					<input
+						class="input"
+						type="number"
+						min="1"
+						max="168"
+						bind:value={cfg.busca_intervalo_horas}
+					/>
+				</Field>
+				<Field label="Ordenar por">
+					<select class="input" bind:value={cfg.busca_ordem}>
+						<option value="mais_vendidos">Mais vendidos</option>
+						<option value="maior_comissao">Maior comissão</option>
+						<option value="relevancia">Relevância</option>
+						<option value="menor_preco">Menor preço</option>
+					</select>
+				</Field>
+			</div>
+			<div class="flex flex-wrap items-center gap-3">
+				<button class="btn btn-ghost" disabled={rodando} onclick={rodarBusca}>
+					<Icon nome="search" size={15} />
+					{rodando ? 'Buscando…' : 'Buscar agora'}
+				</button>
+				{#if cfg.busca_ultima}<span class="text-[12px] text-fg-dim">
+						Última: {dataHoraBR(cfg.busca_ultima)} — {cfg.busca_ultima_msg}
+					</span>{/if}
+			</div>
+			<p class="text-[12px] text-fg-dim">
+				As ofertas encontradas entram como “Novas” para a equipe aprovar — nada é enviado sem alguém
+				agendar.
+			</p>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<h2 class="section-title">Envio</h2>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Enviar a partir de">
+					<input class="input" type="time" bind:value={cfg.envio_inicio} />
+				</Field>
+				<Field label="Até"><input class="input" type="time" bind:value={cfg.envio_fim} /></Field>
+				<Field label="Intervalo por grupo (min)" hint="Ritmo do “próximo horário livre”.">
+					<input
+						class="input"
+						type="number"
+						min="1"
+						max="1440"
+						bind:value={cfg.envio_intervalo_min}
+					/>
+				</Field>
+				<Field label="Não repetir oferta no grupo por (h)" hint="0 = sem trava.">
+					<input class="input" type="number" min="0" max="720" bind:value={cfg.duplicata_horas} />
+				</Field>
+				<Field label="Pausa entre envios — mín. (s)">
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="600"
+						bind:value={cfg.envio_pausa_min_seg}
+					/>
+				</Field>
+				<Field label="Pausa entre envios — máx. (s)">
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="600"
+						bind:value={cfg.envio_pausa_max_seg}
+					/>
+				</Field>
+			</div>
+			<p class="text-[12px] text-fg-dim">
+				Um envio por vez, com “digitando…” e pausa aleatória entre um e outro — reduz o risco de o
+				WhatsApp bloquear o número.
+			</p>
+		</section>
+	</div>
+{/if}

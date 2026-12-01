@@ -1,0 +1,127 @@
+# Afiliados Hub
+
+Painel para afiliados: **captura promoções**, monta o **post** com os dados do produto, gera o **link de afiliado** e **envia nos grupos e canais do WhatsApp** numa programação, com **cliques rastreados** e uma **equipe** com papéis.
+
+- **Plataformas:** começa com a **Shopee** (Affiliate Open API). **Amazon** e **Mercado Livre** já estão previstas no banco e na interface (aparecem como "em breve") — ver [Próximas integrações](#próximas-integrações).
+- **WhatsApp:** pelo **WAHA Core** (gratuito, open source), rodando no mesmo `docker compose`. Os posts são só **texto + link** — o encurtador entrega título, foto e preço para a prévia do WhatsApp.
+- **Roda no SaaS Hub:** um projeto como os outros (`deploy/docker-compose.yml`); cada cliente/afiliado ganha sua instância isolada (próprio WhatsApp, próprias chaves e dados).
+
+Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (API, regras, hooks JS e cron) num container só, e o WAHA ao lado.
+
+## Como funciona
+
+```
+ Shopee Open API ──(busca/consulta/gera link)──┐
+                                               ▼
+ painel (equipe) ──▶ PocketBase ──cron 1 min──▶ WAHA ──▶ grupos/canais do WhatsApp
+                        │                                        │
+                        └── /r/<código> ◀── clique de quem recebeu o post
+                              (conta o clique e redireciona para o link de afiliado)
+```
+
+1. **Ofertas** chegam de três jeitos: **busca automática** (palavras-chave + desconto/comissão mínimos, a cada N horas), **busca manual** e **link colado** (`shopee.com.br/...-i.<loja>.<item>`, `/product/<loja>/<item>` ou link encurtado). Entram como **Novas** e ganham **categoria automática** pelas palavras do título.
+2. A equipe **aprova** e abre **Agendar**: ajusta descrição curta, cupom e categoria, escolhe o **texto** e os **grupos**, e o **horário** (próximo horário livre, agora ou data escolhida). A prévia mostra o post como chega no WhatsApp.
+3. Ao agendar, o servidor gera **um link de afiliado por grupo** (`generateShortLink` com `subId` = grupo — as vendas ficam separadas por grupo no painel da Shopee) e um **link curto próprio** (`/r/<código>`) que vai no post.
+4. O **despacho** (cron a cada minuto) envia um post por vez: "digitando…", envio com prévia de link, **pausa aleatória** entre envios. Falhou? Tenta de novo em 5 min (até 3 vezes). WhatsApp desconectado por mais de 3 h? O post atrasado vira erro em vez de sair fora de hora.
+5. Cada clique em `/r/<código>` é contado (por oferta, grupo e dia) e redireciona para o link de afiliado. **Robôs de prévia** (WhatsApp, Telegram…) recebem título/foto/preço e **não contam** clique.
+
+### Texto do post: dois modos
+
+- **Modelo pronto (padrão, sem IA, custo zero):** textos com campos `{titulo} {descricao_curta} {preco} {preco_de} {desconto} {cupom} {loja} {plataforma} {vendas} {avaliacao} {link}`. **Linha com campo vazio some** (ex.: sem cupom, a linha do cupom não aparece). Cada modelo pode ter **várias variações** — uma é sorteada a cada envio (mensagens menos repetidas). Escolha do modelo: o do agendamento → o do grupo → o da categoria → o padrão. O link sempre vai no post, mesmo que o modelo esqueça o `{link}`.
+- **Editar texto:** parte do modelo e edita livremente (os campos continuam funcionando).
+- **Gerar com IA:** previsto (botão "em breve") — gera uma vez por produto, com teto mensal e volta ao modelo se falhar.
+
+### Equipe e papéis
+
+| Papel        | Pode                                                                        |
+| ------------ | --------------------------------------------------------------------------- |
+| **Dono**     | Tudo + credenciais, conexão do WhatsApp, grupos, equipe e configurações     |
+| **Editor**   | Buscar/aprovar/descartar ofertas, editar texto e categoria, agendar, enviar |
+| **Analista** | Só ver ofertas, programação e relatórios                                    |
+
+- O primeiro login (dono) nasce de `HUB_ADMIN_EMAIL`/`HUB_ADMIN_PASSWORD` (o SaaS Hub preenche na venda). O dono convida o resto em **Equipe** (senha gerada aparece uma vez, com mensagem pronta para copiar).
+- **Permissão por grupo:** em _Ajustes do grupo_ o dono escolhe quais editores podem postar ali (nenhum marcado = todos).
+- **Trabalho em equipe:** ofertas e programação atualizam ao vivo; ao abrir uma oferta para agendar, os outros veem "Fulano está editando"; a mesma oferta não é agendada duas vezes no mesmo grupo dentro de X horas (configurável, com "agendar mesmo assim").
+- **Histórico** (só dono, 180 dias): quem buscou, importou, editou, agendou, cancelou, reenviou, mexeu em grupos, modelos, credenciais e acessos.
+- Não dá para rebaixar/desativar o último dono; conta desativada não loga.
+
+### Segurança
+
+- O **Secret da Shopee** fica numa coleção sem nenhuma regra de API (`segredos`): só o servidor lê; o dono grava por rota própria e o painel só mostra "configurado".
+- O WAHA não publica porta: só o app fala com ele, pela rede interna do compose, com `WAHA_API_KEY`.
+- Posts, links e cliques só nascem/mudam pelas rotas do servidor, que conferem papel e permissão por grupo.
+
+## Desenvolvimento
+
+Precisa de Node 22 e do binário do [PocketBase 0.38](https://github.com/pocketbase/pocketbase/releases).
+
+```bash
+npm install
+npm run build                         # o PocketBase local serve o build em /
+PB_BIN=/caminho/pocketbase npm run pb # API + painel em http://127.0.0.1:8090 (dono@afiliados.local / teste1234)
+npm run dev                           # opcional: painel com hot reload em :5173 (usa a API do :8090)
+```
+
+Sem credenciais reais, use os dublês da Shopee e do WAHA:
+
+```bash
+node tests/mock-servicos.mjs   # Shopee falsa (App ID 123 / Secret segredo) + WAHA falso em :8787
+SHOPEE_API_URL=http://127.0.0.1:8787/graphql WAHA_URL=http://127.0.0.1:8787 WAHA_API_KEY=chave-waha \
+  PB_BIN=/caminho/pocketbase npm run pb
+```
+
+### Testes
+
+```bash
+PB_BIN=/caminho/pocketbase npm run test:api   # ponta a ponta: PocketBase real + dublês (≈1 min, espera o cron)
+npm run check                                 # tipos do painel
+```
+
+O teste sobe um PocketBase limpo e percorre: login do dono → credenciais (o Secret não vaza) → busca com filtros → link colado → sincronizar grupos/canais → prévia (linha vazia some) → agendar (trava de duplicata, subId por grupo) → permissões (analista só lê, editor barrado em grupo restrito, último dono protegido) → **envio real pelo cron** → clique de robô vs. pessoa → histórico.
+
+## Deploy
+
+### Pelo SaaS Hub (recomendado)
+
+O molde está no SaaS Hub em `deploy/projetos/afiliados-hub.json` (serviço `app`, porta interna 8090, `WAHA_API_KEY={{segredo}}`, `APP_ORIGIN=https://{{dominio}}`, nome da empresa do cliente gravado nas configurações no primeiro deploy). Cadastre com `scripts/seed_projetos.mjs afiliados-hub`, gere a _deploy key_ e adicione-a como chave de leitura neste repositório.
+
+### Manual
+
+```bash
+cp deploy/.env.example deploy/.env    # edite domínio, senhas e WAHA_API_KEY (openssl rand -hex 24)
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+```
+
+Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS.
+
+### Depois de subir
+
+1. **Configurações → Shopee:** App ID e Secret (painel de afiliados da Shopee → Open API) → _Salvar e testar_.
+2. **Configurações → Endereço dos links curtos:** o domínio público do painel (já vem de `APP_ORIGIN`).
+3. **WhatsApp e grupos → Conectar:** leia o QR code com um **número dedicado** (nunca o pessoal) → _Buscar grupos_ → ative os que recebem ofertas e ajuste categorias/modelo/intervalo.
+4. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
+
+## Próximas integrações
+
+O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index.js` (`buscarOfertas`, `importarPorLink`, `gerarLinkAfiliado`, `testar`); o campo `ofertas.plataforma` já aceita `amazon` e `mercadolivre`.
+
+| Plataforma        | Plano                                                                                                            | Precisa                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **Amazon**        | Link = URL + tag de associado; dados e ofertas pela **Creators API** (sucessora da PA-API 5, aposentada em 2026) | Conta no Associados Amazon.com.br (tag) e acesso à Creators API (exige vendas qualificadas) |
+| **Mercado Livre** | Dados pela API de desenvolvedor; o link `meli.la` é colado pelo afiliado (não há API pública de link)            | Programa de Afiliados e Criadores + app em developers.mercadolivre.com.br                   |
+
+Também no roteiro: **compras fechadas** (relatório de conversões da Shopee, por grupo via subId; Amazon/ML por importação do CSV do painel), **texto com IA** (opcional, com teto de custo), Telegram como canal reserva e envio com imagem (o WAHA Core já envia mídia desde a versão 2026.6).
+
+## Estrutura
+
+```
+pocketbase/pb_migrations/   esquema (coleções e regras por papel) e dados iniciais
+pocketbase/pb_hooks/        rotas /api/app/*, encurtador /r/<código>, crons e regras extras
+  lib/plataformas/          integrações (shopee.js) e o registro das próximas
+  lib/fila.js               agendamento, janela de envio, despacho e link por grupo
+  lib/modelo.js             modelos de post (campos, linhas vazias, variações)
+  lib/waha.js               cliente do WAHA
+src/                        painel (SvelteKit SPA)
+deploy/                     docker-compose (app + WAHA), entrypoint e .env.example
+tests/                      teste de ponta a ponta + dublês da Shopee e do WAHA
+```

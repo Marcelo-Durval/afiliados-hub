@@ -1,0 +1,91 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import { pb, SESSAO_EXPIRADA_KEY } from '$lib/pocketbase';
+	import { erroMsg } from '$lib/format';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+
+	let identidade = $state('');
+	let senha = $state('');
+	let carregando = $state(false);
+	let erro = $state('');
+	let aviso = $state('');
+
+	onMount(() => {
+		if (pb.authStore.isValid) goto('/', { replaceState: true });
+		try {
+			if (sessionStorage.getItem(SESSAO_EXPIRADA_KEY)) {
+				aviso = 'Sua sessão expirou. Entre de novo.';
+				sessionStorage.removeItem(SESSAO_EXPIRADA_KEY);
+			}
+		} catch {
+			/* sem storage */
+		}
+	});
+
+	async function entrar(ev: SubmitEvent) {
+		ev.preventDefault();
+		erro = '';
+		carregando = true;
+		try {
+			await pb.collection('users').authWithPassword(identidade.trim(), senha);
+			goto('/', { replaceState: true });
+		} catch (e: any) {
+			erro = e?.status === 400 ? 'E-mail ou senha incorretos.' : erroMsg(e);
+		} finally {
+			carregando = false;
+		}
+	}
+</script>
+
+<svelte:head><title>Entrar · Afiliados Hub</title></svelte:head>
+
+<main class="flex min-h-dvh items-center justify-center px-4 py-10">
+	<div class="w-full max-w-sm">
+		<div class="mb-7 flex items-center gap-3">
+			<div
+				class="flex h-11 w-11 items-center justify-center rounded-[13px]"
+				style="background: var(--accent); color: var(--accent-ink)"
+			>
+				<Icon nome="sacola" size={22} />
+			</div>
+			<div>
+				<h1 class="heading text-[22px] leading-tight font-bold">Afiliados Hub</h1>
+				<p class="text-[13px] text-fg-dim">Ofertas no WhatsApp no piloto automático</p>
+			</div>
+		</div>
+
+		<form class="card card-pad space-y-4" onsubmit={entrar}>
+			{#if aviso}<p
+					class="rounded-lg px-3 py-2 text-[13px]"
+					style="background: var(--yellow-soft); color: var(--yellow)"
+				>
+					{aviso}
+				</p>{/if}
+			<label class="block">
+				<span class="field-label">E-mail</span>
+				<input
+					class="input"
+					type="email"
+					autocomplete="username"
+					bind:value={identidade}
+					required
+				/>
+			</label>
+			<label class="block">
+				<span class="field-label">Senha</span>
+				<input
+					class="input"
+					type="password"
+					autocomplete="current-password"
+					bind:value={senha}
+					required
+				/>
+			</label>
+			{#if erro}<p class="text-[13px] text-red">{erro}</p>{/if}
+			<button class="btn w-full" disabled={carregando}>
+				{carregando ? 'Entrando…' : 'Entrar'}
+			</button>
+		</form>
+	</div>
+</main>

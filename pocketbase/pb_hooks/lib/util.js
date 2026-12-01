@@ -1,0 +1,123 @@
+/// <reference path="../../pb_data/types.d.ts" />
+
+/**
+ * Utilidades compartilhadas pelos hooks (configuração, segredos, auditoria,
+ * permissões, datas e formatação).
+ */
+
+function config(app) {
+	const recs = app.findRecordsByFilter('configuracoes', '', '', 1, 0);
+	if (!recs.length) throw new BadRequestError('Configuração não encontrada.');
+	return recs[0];
+}
+
+function segredo(app, chave) {
+	try {
+		return app.findFirstRecordByFilter('segredos', 'chave = {:c}', { c: chave }).getString('valor');
+	} catch (_) {
+		return '';
+	}
+}
+
+function salvarSegredo(app, chave, valor) {
+	let rec;
+	try {
+		rec = app.findFirstRecordByFilter('segredos', 'chave = {:c}', { c: chave });
+	} catch (_) {
+		rec = new Record(app.findCollectionByNameOrId('segredos'));
+		rec.set('chave', chave);
+	}
+	rec.set('valor', valor || '');
+	app.save(rec);
+}
+
+function auditar(app, usuarioId, acao, descricao, alvo) {
+	try {
+		const r = new Record(app.findCollectionByNameOrId('auditoria'));
+		r.set('usuario', usuarioId || '');
+		r.set('acao', acao);
+		r.set('descricao', String(descricao || '').slice(0, 1000));
+		r.set('alvo', alvo || '');
+		app.save(r);
+	} catch (err) {
+		console.log('[auditoria] falhou:', err);
+	}
+}
+
+/** Exige usuário logado, ativo e com um dos papéis. Devolve o registro do usuário. */
+function exigir(e, papeis) {
+	const u = e.auth;
+	if (!u || u.collection().name !== 'users') throw new UnauthorizedError('Faça login.');
+	if (!u.getBool('ativo')) throw new ForbiddenError('Conta desativada.');
+	if (papeis && papeis.length && papeis.indexOf(u.getString('role')) < 0) {
+		throw new ForbiddenError('Seu perfil não permite esta ação.');
+	}
+	return u;
+}
+
+function corpo(e) {
+	try {
+		return e.requestInfo().body || {};
+	} catch (_) {
+		return {};
+	}
+}
+
+/** Data → formato aceito pelos campos date do PocketBase. */
+function dataPB(d) {
+	return new Date(d).toISOString().replace('T', ' ');
+}
+
+/** Lê um campo date do PocketBase como Date (ou null). */
+function lerData(rec, campo) {
+	const s = rec.getString(campo);
+	if (!s) return null;
+	const d = new Date(s.replace(' ', 'T'));
+	return isNaN(d.getTime()) ? null : d;
+}
+
+function brl(n) {
+	const v = Number(n || 0);
+	const [int, dec] = v.toFixed(2).split('.');
+	return 'R$ ' + int.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' + dec;
+}
+
+const ALFABETO = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function codigo(n) {
+	return $security.randomStringWithAlphabet(n || 7, ALFABETO);
+}
+
+function aleatorioEntre(min, max) {
+	min = Math.max(0, Number(min || 0));
+	max = Math.max(min, Number(max || 0));
+	return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+/** Converte "HH:MM" em minutos do dia. */
+function minutosDe(hhmm, padrao) {
+	const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || ''));
+	if (!m) return padrao;
+	return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function linkBase(app) {
+	const cfg = config(app);
+	const base = cfg.getString('link_base') || $os.getenv('APP_ORIGIN') || '';
+	return base.replace(/\/+$/, '');
+}
+
+module.exports = {
+	config,
+	segredo,
+	salvarSegredo,
+	auditar,
+	exigir,
+	corpo,
+	dataPB,
+	lerData,
+	brl,
+	codigo,
+	aleatorioEntre,
+	minutosDe,
+	linkBase
+};

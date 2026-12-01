@@ -1,0 +1,10 @@
+node_modules
+/build
+/.svelte-kit
+/pocketbase/pb_data
+/pocketbase/pb_public
+.env
+.env.*
+!.env.example
+/test-results
+/playwright-report

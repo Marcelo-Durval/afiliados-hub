@@ -1,0 +1,279 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { pb, api } from '$lib/pocketbase';
+	import { appState, podeEditar, ehDono } from '$lib/state.svelte';
+	import { toast } from '$lib/services/toast';
+	import { dataHoraBR, quando, erroMsg, paraInputLocal, deInputLocal } from '$lib/format';
+	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Modal from '$lib/components/ui/Modal.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import Thumb from '$lib/components/Thumb.svelte';
+
+	let posts = $state<any[]>([]);
+	let grupos = $state<any[]>([]);
+	let aba = $state('agendado');
+	let grupo = $state('');
+	let carregando = $state(true);
+
+	let editando = $state<any>(null);
+	let editAberto = $state(false);
+	let editTexto = $state('');
+	let editData = $state('');
+
+	const ABAS = [
+		['agendado', 'Agendados'],
+		['enviado', 'Enviados'],
+		['erro', 'Com erro'],
+		['cancelado', 'Cancelados']
+	];
+
+	async function carregar() {
+		carregando = true;
+		try {
+			const f = [pb.filter('status = {:s}', { s: aba })];
+			if (aba === 'agendado') f[0] = "(status = 'agendado' || status = 'enviando')";
+			if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
+			const r = await pb.collection('posts').getList(1, 200, {
+				filter: f.join(' && '),
+				sort: aba === 'agendado' ? 'agendado_para' : '-agendado_para',
+				expand: 'oferta,grupo,criado_por'
+			});
+			posts = r.items;
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			carregando = false;
+		}
+	}
+
+	onMount(() => {
+		pb.collection('grupos')
+			.getFullList({ sort: 'nome' })
+			.then((g) => (grupos = g));
+		carregar();
+		let t: ReturnType<typeof setTimeout>;
+		pb.collection('posts').subscribe('*', () => {
+			clearTimeout(t);
+			t = setTimeout(carregar, 600);
+		});
+		return () => pb.collection('posts').unsubscribe('*');
+	});
+
+	// agrupa por dia
+	const dias = $derived.by(() => {
+		const mapa = new Map<string, any[]>();
+		for (const p of posts) {
+			const d = new Date(p.agendado_para.replace(' ', 'T'));
+			const chave = d.toLocaleDateString('pt-BR', {
+				weekday: 'long',
+				day: '2-digit',
+				month: '2-digit'
+			});
+			if (!mapa.has(chave)) mapa.set(chave, []);
+			mapa.get(chave)!.push(p);
+		}
+		return [...mapa.entries()];
+	});
+
+	async function acao(p: any, a: string, extra: Record<string, unknown> = {}) {
+		try {
+			await api(`posts/${p.id}/acao`, { acao: a, ...extra });
+			toast(
+				{
+					cancelar: 'Post cancelado.',
+					agora: 'Vai sair no próximo minuto.',
+					reenviar: 'Reenvio na fila.',
+					editar: 'Post atualizado.'
+				}[a] || 'Feito.',
+				'success'
+			);
+			carregar();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+
+	function abrirEdicao(p: any) {
+		editando = p;
+		editTexto = p.texto;
+		editData = paraInputLocal(p.agendado_para);
+		editAberto = true;
+	}
+
+	async function salvarEdicao() {
+		await acao(editando, 'editar', { texto: editTexto, agendado_para: deInputLocal(editData) });
+		editAberto = false;
+	}
+
+	async function pausar(v: boolean) {
+		try {
+			appState.config = await pb
+				.collection('configuracoes')
+				.update(appState.config!.id, { envio_pausado: v });
+			toast(v ? 'Envios pausados.' : 'Envios retomados.', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
+</script>
+
+<PageHeader title="Programação" subtitle="Fila de envio por grupo — atualiza sozinha">
+	{#snippet actions()}
+		{#if ehDono() && appState.config}
+			{#if appState.config.envio_pausado}
+				<button class="btn" onclick={() => pausar(false)}>
+					<Icon nome="play" size={15} /> Retomar envios
+				</button>
+			{:else}
+				<button class="btn btn-ghost" onclick={() => pausar(true)}>
+					<Icon nome="pause" size={15} /> Pausar envios
+				</button>
+			{/if}
+		{/if}
+	{/snippet}
+</PageHeader>
+
+{#if appState.config?.envio_pausado}
+	<p
+		class="card mb-4 px-4 py-3 text-[13.5px]"
+		style="border-color: rgba(var(--yellow-rgb), .4); color: var(--yellow)"
+	>
+		Envios pausados — nada sai até retomar.
+	</p>
+{/if}
+
+<div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+	<div class="flex flex-wrap gap-1.5">
+		{#each ABAS as [v, l] (v)}
+			<button
+				class="chip {aba === v ? 'on' : ''}"
+				onclick={() => {
+					aba = v;
+					carregar();
+				}}
+			>
+				{l}
+			</button>
+		{/each}
+	</div>
+	<select class="input sm:ml-auto sm:max-w-60" bind:value={grupo} onchange={carregar}>
+		<option value="">Todos os grupos</option>
+		{#each grupos as g (g.id)}<option value={g.id}>{g.nome}</option>{/each}
+	</select>
+</div>
+
+{#if !carregando && !posts.length}
+	<div class="card">
+		<EmptyState
+			icon="fila"
+			title="Nada por aqui"
+			text={aba === 'agendado' ? 'Agende ofertas na tela Ofertas.' : ''}
+		/>
+	</div>
+{:else}
+	<div class="space-y-5">
+		{#each dias as [dia, lista] (dia)}
+			<section>
+				<h2 class="label-caps mb-2 capitalize">{dia} · {lista.length}</h2>
+				<div class="card divide-y divide-[var(--border-soft)]">
+					{#each lista as p (p.id)}
+						<div class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start">
+							<div class="flex min-w-0 flex-1 gap-3">
+								<div class="w-14 shrink-0 text-center">
+									<div class="mono text-[15px] font-bold">
+										{new Date(p.agendado_para.replace(' ', 'T')).toLocaleTimeString('pt-BR', {
+											hour: '2-digit',
+											minute: '2-digit'
+										})}
+									</div>
+									{#if p.status === 'agendado'}<div class="text-[10.5px] text-fg-dim">
+											{quando(p.agendado_para)}
+										</div>{/if}
+								</div>
+								{#if p.expand?.oferta?.imagem_url}<Thumb
+										src={p.expand.oferta.imagem_url}
+										class="h-12 w-12 shrink-0 rounded-lg object-cover"
+									/>{/if}
+								<div class="min-w-0 flex-1">
+									<div class="truncate text-[13.5px] font-semibold">{p.expand?.oferta?.titulo}</div>
+									<div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-fg-dim">
+										<span class="inline-flex items-center gap-1">
+											<Icon
+												nome={p.expand?.grupo?.tipo === 'canal' ? 'canal' : 'whatsapp'}
+												size={12}
+											/>{p.expand?.grupo?.nome}
+										</span>
+										{#if p.expand?.criado_por}<span>
+												· por {p.expand.criado_por.name || p.expand.criado_por.email}
+											</span>{/if}
+										{#if p.enviado_em}<span>· saiu {dataHoraBR(p.enviado_em)}</span>{/if}
+									</div>
+									{#if p.erro}<p class="mt-1 text-[12px] text-red">{p.erro}</p>{/if}
+									<details class="mt-1">
+										<summary class="cursor-pointer text-[12px] text-fg-dim">Ver texto</summary>
+										<pre
+											class="mt-1 rounded-lg bg-surface-3 p-2.5 text-[12.5px] break-words whitespace-pre-wrap">{p.texto}</pre>
+									</details>
+								</div>
+							</div>
+							<div class="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
+								<StatusBadge status={p.status} />
+								{#if podeEditar()}
+									{#if p.status === 'agendado' || p.status === 'erro'}
+										<button
+											class="btn btn-ghost btn-icon"
+											title="Editar"
+											onclick={() => abrirEdicao(p)}
+										>
+											<Icon nome="pencil" size={15} />
+										</button>
+										<button
+											class="btn btn-ghost btn-icon"
+											title="Enviar agora"
+											onclick={() => acao(p, 'agora')}
+										>
+											<Icon nome="send" size={15} />
+										</button>
+										<button
+											class="btn btn-ghost btn-icon"
+											title="Cancelar"
+											onclick={() => acao(p, 'cancelar')}
+										>
+											<Icon nome="ban" size={15} />
+										</button>
+									{:else if p.status === 'enviado'}
+										<button class="btn btn-ghost btn-sm" onclick={() => acao(p, 'reenviar')}>
+											<Icon nome="refresh" size={13} /> Reenviar
+										</button>
+									{:else if p.status === 'cancelado'}
+										<button class="btn btn-ghost btn-sm" onclick={() => acao(p, 'agora')}>
+											<Icon nome="send" size={13} /> Enviar agora
+										</button>
+									{/if}
+								{/if}
+							</div>
+						</div>
+					{/each}
+				</div>
+			</section>
+		{/each}
+	</div>
+{/if}
+
+<Modal bind:open={editAberto} title="Editar post" subtitle={editando?.expand?.grupo?.nome}>
+	<div class="space-y-3">
+		<Field label="Texto">
+			<textarea class="input min-h-[220px] text-[13.5px]" bind:value={editTexto}></textarea>
+		</Field>
+		<Field label="Horário">
+			<input class="input" type="datetime-local" bind:value={editData} />
+		</Field>
+	</div>
+	{#snippet footer()}
+		<button class="btn btn-ghost" onclick={() => (editAberto = false)}>Cancelar</button>
+		<button class="btn" onclick={salvarEdicao}>Salvar</button>
+	{/snippet}
+</Modal>

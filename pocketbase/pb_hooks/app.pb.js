@@ -1,0 +1,533 @@
+/// <reference path="../pb_data/types.d.ts" />
+
+/**
+ * Rotas do Afiliados Hub. Cada handler roda numa VM própria, por isso os
+ * `require` ficam dentro dos handlers.
+ *
+ * Papéis: dono (tudo) · editor (curadoria, agenda e envia) · analista (leitura).
+ */
+
+// ---------------------------------------------------------------- plataformas
+
+routerAdd('GET', '/api/app/plataformas', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	const reg = require(`${__hooks}/lib/plataformas/index.js`);
+	const cfg = u.config(e.app);
+	const shopeeOk = !!(cfg.getString('shopee_app_id') && u.segredo(e.app, 'shopee_secret'));
+	return e.json(
+		200,
+		reg.CATALOGO.map((p) => Object.assign({}, p, { configurada: p.id === 'shopee' ? shopeeOk : false }))
+	);
+});
+
+/** Busca manual de ofertas (grava as que passam nos filtros). */
+routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(b.plataforma || 'shopee');
+	const r = plat.buscarOfertas(e.app, { palavra: b.palavra, ordem: b.ordem, pagina: b.pagina, limite: b.limite || 30 });
+	const gravado = require(`${__hooks}/lib/ofertas.js`).gravarBusca(
+		e.app,
+		r.ofertas,
+		{ descontoMin: b.desconto_min, comissaoMin: b.comissao_min },
+		{ origem: 'busca', palavra: b.palavra || '', usuario: user.id }
+	);
+	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}": ${gravado.novas} novas, ${gravado.atualizadas} atualizadas`, '');
+	return e.json(200, Object.assign({ temMais: r.temMais, recebidas: r.ofertas.length }, gravado));
+});
+
+/** Cola um link de produto → consulta a plataforma e grava a oferta. */
+routerAdd('POST', '/api/app/ofertas/importar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const reg = require(`${__hooks}/lib/plataformas/index.js`);
+	const id = reg.detectar(b.url);
+	if (!id) throw new BadRequestError('Link não reconhecido. Por enquanto: Shopee.');
+	const dados = reg.obter(id).importarPorLink(e.app, b.url);
+	const r = require(`${__hooks}/lib/ofertas.js`).gravar(e.app, dados, { origem: 'link', usuario: user.id, status: 'nova' });
+	u.auditar(e.app, user.id, 'oferta.importar', dados.titulo.slice(0, 120), r.rec.id);
+	return e.json(200, { id: r.rec.id, nova: r.nova });
+});
+
+/** Atualiza preço/dados de uma oferta direto na plataforma. */
+routerAdd('POST', '/api/app/ofertas/{id}/atualizar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono', 'editor']);
+	const rec = e.app.findRecordById('ofertas', e.request.pathValue('id'));
+	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(rec.getString('plataforma'));
+	const dados = plat.produto(e.app, rec.getString('item_id'), rec.getString('shop_id'));
+	require(`${__hooks}/lib/ofertas.js`).gravar(e.app, dados, {});
+	return e.json(200, { ok: true });
+});
+
+/** Marca/desmarca "estou editando" (aviso para a equipe). */
+routerAdd('POST', '/api/app/ofertas/{id}/editando', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const rec = e.app.findRecordById('ofertas', e.request.pathValue('id'));
+	const atual = rec.getString('editando_por');
+	const ate = u.lerData(rec, 'editando_ate');
+	const ocupado = atual && atual !== user.id && ate && ate > new Date();
+	if (b.ligar) {
+		if (ocupado) {
+			let nome = 'Outra pessoa';
+			try {
+				nome = e.app.findRecordById('users', atual).getString('name') || nome;
+			} catch (_) {}
+			return e.json(200, { ok: false, por: nome });
+		}
+		rec.set('editando_por', user.id);
+		rec.set('editando_ate', u.dataPB(Date.now() + 5 * 60000));
+	} else if (!atual || atual === user.id) {
+		rec.set('editando_por', '');
+		rec.set('editando_ate', '');
+	}
+	e.app.save(rec);
+	return e.json(200, { ok: true });
+});
+
+// ---------------------------------------------------------------- posts
+
+/** Prévia do texto (sem gerar link de afiliado). */
+routerAdd('POST', '/api/app/posts/previa', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	const b = u.corpo(e);
+	const modelo = require(`${__hooks}/lib/modelo.js`);
+	const fila = require(`${__hooks}/lib/fila.js`);
+	const oferta = e.app.findRecordById('ofertas', b.oferta);
+	let base = String(b.texto || '').trim();
+	if (!base) {
+		let grupo = null;
+		if (b.grupo) {
+			try {
+				grupo = e.app.findRecordById('grupos', b.grupo);
+			} catch (_) {}
+		}
+		const m = fila.escolherModelo(e.app, b.modelo, grupo, oferta);
+		const vars = m ? modelo.variacoesDe(m) : [];
+		const idx = Math.max(0, Math.min(vars.length - 1, Number(b.variacao || 0)));
+		base = vars.length ? vars[idx] : modelo.sortearVariacao([]);
+		return e.json(200, {
+			base: base,
+			modelo: m ? m.id : '',
+			variacoes: vars.length,
+			texto: modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
+		});
+	}
+	return e.json(200, {
+		base: base,
+		texto: modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
+	});
+});
+
+routerAdd('POST', '/api/app/posts/agendar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const r = require(`${__hooks}/lib/fila.js`).agendar(e.app, user, b.oferta, {
+		grupos: b.grupos,
+		quando: b.quando || 'proximo',
+		texto: b.texto,
+		modelo: b.modelo,
+		forcar: !!b.forcar
+	});
+	return e.json(200, r);
+});
+
+/** Editar texto/horário, cancelar, reenviar ou mandar agora. */
+routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const p = e.app.findRecordById('posts', e.request.pathValue('id'));
+	const grupo = e.app.findRecordById('grupos', p.getString('grupo'));
+	if (!require(`${__hooks}/lib/fila.js`).podeUsarGrupo(user, grupo)) throw new ForbiddenError('Sem permissão neste grupo.');
+	const st = p.getString('status');
+	switch (b.acao) {
+		case 'editar': {
+			if (st !== 'agendado' && st !== 'erro') throw new BadRequestError('Só dá para editar posts que ainda não saíram.');
+			if (b.texto !== undefined) {
+				const t = String(b.texto || '').trim();
+				if (!t) throw new BadRequestError('Texto vazio.');
+				p.set('texto', t);
+			}
+			if (b.agendado_para) {
+				const d = new Date(b.agendado_para);
+				if (isNaN(d.getTime())) throw new BadRequestError('Data/hora inválida.');
+				p.set('agendado_para', u.dataPB(d));
+			}
+			if (st === 'erro') {
+				p.set('status', 'agendado');
+				p.set('tentativas', 0);
+				p.set('erro', '');
+			}
+			break;
+		}
+		case 'cancelar':
+			if (st !== 'agendado' && st !== 'erro') throw new BadRequestError('Este post não pode mais ser cancelado.');
+			p.set('status', 'cancelado');
+			break;
+		case 'agora':
+			if (st !== 'agendado' && st !== 'erro' && st !== 'cancelado') throw new BadRequestError('Este post já foi enviado.');
+			p.set('status', 'agendado');
+			p.set('tentativas', 0);
+			p.set('erro', '');
+			p.set('agendado_para', u.dataPB(new Date()));
+			break;
+		case 'reenviar':
+			if (st !== 'enviado') throw new BadRequestError('Só posts já enviados podem ser reenviados.');
+			{
+				const novo = new Record(p.collection());
+				for (const c of ['oferta', 'grupo', 'modelo', 'texto']) novo.set(c, p.get(c));
+				novo.set('agendado_para', u.dataPB(new Date()));
+				novo.set('status', 'agendado');
+				novo.set('tentativas', 0);
+				novo.set('criado_por', user.id);
+				e.app.save(novo);
+				u.auditar(e.app, user.id, 'post.reenviar', grupo.getString('nome'), novo.id);
+				return e.json(200, { ok: true, id: novo.id });
+			}
+		default:
+			throw new BadRequestError('Ação inválida.');
+	}
+	e.app.save(p);
+	u.auditar(e.app, user.id, 'post.' + b.acao, grupo.getString('nome'), p.id);
+	return e.json(200, { ok: true });
+});
+
+// ---------------------------------------------------------------- whatsapp
+
+routerAdd('GET', '/api/app/whatsapp/status', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	try {
+		return e.json(200, require(`${__hooks}/lib/waha.js`).status(e.app));
+	} catch (err) {
+		return e.json(200, { status: 'OFFLINE', erro: String(err.message || err) });
+	}
+});
+
+routerAdd('POST', '/api/app/whatsapp/iniciar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const r = require(`${__hooks}/lib/waha.js`).iniciar(e.app);
+	u.auditar(e.app, user.id, 'whatsapp.iniciar', r.status, '');
+	return e.json(200, r);
+});
+
+routerAdd('GET', '/api/app/whatsapp/qr', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	return e.json(200, require(`${__hooks}/lib/waha.js`).qr(e.app));
+});
+
+routerAdd('POST', '/api/app/whatsapp/sair', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	require(`${__hooks}/lib/waha.js`).sair(e.app);
+	u.auditar(e.app, user.id, 'whatsapp.sair', '', '');
+	return e.json(200, { ok: true });
+});
+
+/** Traz os grupos/canais da conta conectada (novos nascem desativados). */
+routerAdd('POST', '/api/app/whatsapp/sincronizar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const lista = require(`${__hooks}/lib/waha.js`).listarChats(e.app);
+	const col = e.app.findCollectionByNameOrId('grupos');
+	const vistos = {};
+	let novos = 0;
+	for (const c of lista) {
+		vistos[c.chat_id] = true;
+		let rec;
+		try {
+			rec = e.app.findFirstRecordByFilter('grupos', 'chat_id = {:c}', { c: c.chat_id });
+		} catch (_) {
+			rec = new Record(col);
+			rec.set('chat_id', c.chat_id);
+			rec.set('ativo', false);
+			novos++;
+		}
+		rec.set('nome', c.nome);
+		rec.set('tipo', c.tipo);
+		rec.set('sumiu', false);
+		e.app.save(rec);
+	}
+	// grupos que a conta não enxerga mais (saiu/foi removida) ficam marcados
+	for (const g of e.app.findRecordsByFilter('grupos', '', '', 1000, 0)) {
+		if (!vistos[g.getString('chat_id')] && !g.getBool('sumiu')) {
+			g.set('sumiu', true);
+			e.app.save(g);
+		}
+	}
+	u.auditar(e.app, user.id, 'whatsapp.sincronizar', `${lista.length} chats, ${novos} novos`, '');
+	return e.json(200, { total: lista.length, novos });
+});
+
+// ---------------------------------------------------------------- configurações / segredos
+
+routerAdd('GET', '/api/app/segredos', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret') });
+});
+
+routerAdd('POST', '/api/app/segredos', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const b = u.corpo(e);
+	if (b.shopee_secret !== undefined) {
+		u.salvarSegredo(e.app, 'shopee_secret', String(b.shopee_secret || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Secret da Shopee ' + (b.shopee_secret ? 'alterado' : 'removido'), '');
+	}
+	return e.json(200, { ok: true });
+});
+
+routerAdd('POST', '/api/app/plataformas/{id}/testar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(e.request.pathValue('id'));
+	return e.json(200, plat.testar(e.app));
+});
+
+/** Roda a busca automática agora (mesma lógica do cron). */
+routerAdd('POST', '/api/app/busca-automatica/rodar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const r = require(`${__hooks}/lib/busca.js`).rodar(e.app, true);
+	u.auditar(e.app, user.id, 'oferta.busca_automatica', r.mensagem, '');
+	return e.json(200, r);
+});
+
+// ---------------------------------------------------------------- painel
+
+routerAdd('GET', '/api/app/resumo', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	const dias = Math.min(90, Math.max(1, Number(e.request.url.query().get('dias') || 7)));
+	const desde = u.dataPB(Date.now() - dias * 86400000);
+	const hoje = new Date();
+	hoje.setHours(0, 0, 0, 0);
+	const amanha = new Date(hoje.getTime() + 86400000);
+	const cont = (col, filtro, params) => e.app.countRecords(col, $dbx.exp(filtro, params || {}));
+
+	const porDia = arrayOf(new DynamicModel({ dia: '', total: 0 }));
+	e.app
+		.db()
+		.newQuery("SELECT strftime('%Y-%m-%d', created, 'localtime') AS dia, COUNT(*) AS total FROM cliques WHERE created >= {:d} GROUP BY dia ORDER BY dia")
+		.bind({ d: desde })
+		.all(porDia);
+
+	const topOfertas = arrayOf(new DynamicModel({ id: '', titulo: '', imagem_url: '', total: 0 }));
+	e.app
+		.db()
+		.newQuery(
+			'SELECT o.id AS id, o.titulo AS titulo, o.imagem_url AS imagem_url, COUNT(c.id) AS total FROM cliques c JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} GROUP BY o.id ORDER BY total DESC LIMIT 10'
+		)
+		.bind({ d: desde })
+		.all(topOfertas);
+
+	const porGrupo = arrayOf(new DynamicModel({ id: '', nome: '', cliques: 0, posts: 0 }));
+	e.app
+		.db()
+		.newQuery(
+			"SELECT g.id AS id, g.nome AS nome, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d}) AS posts FROM grupos g WHERE g.ativo = 1 ORDER BY cliques DESC"
+		)
+		.bind({ d: desde })
+		.all(porGrupo);
+
+	return e.json(200, {
+		dias,
+		ofertas_novas: cont('ofertas', "status = 'nova'"),
+		agendados: cont('posts', "status = 'agendado'"),
+		erros: cont('posts', "status = 'erro'"),
+		enviados_hoje: cont('posts', "status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", { a: u.dataPB(hoje), b: u.dataPB(amanha) }),
+		enviados_periodo: cont('posts', "status = 'enviado' AND enviado_em >= {:d}", { d: desde }),
+		cliques_periodo: cont('cliques', 'created >= {:d}', { d: desde }),
+		cliques_por_dia: porDia,
+		top_ofertas: topOfertas,
+		por_grupo: porGrupo
+	});
+});
+
+// ---------------------------------------------------------------- encurtador público
+
+routerAdd('GET', '/r/{codigo}', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const codigo = e.request.pathValue('codigo');
+	let link;
+	try {
+		link = e.app.findFirstRecordByFilter('links', 'codigo = {:c}', { c: codigo });
+	} catch (_) {
+		return e.html(404, '<!doctype html><meta charset="utf-8"><title>Link não encontrado</title><p style="font-family:sans-serif">Link não encontrado ou expirado.</p>');
+	}
+	const ua = e.request.header.get('User-Agent') || '';
+	const robo = !/Mozilla/i.test(ua) || /bot|crawler|spider|facebookexternalhit|Facebot|WhatsApp|TelegramBot|Slackbot|Discordbot|preview|headless/i.test(ua);
+	if (robo) {
+		// robôs de prévia (WhatsApp, Telegram…): devolve título/foto/preço e não conta clique
+		let o = null;
+		try {
+			o = e.app.findRecordById('ofertas', link.getString('oferta'));
+		} catch (_) {}
+		const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+		const titulo = o ? o.getString('titulo') : 'Oferta';
+		let desc = '';
+		if (o && o.getFloat('preco') > 0) {
+			desc = 'Por ' + u.brl(o.getFloat('preco'));
+			if (o.getFloat('desconto') > 0) desc += ` (${Math.round(o.getFloat('desconto'))}% OFF)`;
+		}
+		const img = o ? o.getString('imagem_url') : '';
+		const destino = link.getString('destino');
+		return e.html(
+			200,
+			`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>` +
+				`<meta property="og:type" content="product"><meta property="og:title" content="${esc(titulo)}">` +
+				`<meta property="og:description" content="${esc(desc)}">` +
+				(img ? `<meta property="og:image" content="${esc(img)}"><meta name="twitter:card" content="summary_large_image">` : '') +
+				`<meta http-equiv="refresh" content="0;url=${esc(destino)}"></head><body><a href="${esc(destino)}">${esc(titulo)}</a></body></html>`
+		);
+	}
+	try {
+		e.app.runInTransaction((tx) => {
+			const l = tx.findRecordById('links', link.id);
+			l.set('cliques', l.getInt('cliques') + 1);
+			tx.save(l);
+			const c = new Record(tx.findCollectionByNameOrId('cliques'));
+			c.set('link', link.id);
+			c.set('oferta', link.getString('oferta'));
+			c.set('grupo', link.getString('grupo'));
+			c.set('dispositivo', /Android|iPhone|iPad|Mobile/i.test(ua) ? 'celular' : /Windows|Macintosh|Linux|CrOS/i.test(ua) ? 'computador' : 'outro');
+			tx.save(c);
+		});
+	} catch (err) {
+		console.log('[r] clique não registrado:', err);
+	}
+	e.response.header().set('Cache-Control', 'no-store');
+	return e.redirect(302, link.getString('destino'));
+});
+
+// ---------------------------------------------------------------- crons
+
+cronAdd('app_despacho', '* * * * *', () => {
+	const fila = require(`${__hooks}/lib/fila.js`);
+	try {
+		const r = fila.despachar($app);
+		if (r.enviados) console.log(`[despacho] ${r.enviados} post(s) enviado(s)`);
+	} catch (err) {
+		console.log('[despacho] erro:', err);
+	}
+});
+
+cronAdd('app_destravar', '*/10 * * * *', () => {
+	try {
+		require(`${__hooks}/lib/fila.js`).destravar($app);
+	} catch (err) {
+		console.log('[destravar] erro:', err);
+	}
+});
+
+cronAdd('app_busca_automatica', '7 * * * *', () => {
+	try {
+		const r = require(`${__hooks}/lib/busca.js`).rodar($app, false);
+		if (r.rodou) console.log('[busca automática]', r.mensagem);
+	} catch (err) {
+		console.log('[busca automática] erro:', err);
+	}
+});
+
+// limpeza: cliques com mais de 1 ano e auditoria com mais de 180 dias
+cronAdd('app_limpeza', '30 4 * * *', () => {
+	const u = require(`${__hooks}/lib/util.js`);
+	try {
+		$app.db().newQuery('DELETE FROM cliques WHERE created < {:d}').bind({ d: u.dataPB(Date.now() - 365 * 86400000) }).execute();
+		$app.db().newQuery('DELETE FROM auditoria WHERE created < {:d}').bind({ d: u.dataPB(Date.now() - 180 * 86400000) }).execute();
+	} catch (err) {
+		console.log('[limpeza] erro:', err);
+	}
+});
+
+// ---------------------------------------------------------------- regras extras
+
+// o último dono ativo não pode ser rebaixado/desativado (senão ninguém administra mais)
+onRecordUpdateRequest((e) => {
+	const antes = e.record.original();
+	const deixaDeSerDono =
+		antes.getString('role') === 'dono' && antes.getBool('ativo') && (e.record.getString('role') !== 'dono' || !e.record.getBool('ativo'));
+	if (deixaDeSerDono) {
+		const outros = e.app.countRecords('users', $dbx.exp("role = 'dono' AND ativo = 1 AND id != {:id}", { id: e.record.id }));
+		if (outros === 0) throw new BadRequestError('É preciso ter ao menos um dono ativo.');
+	}
+	e.next();
+	if (e.auth && e.auth.id !== e.record.id) {
+		require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, 'usuario.alterar', `${e.record.getString('email')} → ${e.record.getString('role')}${e.record.getBool('ativo') ? '' : ' (desativado)'}`, e.record.id);
+	}
+}, 'users');
+
+onRecordCreateRequest((e) => {
+	e.next();
+	if (e.auth) require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, 'usuario.criar', `${e.record.getString('email')} (${e.record.getString('role')})`, e.record.id);
+}, 'users');
+
+onRecordDeleteRequest((e) => {
+	const email = e.record.getString('email');
+	e.next();
+	if (e.auth) require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, 'usuario.remover', email, '');
+}, 'users');
+
+// conta desativada não loga
+onRecordAuthRequest((e) => {
+	if (e.record && e.record.collection().name === 'users' && !e.record.getBool('ativo')) {
+		throw new ForbiddenError('Conta desativada. Fale com o dono da conta.');
+	}
+	e.next();
+}, 'users');
+
+// auditoria das edições feitas direto pela API
+// (handlers rodam isolados: não usam variáveis de fora, por isso o nome da coleção vem do registro)
+onRecordUpdateRequest((e) => {
+	e.next();
+	if (!e.auth) return;
+	const campos = [];
+	for (const f of ['status', 'descricao_curta', 'cupom', 'categoria', 'titulo']) {
+		if (String(e.record.original().get(f)) !== String(e.record.get(f))) campos.push(f);
+	}
+	if (campos.length) {
+		require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, 'oferta.editar', `${e.record.getString('titulo').slice(0, 80)} (${campos.join(', ')})`, e.record.id);
+	}
+}, 'ofertas');
+
+onRecordUpdateRequest(
+	(e) => {
+		e.next();
+		const col = e.record.collection().name;
+		if (e.auth) require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, col + '.editar', e.record.getString('nome') || e.record.getString('nome_empresa'), e.record.id);
+	},
+	'modelos',
+	'grupos',
+	'configuracoes',
+	'categorias'
+);
+onRecordCreateRequest(
+	(e) => {
+		e.next();
+		if (e.auth) require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, e.record.collection().name + '.criar', e.record.getString('nome'), e.record.id);
+	},
+	'modelos',
+	'categorias'
+);
+onRecordDeleteRequest(
+	(e) => {
+		const nome = e.record.getString('nome');
+		const col = e.record.collection().name;
+		e.next();
+		if (e.auth) require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, col + '.remover', nome, '');
+	},
+	'modelos',
+	'grupos',
+	'categorias'
+);

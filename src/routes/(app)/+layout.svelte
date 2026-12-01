@@ -1,0 +1,176 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { onMount } from 'svelte';
+	import { pb } from '$lib/pocketbase';
+	import { appState, ehDono } from '$lib/state.svelte';
+	import { iniciais } from '$lib/format';
+	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
+
+	let { children } = $props();
+	let pronto = $state(false);
+	let menuAberto = $state(false);
+
+	type Item = { href: string; label: string; icon: string; dono?: boolean };
+	const NAV: Item[] = [
+		{ href: '/', label: 'Painel', icon: 'painel' },
+		{ href: '/ofertas', label: 'Ofertas', icon: 'ofertas' },
+		{ href: '/fila', label: 'Programação', icon: 'fila' },
+		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos' },
+		{ href: '/whatsapp', label: 'WhatsApp e grupos', icon: 'whatsapp' },
+		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios' },
+		{ href: '/usuarios', label: 'Equipe', icon: 'usuarios', dono: true },
+		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true },
+		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true }
+	];
+	const BOTTOM = ['/', '/ofertas', '/fila', '/whatsapp'];
+
+	const itens = $derived(NAV.filter((i) => !i.dono || ehDono()));
+	const ativo = (href: string) =>
+		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
+
+	onMount(() => {
+		if (!pb.authStore.isValid) {
+			goto('/login', { replaceState: true });
+			return;
+		}
+		appState.usuario = pb.authStore.record;
+		const off = pb.authStore.onChange(() => {
+			appState.usuario = pb.authStore.record;
+			if (!pb.authStore.isValid) goto('/login', { replaceState: true });
+		});
+		pb.collection('users')
+			.authRefresh()
+			.catch((e) => {
+				// só derruba a sessão se o servidor recusou o login (não em queda de rede/aba recarregando)
+				if (e?.status === 401 || e?.status === 403) pb.authStore.clear();
+			});
+		pb.collection('configuracoes')
+			.getFirstListItem('')
+			.then((c) => (appState.config = c))
+			.catch(() => {});
+		pronto = true;
+		return off;
+	});
+
+	// telas só do dono: quem não é dono volta para o painel
+	$effect(() => {
+		const item = NAV.find((i) => i.dono && page.url.pathname.startsWith(i.href));
+		if (pronto && item && appState.usuario && !ehDono()) goto('/', { replaceState: true });
+	});
+
+	function sair() {
+		pb.authStore.clear();
+	}
+</script>
+
+{#if pronto && appState.usuario}
+	<div class="flex min-h-dvh">
+		<!-- barra lateral (desktop) / gaveta (celular) -->
+		{#if menuAberto}
+			<button
+				class="fixed inset-0 z-40 bg-black/50 lg:hidden"
+				aria-label="Fechar menu"
+				onclick={() => (menuAberto = false)}
+			></button>
+		{/if}
+		<aside
+			class="fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-line-soft transition-transform lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0 {menuAberto
+				? 'translate-x-0'
+				: '-translate-x-full'}"
+			style="background: var(--surface-2)"
+		>
+			<div class="flex items-center gap-2.5 px-5 pt-5 pb-4">
+				<div
+					class="flex h-9 w-9 items-center justify-center rounded-[11px]"
+					style="background: var(--accent); color: var(--accent-ink)"
+				>
+					<Icon nome="sacola" size={18} />
+				</div>
+				<div class="min-w-0">
+					<div class="heading truncate text-[15px] font-bold">
+						{appState.config?.nome_empresa || 'Afiliados Hub'}
+					</div>
+					<div class="text-[11px] text-fg-dim">Afiliados Hub</div>
+				</div>
+			</div>
+			<nav class="flex-1 space-y-0.5 overflow-y-auto px-3">
+				{#each itens as i (i.href)}
+					<a
+						href={i.href}
+						onclick={() => (menuAberto = false)}
+						class="flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-[13.5px] font-semibold transition {ativo(
+							i.href
+						)
+							? 'bg-accent-soft text-accent'
+							: 'text-fg-muted hover:bg-surface-5 hover:text-fg'}"
+					>
+						<Icon nome={i.icon} size={17} />
+						{i.label}
+					</a>
+				{/each}
+			</nav>
+			<div class="border-t border-line-soft p-3">
+				<div class="flex items-center gap-2.5 rounded-[10px] px-2 py-2">
+					<div
+						class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
+						style="background: var(--avatar-bg); color: var(--avatar-text)"
+					>
+						{iniciais(appState.usuario.name || appState.usuario.email)}
+					</div>
+					<div class="min-w-0 flex-1">
+						<div class="truncate text-[13px] font-semibold">
+							{appState.usuario.name || appState.usuario.email}
+						</div>
+						<StatusBadge status={appState.usuario.role} />
+					</div>
+					<ThemeToggle />
+					<button class="btn btn-ghost btn-icon" onclick={sair} aria-label="Sair" title="Sair">
+						<Icon nome="sair" size={16} />
+					</button>
+				</div>
+			</div>
+		</aside>
+
+		<div class="flex min-w-0 flex-1 flex-col">
+			<header
+				class="sticky top-0 z-30 flex items-center gap-3 border-b border-line-soft px-4 py-3 backdrop-blur lg:hidden"
+				style="background: rgba(var(--bg-rgb), .85)"
+			>
+				<button
+					class="btn btn-ghost btn-icon"
+					onclick={() => (menuAberto = true)}
+					aria-label="Abrir menu"
+				>
+					<Icon nome="menu" size={18} />
+				</button>
+				<span class="heading truncate font-bold">
+					{appState.config?.nome_empresa || 'Afiliados Hub'}
+				</span>
+			</header>
+			<main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pt-8 lg:pb-10">
+				{@render children()}
+			</main>
+		</div>
+
+		<!-- navegação inferior (celular) -->
+		<nav
+			class="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line-soft pb-[env(safe-area-inset-bottom)] lg:hidden"
+			style="background: var(--surface-2)"
+		>
+			{#each NAV.filter((i) => BOTTOM.includes(i.href)) as i (i.href)}
+				<a
+					href={i.href}
+					class="flex flex-col items-center gap-1 py-2.5 text-[10.5px] font-semibold {ativo(i.href)
+						? 'text-accent'
+						: 'text-fg-dim'}"
+				>
+					<Icon nome={i.icon} size={19} />
+					{i.label.split(' ')[0]}
+				</a>
+			{/each}
+		</nav>
+	</div>
+{/if}

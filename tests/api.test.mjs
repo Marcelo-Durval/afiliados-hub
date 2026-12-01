@@ -1,0 +1,247 @@
+/**
+ * Teste de ponta a ponta da API (PocketBase real + dublês da Shopee e do WAHA).
+ *
+ *   npm run test:api
+ *
+ * Sobe um PocketBase limpo numa pasta temporária, com as migrations e hooks
+ * do projeto, e percorre o fluxo: login → credenciais Shopee → busca e link
+ * colado → sincronizar grupos → agendar → despacho pelo cron → clique no
+ * link curto → permissões por papel.
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { iniciar as iniciarMock, estado } from './mock-servicos.mjs';
+
+const RAIZ = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const PB_BIN = process.env.PB_BIN || 'pocketbase';
+const PORTA = 8191;
+const API = `http://127.0.0.1:${PORTA}`;
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afiliados-pb-'));
+
+const mock = await iniciarMock();
+const pb = spawn(
+	PB_BIN,
+	['serve', '--dev', `--http=127.0.0.1:${PORTA}`, `--dir=${dir}`, `--migrationsDir=${RAIZ}/pocketbase/pb_migrations`, `--hooksDir=${RAIZ}/pocketbase/pb_hooks`],
+	{
+		env: {
+			...process.env,
+			TZ: 'America/Sao_Paulo',
+			SHOPEE_API_URL: 'http://127.0.0.1:8787/graphql',
+			WAHA_URL: 'http://127.0.0.1:8787',
+			WAHA_API_KEY: 'chave-waha',
+			APP_ORIGIN: 'https://ofertas.exemplo.com.br',
+			HUB_ADMIN_EMAIL: 'dono@teste.com',
+			HUB_ADMIN_PASSWORD: 'senha-forte-123'
+		},
+		stdio: ['ignore', 'pipe', 'pipe']
+	}
+);
+let log = '';
+pb.stdout.on('data', (d) => (log += d));
+pb.stderr.on('data', (d) => (log += d));
+
+function fim(codigo) {
+	pb.kill();
+	mock.close();
+	fs.rmSync(dir, { recursive: true, force: true });
+	process.exit(codigo);
+}
+
+async function req(metodo, caminho, corpo, token, extra = {}) {
+	const r = await fetch(API + caminho, {
+		method: metodo,
+		redirect: 'manual',
+		headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: token } : {}), ...(extra.headers || {}) },
+		body: corpo ? JSON.stringify(corpo) : undefined
+	});
+	const txt = await r.text();
+	let json = null;
+	try {
+		json = JSON.parse(txt);
+	} catch {}
+	return { status: r.status, json, txt, headers: r.headers };
+}
+
+const passo = async (nome, fn) => {
+	try {
+		await fn();
+		console.log('  ✓', nome);
+	} catch (err) {
+		console.log('  ✗', nome);
+		console.error(err);
+		console.error('--- log do PocketBase ---\n' + log.split('\n').filter((l) => !/^\s*(SELECT|INSERT|UPDATE|DELETE|PRAGMA|BEGIN|COMMIT)/.test(l) && /rror|panic|xception/.test(l)).slice(-30).join('\n'));
+		fim(1);
+	}
+};
+
+// espera o servidor
+for (let i = 0; i < 50; i++) {
+	try {
+		if ((await fetch(API + '/api/health')).ok) break;
+	} catch {}
+	await new Promise((r) => setTimeout(r, 200));
+}
+
+let dono, ofertaId, grupoVip, grupoCasa, postId, codigo;
+
+await passo('login do dono criado pela migration (HUB_ADMIN_*)', async () => {
+	const r = await req('POST', '/api/collections/users/auth-with-password', { identity: 'dono@teste.com', password: 'senha-forte-123' });
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.record.role, 'dono');
+	dono = r.json.token;
+});
+
+await passo('sem credenciais a busca explica o que falta', async () => {
+	const r = await req('POST', '/api/app/ofertas/buscar', { palavra: 'fone' }, dono);
+	assert.equal(r.status, 400);
+	assert.match(r.json.message, /App ID e o Secret/);
+});
+
+await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API)', async () => {
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	assert.equal(cfg.link_base, 'https://ofertas.exemplo.com.br');
+	const u = await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { shopee_app_id: '123', envio_pausa_min_seg: 0, envio_pausa_max_seg: 1 }, dono);
+	assert.equal(u.status, 200, u.txt);
+	assert.equal((await req('POST', '/api/app/segredos', { shopee_secret: 'segredo' }, dono)).status, 200);
+	const st = await req('GET', '/api/app/segredos', null, dono);
+	assert.deepEqual(st.json, { shopee_secret: true });
+	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
+	assert.ok(lista.status === 403 || (lista.json.items || []).length === 0, 'segredos não podem vazar');
+	const t = await req('POST', '/api/app/plataformas/shopee/testar', null, dono);
+	assert.equal(t.status, 200, t.txt);
+});
+
+await passo('busca grava só ofertas acima do desconto mínimo', async () => {
+	const r = await req('POST', '/api/app/ofertas/buscar', { palavra: 'casa', desconto_min: 20 }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.novas, 1);
+	assert.equal(r.json.ignoradas, 1);
+	const of = (await req('GET', '/api/collections/ofertas/records?expand=categoria', null, dono)).json.items[0];
+	assert.equal(of.titulo, 'Fone Bluetooth TWS com Case');
+	assert.equal(of.preco, 59.9);
+	assert.equal(of.preco_de, 99.83);
+	assert.equal(of.comissao_taxa, 8);
+	assert.equal(of.expand?.categoria?.nome, 'Eletrônicos', 'categoria automática por palavra-chave');
+	ofertaId = of.id;
+});
+
+await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async () => {
+	const r = await req('POST', '/api/app/ofertas/importar', { url: 'https://shopee.com.br/Panela-de-Pressao-i.333444.99887766554?sp_atk=x' }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.nova, true);
+	const outra = await req('POST', '/api/app/ofertas/importar', { url: 'https://www.amazon.com.br/dp/B000' }, dono);
+	assert.equal(outra.status, 400);
+	assert.match(outra.json.message, /em breve/);
+});
+
+await passo('sincroniza grupos e canais do WhatsApp (novos nascem desativados)', async () => {
+	const r = await req('POST', '/api/app/whatsapp/sincronizar', null, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.total, 3, 'canal de terceiros fica de fora');
+	const gs = (await req('GET', '/api/collections/grupos/records?sort=nome', null, dono)).json.items;
+	assert.ok(gs.every((g) => g.ativo === false));
+	grupoCasa = gs.find((g) => g.nome === 'Casa & Cozinha');
+	grupoVip = gs.find((g) => g.nome === 'Ofertas VIP');
+	assert.equal(gs.find((g) => g.tipo === 'canal').nome, 'Canal Ofertas');
+	for (const g of [grupoVip, grupoCasa]) {
+		assert.equal((await req('PATCH', `/api/collections/grupos/records/${g.id}`, { ativo: true }, dono)).status, 200);
+	}
+});
+
+await passo('prévia usa o modelo padrão e some com a linha do cupom vazio', async () => {
+	const r = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 0 }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.match(r.json.texto, /\*Fone Bluetooth TWS com Case\*/);
+	assert.match(r.json.texto, /R\$ 59,90/);
+	assert.match(r.json.texto, /40% OFF/);
+	assert.doesNotMatch(r.json.texto, /Cupom/);
+	assert.doesNotMatch(r.json.texto, /\{/);
+});
+
+await passo('agendar no próximo horário respeita intervalo por grupo', async () => {
+	const r = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id, grupoCasa.id], quando: 'agora' }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.criados.length, 2);
+	postId = r.json.criados[0].id;
+	const dup = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id] }, dono);
+	assert.equal(dup.json.criados.length, 0);
+	assert.match(dup.json.avisos[0], /já foi agendada/);
+	const p = (await req('GET', `/api/collections/posts/records/${postId}`, null, dono)).json;
+	codigo = /\/r\/(\w+)/.exec(p.texto)[1];
+	assert.match(p.texto, /https:\/\/ofertas\.exemplo\.com\.br\/r\//);
+	const lk = (await req('GET', `/api/collections/links/records?filter=${encodeURIComponent(`codigo="${codigo}"`)}`, null, dono)).json.items[0];
+	assert.equal(lk.destino, `https://s.shopee.com.br/afg${lk.grupo}`, 'link de afiliado com subId do grupo');
+});
+
+await passo('analista só lê; editor sem permissão no grupo é barrado', async () => {
+	for (const [email, role] of [['ana@teste.com', 'analista'], ['edu@teste.com', 'editor']]) {
+		const c = await req('POST', '/api/collections/users/records', { email, emailVisibility: true, password: 'senha-123456', passwordConfirm: 'senha-123456', name: role, role, ativo: true }, dono);
+		assert.equal(c.status, 200, c.txt);
+	}
+	const ana = (await req('POST', '/api/collections/users/auth-with-password', { identity: 'ana@teste.com', password: 'senha-123456' })).json.token;
+	assert.equal((await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id] }, ana)).status, 403);
+	assert.equal((await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { cupom: 'X' }, ana)).status, 404);
+	const anaId = (await req('GET', '/api/collections/users/records?filter=' + encodeURIComponent('email="ana@teste.com"'), null, dono)).json.items[0].id;
+	assert.equal((await req('PATCH', `/api/collections/users/records/${anaId}`, { role: 'dono' }, ana)).status, 404, 'não se promove sozinho');
+	const self = await req('PATCH', `/api/collections/users/records/${anaId}`, { name: 'Ana Paula' }, ana);
+	assert.equal(self.status, 200, 'edita o próprio nome: ' + self.txt);
+
+	const eduRec = (await req('GET', '/api/collections/users/records?filter=' + encodeURIComponent('email="edu@teste.com"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/grupos/records/${grupoCasa.id}`, { editores: [anaId] }, dono);
+	const edu = (await req('POST', '/api/collections/users/auth-with-password', { identity: 'edu@teste.com', password: 'senha-123456' })).json.token;
+	const r = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], forcar: true }, edu);
+	assert.equal(r.status, 200);
+	assert.equal(r.json.criados.length, 0);
+	assert.match(r.json.avisos[0], /permissão/);
+	assert.ok(eduRec.id);
+	const nova = await req('PATCH', `/api/collections/users/records/${eduRec.id}`, { password: 'outra-senha-123', passwordConfirm: 'outra-senha-123' }, dono);
+	assert.equal(nova.status, 200, 'dono redefine a senha sem a antiga: ' + nova.txt);
+	const desativa = await req('PATCH', `/api/collections/users/records/${eduRec.id}`, { ativo: false }, dono);
+	assert.equal(desativa.status, 200);
+	const login = await req('POST', '/api/collections/users/auth-with-password', { identity: 'edu@teste.com', password: 'outra-senha-123' });
+	assert.equal(login.status, 403, 'conta desativada não loga');
+});
+
+await passo('o último dono não pode ser rebaixado', async () => {
+	const me = (await req('POST', '/api/collections/users/auth-refresh', null, dono)).json.record;
+	const r = await req('PATCH', `/api/collections/users/records/${me.id}`, { role: 'editor' }, dono);
+	assert.equal(r.status, 400);
+});
+
+await passo('cron de despacho envia pelo WAHA com prévia de link (aguarda até 80 s)', async () => {
+	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ falharEnvio: 0 }) });
+	for (let i = 0; i < 80 && estado.enviados.length < 2; i++) await new Promise((r) => setTimeout(r, 1000));
+	assert.equal(estado.enviados.length, 2, 'os dois posts saíram');
+	assert.equal(estado.enviados[0].linkPreview, true);
+	assert.ok(estado.enviados.some((m) => m.chatId === '120363000000000001@g.us'));
+	const p = (await req('GET', `/api/collections/posts/records/${postId}`, null, dono)).json;
+	assert.equal(p.status, 'enviado');
+	assert.ok(p.waha_msg_id);
+});
+
+await passo('robô de prévia recebe título/foto e não conta clique; pessoa é redirecionada e conta', async () => {
+	const bot = await req('GET', `/r/${codigo}`, null, null, { headers: { 'User-Agent': 'WhatsApp/2.23.20.0 A' } });
+	assert.equal(bot.status, 200);
+	assert.match(bot.txt, /og:title" content="Fone Bluetooth TWS com Case"/);
+	assert.match(bot.txt, /og:image/);
+	const pessoa = await req('GET', `/r/${codigo}`, null, null, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) Mobile' } });
+	assert.equal(pessoa.status, 302);
+	assert.match(pessoa.headers.get('location'), /^https:\/\/s\.shopee\.com\.br\/afg/);
+	const resumo = await req('GET', '/api/app/resumo?dias=7', null, dono);
+	assert.equal(resumo.status, 200, resumo.txt);
+	assert.equal(resumo.json.cliques_periodo, 1);
+	assert.equal(resumo.json.top_ofertas[0].total, 1);
+	assert.equal((await req('GET', '/r/naoexiste')).status, 404);
+});
+
+await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
+	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
+	const acoes = r.json.items.map((i) => i.acao);
+	for (const a of ['post.agendar', 'usuario.criar', 'oferta.importar', 'whatsapp.sincronizar', 'config.segredo']) assert.ok(acoes.includes(a), a);
+});
+
+console.log('\nTudo certo.');
+fim(0);
