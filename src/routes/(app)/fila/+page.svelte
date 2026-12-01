@@ -39,7 +39,7 @@
 			const r = await pb.collection('posts').getList(1, 200, {
 				filter: f.join(' && '),
 				sort: aba === 'agendado' ? 'agendado_para' : '-agendado_para',
-				expand: 'oferta,grupo,criado_por'
+				expand: 'oferta,grupo,criado_por,link'
 			});
 			posts = r.items;
 		} catch (e) {
@@ -106,6 +106,14 @@
 	async function salvarEdicao() {
 		await acao(editando, 'editar', { texto: editTexto, agendado_para: deInputLocal(editData) });
 		editAberto = false;
+	}
+
+	const linkBase = $derived(String(appState.config?.link_base || '').replace(/\/+$/, ''));
+	function copiar(t: string) {
+		navigator.clipboard.writeText(t).then(
+			() => toast('Link copiado.', 'success'),
+			() => toast('Não consegui copiar.', 'error')
+		);
 	}
 
 	async function pausar(v: boolean) {
@@ -212,6 +220,35 @@
 										{#if p.enviado_em}<span>· saiu {dataHoraBR(p.enviado_em)}</span>{/if}
 									</div>
 									{#if p.erro}<p class="mt-1 text-[12px] text-red">{p.erro}</p>{/if}
+									{#if p.expand?.link}
+										<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+											<span class="text-fg-dim">Afiliado:</span>
+											<a
+												href={p.expand.link.destino}
+												target="_blank"
+												rel="noopener"
+												class="max-w-[260px] truncate"
+											>
+												{p.expand.link.destino}
+											</a>
+											<button
+												class="btn btn-ghost btn-sm"
+												title="Copiar link de afiliado"
+												onclick={() => copiar(p.expand.link.destino)}
+											>
+												<Icon nome="copy" size={12} /> afiliado
+											</button>
+											{#if linkBase}
+												<button
+													class="btn btn-ghost btn-sm"
+													title="Copiar link curto (conta cliques)"
+													onclick={() => copiar(`${linkBase}/r/${p.expand.link.codigo}`)}
+												>
+													<Icon nome="copy" size={12} /> curto · {p.expand.link.cliques || 0} clique(s)
+												</button>
+											{/if}
+										</div>
+									{/if}
 									<details class="mt-1">
 										<summary class="cursor-pointer text-[12px] text-fg-dim">Ver texto</summary>
 										<pre

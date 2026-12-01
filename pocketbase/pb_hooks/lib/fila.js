@@ -133,6 +133,7 @@ function montarTexto(app, oferta, grupo, opcoes) {
 }
 
 function podeUsarGrupo(usuario, grupo) {
+	if (!usuario) return true; // modo automático (sistema)
 	if (usuario.getString('role') === 'dono') return true;
 	const editores = grupo.get('editores') || [];
 	const lista = Array.isArray(editores) ? editores : [];
@@ -219,10 +220,11 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		post.set('grupo', grupo.id);
 		post.set('modelo', montado.modelo ? montado.modelo.id : '');
 		post.set('texto', montado.texto);
+		post.set('link', montado.link.rec.id);
 		post.set('agendado_para', u.dataPB(horario));
 		post.set('status', 'agendado');
 		post.set('tentativas', 0);
-		post.set('criado_por', usuario.id);
+		post.set('criado_por', usuario ? usuario.id : '');
 		app.save(post);
 		criados.push({ id: post.id, grupo: nome, agendado_para: post.getString('agendado_para') });
 	}
@@ -232,7 +234,7 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		app.save(oferta);
 	}
 	if (criados.length) {
-		u.auditar(app, usuario.id, 'post.agendar', `"${oferta.getString('titulo').slice(0, 80)}" em ${criados.length} grupo(s)`, oferta.id);
+		u.auditar(app, usuario ? usuario.id : '', usuario ? 'post.agendar' : 'post.agendar_auto', `"${oferta.getString('titulo').slice(0, 80)}" em ${criados.length} grupo(s)`, oferta.id);
 	}
 	return { criados, avisos };
 }
@@ -257,6 +259,7 @@ function despachar(app) {
 		st = { status: 'OFFLINE' };
 	}
 	if (st.status !== 'WORKING') {
+		let expirados = 0;
 		// WhatsApp desconectado: não envia; o que ficou atrasado demais não sai depois (vira erro).
 		for (const p of vencidos) {
 			const quando = u.lerData(p, 'agendado_para');
@@ -264,7 +267,15 @@ function despachar(app) {
 				p.set('status', 'erro');
 				p.set('erro', 'Não enviado: WhatsApp desconectado por mais de 3 horas. Reagende se ainda fizer sentido.');
 				app.save(p);
+				expirados++;
 			}
+		}
+		if (expirados) {
+			require(`${__hooks}/lib/ntfy.js`).enviar(app, 'erros', `${expirados} post(s) não saíram`, 'WhatsApp desconectado por mais de 3 horas. Reconecte e reagende.', {
+				prioridade: 4,
+				tags: ['warning'],
+				caminho: '/fila'
+			});
 		}
 		return { enviados: 0, motivo: 'whatsapp ' + st.status };
 	}
@@ -314,6 +325,13 @@ function despachar(app) {
 				p.set('status', 'erro');
 			}
 			app.save(p);
+			if (tent >= 3) {
+				require(`${__hooks}/lib/ntfy.js`).enviar(app, 'erros', 'Post não saiu', `${grupo ? grupo.getString('nome') : 'Canal'}: ${msg}`, {
+					prioridade: 4,
+					tags: ['warning'],
+					caminho: '/fila'
+				});
+			}
 		}
 		const restante = vencidos.length - i - 1;
 		if (restante > 0) {

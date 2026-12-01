@@ -54,10 +54,16 @@ function gravar(app, dados, extra) {
 		rec.set('criado_por', extra.usuario || '');
 		rec.set('categoria', categoriaAutomatica(app, dados.titulo));
 	}
+	const precoVelho = nova ? 0 : rec.getFloat('preco');
 	for (const c of CAMPOS_PRECO) {
 		if (dados[c] !== undefined && dados[c] !== null) rec.set(c, dados[c]);
 	}
 	app.save(rec);
+	try {
+		require(`${__hooks}/lib/precos.js`).registrar(app, rec, rec.getFloat('preco'), precoVelho, nova);
+	} catch (err) {
+		console.log('[precos] não registrou', err);
+	}
 	return { rec: rec, nova: nova };
 }
 

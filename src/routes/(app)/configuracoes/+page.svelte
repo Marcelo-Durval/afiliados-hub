@@ -11,19 +11,35 @@
 	let cfg = $state<any>(null);
 	let temSecret = $state(false);
 	let novoSecret = $state('');
+	let temToken = $state(false);
+	let novoToken = $state('');
+	let testandoNtfy = $state(false);
 	let salvando = $state(false);
 	let testando = $state(false);
 	let rodando = $state(false);
 
 	onMount(async () => {
 		cfg = await pb.collection('configuracoes').getFirstListItem('');
-		temSecret = (await api('segredos')).shopee_secret;
+		const seg = await api('segredos');
+		temSecret = seg.shopee_secret;
+		temToken = seg.ntfy_token;
 	});
 
 	async function salvar() {
 		salvando = true;
 		try {
 			const campos = [
+				'auto_ativo',
+				'auto_desconto_min',
+				'auto_comissao_min',
+				'auto_so_queda',
+				'auto_max_dia',
+				'ntfy_ativo',
+				'ntfy_url',
+				'ntfy_topico',
+				'ntfy_whatsapp',
+				'ntfy_erros',
+				'ntfy_vendas',
 				'nome_empresa',
 				'link_base',
 				'shopee_app_id',
@@ -46,6 +62,11 @@
 				dados.envio_pausa_max_seg = dados.envio_pausa_min_seg;
 			cfg = await pb.collection('configuracoes').update(cfg.id, dados);
 			appState.config = cfg;
+			if (novoToken.trim()) {
+				await api('segredos', { ntfy_token: novoToken.trim() });
+				novoToken = '';
+				temToken = true;
+			}
 			if (novoSecret.trim()) {
 				await api('segredos', { shopee_secret: novoSecret.trim() });
 				novoSecret = '';
@@ -56,6 +77,26 @@
 			toast(erroMsg(e), 'error');
 		} finally {
 			salvando = false;
+		}
+	}
+
+	function gerarTopico() {
+		const a = 'abcdefghijkmnpqrstuvwxyz23456789';
+		const buf = new Uint32Array(14);
+		crypto.getRandomValues(buf);
+		cfg.ntfy_topico = 'ofertas-' + Array.from(buf, (n) => a[n % a.length]).join('');
+	}
+
+	async function testarNtfy() {
+		testandoNtfy = true;
+		try {
+			await salvar();
+			await api('ntfy/testar', {});
+			toast('Aviso de teste enviado — confira o app ntfy.', 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			testandoNtfy = false;
 		}
 	}
 
@@ -256,6 +297,103 @@
 				Um envio por vez, com “digitando…” e pausa aleatória entre um e outro — reduz o risco de o
 				WhatsApp bloquear o número.
 			</p>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between">
+				<h2 class="section-title">Modo automático</h2>
+				<label class="flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={cfg.auto_ativo} /> Ligado
+				</label>
+			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				Depois de cada busca automática, as ofertas que passarem nestes filtros e tiverem categoria
+				com canal entram sozinhas na fila do canal da categoria, no próximo horário livre. Sem isso,
+				nada sai sem alguém agendar.
+			</p>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Desconto mínimo (%)">
+					<input class="input" type="number" min="0" max="99" bind:value={cfg.auto_desconto_min} />
+				</Field>
+				<Field label="Comissão mínima (%)">
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="99"
+						step="0.5"
+						bind:value={cfg.auto_comissao_min}
+					/>
+				</Field>
+				<Field label="Máximo por canal por dia">
+					<input class="input" type="number" min="1" max="200" bind:value={cfg.auto_max_dia} />
+				</Field>
+				<label class="mt-6 flex items-center gap-2 text-[13px]">
+					<input type="checkbox" bind:checked={cfg.auto_so_queda} /> Só se o preço caiu
+				</label>
+			</div>
+			<p class="text-[12px] text-fg-dim">
+				Respeita a janela de envio, o intervalo de cada canal e a trava de não repetir oferta.
+			</p>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between">
+				<h2 class="section-title">Avisos no celular (ntfy)</h2>
+				<label class="flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={cfg.ntfy_ativo} /> Ligado
+				</label>
+			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				Instale o app <b>ntfy</b> (Android/iPhone), toque em “+” e assine o mesmo tópico abaixo. No ntfy.sh
+				público, quem souber o tópico lê os avisos — use um nome difícil (botão gerar).
+			</p>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<Field label="Servidor">
+					<input class="input" type="url" bind:value={cfg.ntfy_url} placeholder="https://ntfy.sh" />
+				</Field>
+				<Field label="Tópico">
+					<div class="flex gap-2">
+						<input class="input mono" bind:value={cfg.ntfy_topico} placeholder="ofertas-…" />
+						<button class="btn btn-ghost shrink-0" type="button" onclick={gerarTopico}>
+							Gerar
+						</button>
+					</div>
+				</Field>
+			</div>
+			<Field
+				label="Token (opcional)"
+				hint={temToken
+					? 'Já configurado — preencha só para trocar.'
+					: 'Só para tópico protegido em servidor próprio.'}
+			>
+				<input
+					class="input mono"
+					type="password"
+					bind:value={novoToken}
+					autocomplete="new-password"
+					placeholder={temToken ? '••••••••' : ''}
+				/>
+			</Field>
+			<div class="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+				<label class="flex items-center gap-2">
+					<input type="checkbox" bind:checked={cfg.ntfy_whatsapp} /> WhatsApp caiu / voltou
+				</label>
+				<label class="flex items-center gap-2">
+					<input type="checkbox" bind:checked={cfg.ntfy_erros} /> Post que não saiu e busca com erro
+				</label>
+				<label class="flex items-center gap-2">
+					<input type="checkbox" bind:checked={cfg.ntfy_vendas} /> Vendas novas
+				</label>
+			</div>
+			<button
+				class="btn btn-ghost"
+				disabled={testandoNtfy || !cfg.ntfy_topico}
+				onclick={testarNtfy}
+			>
+				<Icon nome="send" size={15} />
+				{testandoNtfy ? 'Enviando…' : 'Salvar e enviar teste'}
+			</button>
 		</section>
 	</div>
 {/if}

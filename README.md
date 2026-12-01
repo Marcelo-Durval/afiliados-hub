@@ -33,6 +33,14 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Editar texto:** parte do modelo e edita livremente (os campos continuam funcionando).
 - **Gerar com IA:** previsto (botão "em breve") — gera uma vez por produto, com teto mensal e volta ao modelo se falhar.
 
+### Vendas, preço, modo automático e avisos
+
+- **Link de afiliado visível:** na Programação cada post mostra o link de afiliado da Shopee (e o link curto com os cliques), com botão de copiar.
+- **Compras fechadas:** o relatório de conversões da Shopee (`conversionReport`) é lido a cada 2 horas (últimos 30 dias) e no botão _Atualizar vendas_. Cada venda é ligada ao **canal** pelo Sub ID que o próprio sistema põe no link e à **oferta** pelo item. Relatórios mostram vendas, comissão estimada, valor vendido e conversão por canal, e os produtos que mais renderam. Canceladas não entram na soma.
+- **Histórico de preço:** cada mudança de preço vinda da Shopee é guardada (`precos`, 180 dias). A oferta mostra **📉 caiu X%** e **menor preço em 30 dias**; dá para filtrar "Só quedas" e ordenar por maior queda.
+- **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
+- **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
+
 ### Equipe e papéis
 
 | Papel        | Pode                                                                        |
@@ -113,7 +121,7 @@ O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index
 | **Amazon**        | Link = URL + tag de associado; dados e ofertas pela **Creators API** (sucessora da PA-API 5, aposentada em 2026) | Conta no Associados Amazon.com.br (tag) e acesso à Creators API (exige vendas qualificadas) |
 | **Mercado Livre** | Dados pela API de desenvolvedor; o link `meli.la` é colado pelo afiliado (não há API pública de link)            | Programa de Afiliados e Criadores + app em developers.mercadolivre.com.br                   |
 
-Também no roteiro: **compras fechadas** (relatório de conversões da Shopee, por grupo via subId; Amazon/ML por importação do CSV do painel), **texto com IA** (opcional, com teto de custo), Telegram como canal reserva e envio com imagem (o WAHA Core já envia mídia desde a versão 2026.6).
+Também no roteiro: compras fechadas de Amazon/ML (importação do CSV do painel), **texto com IA** (opcional, com teto de custo), Telegram como canal reserva e envio com imagem (o WAHA Core já envia mídia desde a versão 2026.6).
 
 ## Estrutura
 

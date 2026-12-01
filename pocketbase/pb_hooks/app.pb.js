@@ -214,7 +214,7 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 			if (st !== 'enviado') throw new BadRequestError('Só posts já enviados podem ser reenviados.');
 			{
 				const novo = new Record(p.collection());
-				for (const c of ['oferta', 'grupo', 'modelo', 'texto']) novo.set(c, p.get(c));
+				for (const c of ['oferta', 'grupo', 'modelo', 'texto', 'link']) novo.set(c, p.get(c));
 				novo.set('agendado_para', u.dataPB(new Date()));
 				novo.set('status', 'agendado');
 				novo.set('tentativas', 0);
@@ -329,7 +329,7 @@ routerAdd('POST', '/api/app/whatsapp/canal', (e) => {
 routerAdd('GET', '/api/app/segredos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret') });
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token') });
 });
 
 routerAdd('POST', '/api/app/segredos', (e) => {
@@ -340,6 +340,26 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 		u.salvarSegredo(e.app, 'shopee_secret', String(b.shopee_secret || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Secret da Shopee ' + (b.shopee_secret ? 'alterado' : 'removido'), '');
 	}
+	if (b.ntfy_token !== undefined) {
+		u.salvarSegredo(e.app, 'ntfy_token', String(b.ntfy_token || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Token do ntfy ' + (b.ntfy_token ? 'alterado' : 'removido'), '');
+	}
+	return e.json(200, { ok: true });
+});
+
+/** Compras fechadas: busca agora o relatório de conversões (padrão: últimos 30 dias). */
+routerAdd('POST', '/api/app/vendas/sincronizar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const r = require(`${__hooks}/lib/vendas.js`).sincronizar(e.app, u.corpo(e).dias || 30);
+	u.auditar(e.app, user.id, 'vendas.sincronizar', r.mensagem, '');
+	return e.json(200, r);
+});
+
+routerAdd('POST', '/api/app/ntfy/testar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	require(`${__hooks}/lib/ntfy.js`).enviar(e.app, 'teste', 'Teste de aviso', 'Se você recebeu isto, os avisos estão funcionando. 👍', { forcar: true, tags: ['white_check_mark'] });
 	return e.json(200, { ok: true });
 });
 
@@ -387,14 +407,30 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		.bind({ d: desde })
 		.all(topOfertas);
 
-	const porGrupo = arrayOf(new DynamicModel({ id: '', nome: '', cliques: 0, posts: 0 }));
+	const porGrupo = arrayOf(new DynamicModel({ id: '', nome: '', cliques: 0, posts: 0, vendas: 0, comissao: 0 }));
 	e.app
 		.db()
 		.newQuery(
-			"SELECT g.id AS id, g.nome AS nome, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d}) AS posts FROM grupos g WHERE g.ativo = 1 ORDER BY cliques DESC"
+			"SELECT g.id AS id, g.nome AS nome, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d}) AS posts, (SELECT COUNT(*) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS vendas, (SELECT CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS comissao FROM grupos g WHERE g.ativo = 1 ORDER BY comissao DESC, cliques DESC"
 		)
 		.bind({ d: desde })
 		.all(porGrupo);
+
+	const totVendas = new DynamicModel({ qtd: 0, valor: 0, comissao: 0 });
+	e.app
+		.db()
+		.newQuery('SELECT COUNT(*) AS qtd, CAST(ROUND(COALESCE(SUM(valor), 0) * 100) AS INTEGER) AS valor, CAST(ROUND(COALESCE(SUM(comissao), 0) * 100) AS INTEGER) AS comissao FROM vendas WHERE cancelada = 0 AND data_compra >= {:d}')
+		.bind({ d: desde })
+		.one(totVendas);
+
+	const topVendas = arrayOf(new DynamicModel({ nome: '', imagem_url: '', vendas: 0, comissao: 0 }));
+	e.app
+		.db()
+		.newQuery(
+			"SELECT COALESCE(o.titulo, v.item_nome) AS nome, COALESCE(o.imagem_url, '') AS imagem_url, COUNT(*) AS vendas, CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) AS comissao FROM vendas v LEFT JOIN ofertas o ON o.id = v.oferta WHERE v.cancelada = 0 AND v.data_compra >= {:d} GROUP BY v.item_id ORDER BY comissao DESC LIMIT 10"
+		)
+		.bind({ d: desde })
+		.all(topVendas);
 
 	return e.json(200, {
 		dias,
@@ -406,7 +442,12 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		cliques_periodo: cont('cliques', 'created >= {:d}', { d: desde }),
 		cliques_por_dia: porDia,
 		top_ofertas: topOfertas,
-		por_grupo: porGrupo
+		// somas em centavos no SQL (o DynamicModel lê inteiro); aqui voltam para reais
+		por_grupo: porGrupo.map((g) => ({ id: g.id, nome: g.nome, cliques: g.cliques, posts: g.posts, vendas: g.vendas, comissao: g.comissao / 100 })),
+		vendas: { qtd: totVendas.qtd, valor: totVendas.valor / 100, comissao: totVendas.comissao / 100 },
+		top_vendas: topVendas.map((t) => ({ nome: t.nome, imagem_url: t.imagem_url, vendas: t.vendas, comissao: t.comissao / 100 })),
+		vendas_ultima: u.config(e.app).getString('vendas_ultima'),
+		vendas_ultima_msg: u.config(e.app).getString('vendas_ultima_msg')
 	});
 });
 
@@ -478,6 +519,43 @@ cronAdd('app_despacho', '* * * * *', () => {
 	}
 });
 
+cronAdd('app_vendas', '17 */2 * * *', () => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const cfg = u.config($app);
+	if (!cfg.getString('shopee_app_id') || !u.segredo($app, 'shopee_secret')) return;
+	try {
+		const r = require(`${__hooks}/lib/vendas.js`).sincronizar($app, 30);
+		if (r.novas) console.log('[vendas]', r.mensagem);
+	} catch (err) {
+		console.log('[vendas] erro:', err);
+		try {
+			const c = u.config($app);
+			c.set('vendas_ultima_msg', 'Erro: ' + String((err && err.message) || err).slice(0, 500));
+			$app.save(c);
+		} catch (_) {}
+	}
+});
+
+// WhatsApp caiu/voltou → aviso no ntfy (só na mudança de estado)
+cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
+	const u = require(`${__hooks}/lib/util.js`);
+	let st = 'OFFLINE';
+	try {
+		st = require(`${__hooks}/lib/waha.js`).status($app).status;
+	} catch (_) {}
+	const cfg = u.config($app);
+	const antes = cfg.getString('wa_ultimo_status');
+	if (antes === st) return;
+	cfg.set('wa_ultimo_status', st);
+	$app.save(cfg);
+	const ntfy = require(`${__hooks}/lib/ntfy.js`);
+	if (antes === 'WORKING' && st !== 'WORKING') {
+		ntfy.enviar($app, 'whatsapp', 'WhatsApp desconectado', `Status: ${st}. Os posts agendados não saem até reconectar.`, { prioridade: 5, tags: ['rotating_light'], caminho: '/whatsapp' });
+	} else if (st === 'WORKING' && antes && antes !== 'WORKING') {
+		ntfy.enviar($app, 'whatsapp', 'WhatsApp conectado de novo', 'A fila voltou a enviar.', { prioridade: 3, tags: ['white_check_mark'], caminho: '/fila' });
+	}
+});
+
 cronAdd('app_destravar', '*/10 * * * *', () => {
 	try {
 		require(`${__hooks}/lib/fila.js`).destravar($app);
@@ -501,6 +579,7 @@ cronAdd('app_limpeza', '30 4 * * *', () => {
 	try {
 		$app.db().newQuery('DELETE FROM cliques WHERE created < {:d}').bind({ d: u.dataPB(Date.now() - 365 * 86400000) }).execute();
 		$app.db().newQuery('DELETE FROM auditoria WHERE created < {:d}').bind({ d: u.dataPB(Date.now() - 180 * 86400000) }).execute();
+		$app.db().newQuery('DELETE FROM precos WHERE created < {:d}').bind({ d: u.dataPB(Date.now() - 180 * 86400000) }).execute();
 	} catch (err) {
 		console.log('[limpeza] erro:', err);
 	}

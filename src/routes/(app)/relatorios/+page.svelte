@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/pocketbase';
+	import { podeEditar } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
-	import { erroMsg, baixarCsv } from '$lib/format';
+	import { erroMsg, baixarCsv, brl, dataHoraBR } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import StatCard from '$lib/components/ui/StatCard.svelte';
 	import BarChart from '$lib/components/ui/BarChart.svelte';
@@ -12,6 +13,7 @@
 
 	let dias = $state(30);
 	let r = $state<any>(null);
+	let sincronizando = $state(false);
 
 	async function carregar() {
 		try {
@@ -21,6 +23,19 @@
 		}
 	}
 	onMount(carregar);
+
+	async function atualizarVendas() {
+		sincronizando = true;
+		try {
+			const s = await api('vendas/sincronizar', { dias: Math.max(dias, 30) });
+			toast(`Vendas: ${s.mensagem}.`, 'success');
+			await carregar();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			sincronizando = false;
+		}
+	}
 
 	// série diária completa (dias sem clique = 0)
 	const serie = $derived.by(() => {
@@ -43,22 +58,34 @@
 		return { cats, eixo, vals };
 	});
 
+	const pct = (a: number, b: number) =>
+		b ? ((a / b) * 100).toFixed(1).replace('.', ',') + '%' : '—';
+
 	function exportar() {
-		baixarCsv(`grupos-${dias}d.csv`, [
-			['Grupo', 'Posts enviados', 'Cliques', 'Cliques por post'],
+		baixarCsv(`canais-${dias}d.csv`, [
+			[
+				'Canal/grupo',
+				'Posts enviados',
+				'Cliques',
+				'Vendas',
+				'Comissão (R$)',
+				'Conversão (vendas/cliques)'
+			],
 			...r.por_grupo.map((g: any) => [
 				g.nome,
 				g.posts,
 				g.cliques,
-				g.posts ? (g.cliques / g.posts).toFixed(1).replace('.', ',') : '0'
+				g.vendas,
+				g.comissao.toFixed(2).replace('.', ','),
+				pct(g.vendas, g.cliques)
 			])
 		]);
 	}
 </script>
 
-<PageHeader title="Relatórios" subtitle="Cliques nos links enviados (robôs de prévia não contam)">
+<PageHeader title="Relatórios" subtitle="Cliques nos links enviados e compras fechadas pela Shopee">
 	{#snippet actions()}
-		<div class="flex gap-1.5">
+		<div class="flex flex-wrap items-center gap-1.5">
 			{#each [7, 30, 90] as d (d)}
 				<button
 					class="chip {dias === d ? 'on' : ''}"
@@ -70,29 +97,53 @@
 					{d} dias
 				</button>
 			{/each}
+			{#if podeEditar()}
+				<button class="btn btn-ghost btn-sm" disabled={sincronizando} onclick={atualizarVendas}>
+					<Icon nome="refresh" size={13} />
+					{sincronizando ? 'Atualizando…' : 'Atualizar vendas'}
+				</button>
+			{/if}
 		</div>
 	{/snippet}
 </PageHeader>
 
 {#if r}
 	<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-		<StatCard label="Cliques" value={r.cliques_periodo} icon="clique" tone="blue" />
-		<StatCard label="Posts enviados" value={r.enviados_periodo} icon="send" tone="teal" />
 		<StatCard
-			label="Cliques por post"
-			value={r.enviados_periodo
-				? (r.cliques_periodo / r.enviados_periodo).toFixed(1).replace('.', ',')
-				: '—'}
-			icon="chevron"
+			label="Cliques"
+			value={r.cliques_periodo}
+			icon="clique"
+			tone="blue"
+			hint={`${r.enviados_periodo} posts enviados`}
 		/>
 		<StatCard
 			label="Compras fechadas"
-			value="em breve"
+			value={r.vendas.qtd}
 			icon="sacola"
+			tone="teal"
+			hint={`conversão ${pct(r.vendas.qtd, r.cliques_periodo)}`}
+		/>
+		<StatCard
+			label="Comissão"
+			value={brl(r.vendas.comissao)}
+			icon="percent"
+			tone="accent"
+			hint="estimada, sem canceladas"
+		/>
+		<StatCard
+			label="Vendido"
+			value={brl(r.vendas.valor)}
+			icon="loja"
 			tone="yellow"
-			hint="relatório de conversões da Shopee"
+			hint="valor dos produtos"
 		/>
 	</div>
+	<p class="mt-2 text-[12px] text-fg-dim">
+		{#if r.vendas_ultima}Vendas atualizadas em {dataHoraBR(r.vendas_ultima)} ({r.vendas_ultima_msg}).
+			Atualizam sozinhas a cada 2 horas.{:else}As vendas ainda não foram buscadas — clique em
+			“Atualizar vendas”. Depois atualizam sozinhas a cada 2 horas.{/if}
+		A Shopee confirma a comissão só depois da entrega; até lá o valor é estimado.
+	</p>
 
 	<section class="card card-pad mt-4">
 		<h2 class="section-title mb-3">Cliques por dia</h2>
@@ -109,7 +160,7 @@
 					<thead><tr><th>Dia</th><th class="text-right">Cliques</th></tr></thead>
 					<tbody>
 						{#each serie.cats as c, i (c)}<tr>
-								<td>{c}</td><td class="mono text-right">{serie.vals[i]}</td>
+								<td>{c}</td><td class="num text-right">{serie.vals[i]}</td>
 							</tr>{/each}
 					</tbody>
 				</table>
@@ -119,40 +170,65 @@
 		{/if}
 	</section>
 
+	<section class="card mt-4">
+		<div class="flex items-center border-b border-line-soft px-5 py-3.5">
+			<h2 class="section-title">Por canal / grupo</h2>
+			{#if r.por_grupo.length}<button class="btn btn-ghost btn-sm ml-auto" onclick={exportar}>
+					CSV
+				</button>{/if}
+		</div>
+		{#if !r.por_grupo.length}
+			<EmptyState icon="whatsapp" title="Nenhum canal ativo" />
+		{:else}
+			<div class="overflow-x-auto">
+				<table class="table text-[13px]">
+					<thead>
+						<tr>
+							<th>Canal/grupo</th><th class="text-right">Posts</th><th class="text-right">
+								Cliques
+							</th><th class="text-right">Vendas</th><th class="text-right">Comissão</th><th
+								class="text-right"
+							>
+								Conversão
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each r.por_grupo as g (g.id)}
+							<tr>
+								<td class="max-w-[220px] truncate">{g.nome}</td>
+								<td class="num text-right">{g.posts}</td>
+								<td class="num text-right">{g.cliques}</td>
+								<td class="num text-right">{g.vendas}</td>
+								<td class="num text-right">{brl(g.comissao)}</td>
+								<td class="num text-right">{pct(g.vendas, g.cliques)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
+
 	<div class="mt-4 grid gap-4 lg:grid-cols-2">
 		<section class="card">
-			<div class="flex items-center border-b border-line-soft px-5 py-3.5">
-				<h2 class="section-title">Por grupo</h2>
-				{#if r.por_grupo.length}<button class="btn btn-ghost btn-sm ml-auto" onclick={exportar}>
-						CSV
-					</button>{/if}
+			<div class="border-b border-line-soft px-5 py-3.5">
+				<h2 class="section-title">Produtos que mais renderam</h2>
 			</div>
-			{#if !r.por_grupo.length}
-				<EmptyState icon="whatsapp" title="Nenhum grupo ativo" />
+			{#if !r.top_vendas.length}
+				<EmptyState icon="sacola" title="Nenhuma venda no período" />
 			{:else}
-				<div class="overflow-x-auto">
-					<table class="table text-[13px]">
-						<thead>
-							<tr>
-								<th>Grupo</th><th class="text-right">Posts</th><th class="text-right">
-									Cliques
-								</th><th class="text-right">Por post</th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each r.por_grupo as g (g.id)}
-								<tr>
-									<td class="max-w-[200px] truncate">{g.nome}</td>
-									<td class="mono text-right">{g.posts}</td>
-									<td class="mono text-right">{g.cliques}</td>
-									<td class="mono text-right">
-										{g.posts ? (g.cliques / g.posts).toFixed(1).replace('.', ',') : '—'}
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-				</div>
+				<ul class="divide-y divide-[var(--border-soft)]">
+					{#each r.top_vendas as v, i (v.nome + i)}
+						<li class="flex items-center gap-3 px-5 py-2.5">
+							<span class="num w-5 text-[12px] text-fg-dim">{i + 1}</span>
+							<Thumb src={v.imagem_url} class="h-9 w-9 shrink-0 rounded-lg object-cover" />
+							<span class="min-w-0 flex-1 truncate text-[13px]">{v.nome}</span>
+							<span class="num text-right text-[12.5px] text-fg-dim">{v.vendas} venda(s)</span>
+							<span class="num w-24 text-right text-[13px] font-semibold">{brl(v.comissao)}</span>
+						</li>
+					{/each}
+				</ul>
 			{/if}
 		</section>
 		<section class="card">
@@ -165,13 +241,10 @@
 				<ul class="divide-y divide-[var(--border-soft)]">
 					{#each r.top_ofertas as o, i (o.id)}
 						<li class="flex items-center gap-3 px-5 py-2.5">
-							<span class="mono w-5 text-[12px] text-fg-dim">{i + 1}</span>
-							{#if o.imagem_url}<Thumb
-									src={o.imagem_url}
-									class="h-9 w-9 shrink-0 rounded-lg object-cover"
-								/>{/if}
+							<span class="num w-5 text-[12px] text-fg-dim">{i + 1}</span>
+							<Thumb src={o.imagem_url} class="h-9 w-9 shrink-0 rounded-lg object-cover" />
 							<span class="min-w-0 flex-1 truncate text-[13px]">{o.titulo}</span>
-							<span class="mono text-[13px] font-bold">{o.total}</span>
+							<span class="num text-[13px] font-semibold">{o.total}</span>
 						</li>
 					{/each}
 				</ul>
@@ -181,8 +254,8 @@
 
 	<p class="mt-4 flex items-start gap-2 text-[12.5px] text-fg-dim">
 		<Icon nome="info" size={14} class="mt-0.5 shrink-0" />
-		Cada grupo recebe um link de afiliado com identificação própria (subId), então as vendas da Shopee
-		já ficam separadas por grupo no painel de afiliados — e vão aparecer aqui quando o relatório de conversões
-		for ligado.
+		Cada canal recebe um link de afiliado com identificação própria (Sub ID). É assim que a venda é atribuída
+		ao canal certo — vendas sem Sub ID do sistema (ex.: link gerado fora do painel) entram no total, mas
+		sem canal.
 	</p>
 {/if}

@@ -28,6 +28,7 @@ function rodar(app, forcar) {
 	let novas = 0;
 	let atualizadas = 0;
 	const erros = [];
+	const ids = [];
 	for (const palavra of palavras) {
 		try {
 			const r = plat.buscarOfertas(app, { palavra: palavra, ordem: cfg.getString('busca_ordem'), limite: 30 });
@@ -39,17 +40,30 @@ function rodar(app, forcar) {
 			);
 			novas += g.novas;
 			atualizadas += g.atualizadas;
+			for (const id of g.ids) ids.push(id);
 		} catch (err) {
 			erros.push(`${palavra || '(destaques)'}: ${err.message || err}`);
 		}
 		sleep(800); // gentil com a API
 	}
-	const mensagem = `${novas} nova(s), ${atualizadas} atualizada(s)` + (erros.length ? ` · erros: ${erros.join('; ')}` : '');
+	let agendados = 0;
+	try {
+		agendados = require(`${__hooks}/lib/auto.js`).rodar(app, ids).agendados;
+	} catch (err) {
+		erros.push(`modo automático: ${err.message || err}`);
+	}
+	const mensagem =
+		`${novas} nova(s), ${atualizadas} atualizada(s)` +
+		(agendados ? ` · ${agendados} agendada(s) automaticamente` : '') +
+		(erros.length ? ` · erros: ${erros.join('; ')}` : '');
+	if (erros.length && !forcar) {
+		require(`${__hooks}/lib/ntfy.js`).enviar(app, 'erros', 'Busca automática com erro', erros.join('\n').slice(0, 1000), { prioridade: 3, tags: ['warning'], caminho: '/configuracoes' });
+	}
 	const fresh = u.config(app);
 	fresh.set('busca_ultima', u.dataPB(new Date()));
 	fresh.set('busca_ultima_msg', mensagem.slice(0, 2000));
 	app.save(fresh);
-	return { rodou: true, novas, atualizadas, erros, mensagem };
+	return { rodou: true, novas, atualizadas, agendados, erros, mensagem };
 }
 
 module.exports = { rodar };

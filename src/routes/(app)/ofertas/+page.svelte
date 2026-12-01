@@ -24,6 +24,7 @@
 	let categoria = $state('');
 	let texto = $state('');
 	let ordem = $state('-created');
+	let soQuedas = $state(false);
 
 	let link = $state('');
 	let importando = $state(false);
@@ -45,6 +46,7 @@
 	function filtro() {
 		const f: string[] = [];
 		if (status) f.push(pb.filter('status = {:s}', { s: status }));
+		if (soQuedas) f.push('queda_pct > 0');
 		if (categoria === '_sem') f.push("categoria = ''");
 		else if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));
 		if (texto.trim()) f.push(pb.filter('(titulo ~ {:t} || loja ~ {:t})', { t: texto.trim() }));
@@ -234,6 +236,16 @@
 				{l}
 			</button>
 		{/each}
+		<button
+			class="chip {soQuedas ? 'on' : ''}"
+			title="Só ofertas cujo preço caiu desde a última vez que o sistema viu"
+			onclick={() => {
+				soQuedas = !soQuedas;
+				carregar(1);
+			}}
+		>
+			📉 Só quedas
+		</button>
 	</div>
 	<div class="flex flex-1 flex-col gap-2 sm:flex-row lg:justify-end">
 		<input
@@ -250,6 +262,7 @@
 		<select class="input sm:max-w-48" bind:value={ordem} onchange={() => carregar(1)}>
 			<option value="-created">Mais recentes</option>
 			<option value="-desconto">Maior desconto</option>
+			<option value="-queda_pct">Maior queda de preço</option>
 			<option value="-comissao_taxa">Maior comissão</option>
 			<option value="-vendas">Mais vendidas</option>
 			<option value="preco">Menor preço</option>
@@ -306,6 +319,19 @@
 								comissão {o.comissao_taxa}%{#if o.comissao_valor}
 									({brl(o.comissao_valor)}){/if}
 							</span>
+							{#if o.queda_pct > 0}
+								<span class="font-semibold text-teal-text" title={`Antes ${brl(o.preco_anterior)}`}>
+									📉 caiu {String(o.queda_pct).replace('.', ',')}%
+								</span>
+							{/if}
+							{#if o.menor_preco_30d > 0 && o.preco <= o.menor_preco_30d && o.preco_anterior > 0}
+								<span
+									class="text-fg-dim"
+									title="Menor preço visto pelo sistema nos últimos 30 dias"
+								>
+									· menor preço em 30 dias
+								</span>
+							{/if}
 						</div>
 					</div>
 				</div>

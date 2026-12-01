@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 const PORTA = Number(process.env.MOCK_PORT || 8787);
 const APP_ID = '123';
 const SECRET = 'segredo';
-export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0 };
+export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0, precoFone: '59.9', subIdVenda: '', ntfy: [] };
 
 const produtos = [
 	{ itemId: 22334455667, shopId: 111222, productName: 'Fone Bluetooth TWS com Case', shopName: 'Loja Som', imageUrl: 'https://cf.shopee.com.br/file/fone.jpg', productLink: 'https://shopee.com.br/product/111222/22334455667', offerLink: 'https://s.shopee.com.br/longo1', priceMin: '59.9', priceMax: '59.9', priceDiscountRate: 40, commissionRate: '0.08', commission: '4.79', sales: 1520, ratingStar: '4.8' },
@@ -36,8 +36,18 @@ function shopee(req, res, corpo) {
 		const sub = /subIds: \["([^"]+)"/.exec(query);
 		return json(res, 200, { data: { generateShortLink: { shortLink: `https://s.shopee.com.br/af${sub ? sub[1] : ''}` } } });
 	}
+	if (query.includes('conversionReport')) {
+		const nodes = estado.subIdVenda
+			? [
+					{ purchaseTime: Math.floor(Date.now() / 1000) - 3600, clickTime: Math.floor(Date.now() / 1000) - 7200, conversionId: 9001, totalCommission: '4.79', utmContent: `${estado.subIdVenda}----`, orders: [{ orderId: 'PED1', orderStatus: 'PENDING', items: [{ itemId: 22334455667, itemName: 'Fone Bluetooth TWS com Case', itemPrice: '59.9', qty: 1, itemTotalCommission: '4.79' }] }] },
+					{ purchaseTime: Math.floor(Date.now() / 1000) - 1800, clickTime: Math.floor(Date.now() / 1000) - 3000, conversionId: 9002, totalCommission: '0', utmContent: 'outro', orders: [{ orderId: 'PED2', orderStatus: 'CANCELLED', items: [{ itemId: 99887766554, itemName: 'Panela', itemPrice: '299', qty: 1, itemTotalCommission: '14.95' }] }] }
+				]
+			: [];
+		return json(res, 200, { data: { conversionReport: { nodes, pageInfo: { hasNextPage: false, scrollId: '' } } } });
+	}
 	if (query.includes('productOfferV2')) {
 		const item = /itemId: (\d+)/.exec(query);
+		produtos[0].priceMin = estado.precoFone;
 		const nodes = item ? produtos.filter((p) => String(p.itemId) === item[1]) : produtos;
 		return json(res, 200, { data: { productOfferV2: { nodes, pageInfo: { page: 1, limit: 30, hasNextPage: false } } } });
 	}
@@ -83,6 +93,10 @@ export function iniciar() {
 				return json(res, 200, estado);
 			}
 			if (req.url === '/graphql') return shopee(req, res, corpo);
+			if (req.url === '/ntfy' || req.url === '/ntfy/') {
+				estado.ntfy.push({ auth: req.headers['authorization'] || '', ...JSON.parse(corpo || '{}') });
+				return json(res, 200, { id: 'x' });
+			}
 			return waha(req, res, corpo);
 		});
 	});

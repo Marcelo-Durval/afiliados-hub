@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
 	import { appState, ehDono } from '$lib/state.svelte';
-	import { dataHoraBR, quando, erroMsg } from '$lib/format';
+	import { dataHoraBR, quando, erroMsg, brl } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import StatCard from '$lib/components/ui/StatCard.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
@@ -96,6 +96,9 @@
 	<StatCard
 		label="Cliques (7 dias)"
 		value={resumo?.cliques_periodo ?? '—'}
+		hint={resumo
+			? `${resumo.vendas.qtd} venda(s) · ${brl(resumo.vendas.comissao)} de comissão`
+			: ''}
 		icon="clique"
 		tone="blue"
 		href="/relatorios"

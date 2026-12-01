@@ -107,7 +107,7 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 	assert.equal(u.status, 200, u.txt);
 	assert.equal((await req('POST', '/api/app/segredos', { shopee_secret: 'segredo' }, dono)).status, 200);
 	const st = await req('GET', '/api/app/segredos', null, dono);
-	assert.deepEqual(st.json, { shopee_secret: true });
+	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false });
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
 	assert.ok(lista.status === 403 || (lista.json.items || []).length === 0, 'segredos não podem vazar');
 	const t = await req('POST', '/api/app/plataformas/shopee/testar', null, dono);
@@ -289,6 +289,73 @@ await passo('robô de prévia recebe título/foto e não conta clique; pessoa é
 	assert.equal(resumo.json.cliques_periodo, 1);
 	assert.equal(resumo.json.top_ofertas[0].total, 1);
 	assert.equal((await req('GET', '/r/naoexiste')).status, 404);
+});
+
+await passo('post guarda o link de afiliado (para mostrar e copiar na Programação)', async () => {
+	const p = (await req('GET', `/api/collections/posts/records/${postId}?expand=link`, null, dono)).json;
+	assert.match(p.expand.link.destino, /^https:\/\/s\.shopee\.com\.br\/afg/);
+	assert.ok(p.texto.includes(`/r/${p.expand.link.codigo}`));
+});
+
+await passo('histórico de preço: queda e menor preço em 30 dias', async () => {
+	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ precoFone: '49.9' }) });
+	assert.equal((await req('POST', `/api/app/ofertas/${ofertaId}/atualizar`, {}, dono)).status, 200);
+	const o = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono)).json;
+	assert.equal(o.preco, 49.9);
+	assert.equal(o.preco_anterior, 59.9);
+	assert.equal(o.queda_pct, 16.7);
+	assert.equal(o.menor_preco_30d, 49.9);
+	const h = (await req('GET', `/api/collections/precos/records?filter=${encodeURIComponent(`oferta="${ofertaId}"`)}`, null, dono)).json;
+	assert.equal(h.totalItems, 2);
+	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ precoFone: '59.9' }) });
+});
+
+await passo('modo automático: oferta classificada entra sozinha na fila do canal da categoria', async () => {
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { auto_ativo: true, auto_desconto_min: 5, busca_desconto_min: 0, busca_palavras: '' }, dono);
+	const lar = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Lar"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/categorias/records/${lar.id}`, { destinos: [grupoVip.id] }, dono);
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/ofertas/records/${panela.id}`, { categoria: lar.id }, dono);
+	const r = await req('POST', '/api/app/busca-automatica/rodar', {}, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.agendados, 1, 'panela vai para o canal da Lar; o fone já saiu no canal da Tech hoje (trava)');
+	const auto = (await req('GET', '/api/collections/posts/records?filter=' + encodeURIComponent(`oferta="${panela.id}"`), null, dono)).json.items[0];
+	assert.equal(auto.grupo, grupoVip.id);
+	assert.equal(auto.criado_por, '');
+	await req('POST', `/api/app/posts/${auto.id}/acao`, { acao: 'cancelar' }, dono);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { auto_ativo: false }, dono);
+});
+
+await passo('compras fechadas: relatório de conversões por canal (Sub ID) + aviso ntfy', async () => {
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ntfy_ativo: true, ntfy_url: 'http://127.0.0.1:8787/ntfy', ntfy_topico: 'ofertas-teste' }, dono);
+	await req('POST', '/api/app/segredos', { ntfy_token: 'tk_123' }, dono);
+	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ subIdVenda: 'g' + canalId, ntfy: [] }) });
+	const r = await req('POST', '/api/app/vendas/sincronizar', { dias: 30 }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.novas, 2);
+	const vs = (await req('GET', '/api/collections/vendas/records?sort=pedido_id', null, dono)).json.items;
+	assert.equal(vs[0].grupo, canalId, 'venda ligada ao canal pelo Sub ID');
+	assert.equal(vs[0].oferta, ofertaId, 'e à oferta pelo item');
+	assert.equal(vs[0].comissao, 4.79);
+	assert.equal(vs[1].cancelada, true);
+	const de2 = await req('POST', '/api/app/vendas/sincronizar', { dias: 30 }, dono);
+	assert.equal(de2.json.novas, 0, 'sincronizar de novo não duplica');
+	const rr = await req('GET', '/api/app/resumo?dias=30', null, dono);
+	assert.equal(rr.status, 200, rr.txt);
+	const resumo = rr.json;
+	assert.equal(resumo.vendas.qtd, 1);
+	assert.equal(resumo.vendas.comissao, 4.79);
+	assert.equal(resumo.por_grupo.find((g) => g.id === canalId).comissao, 4.79);
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.equal(est.ntfy.length, 1);
+	assert.match(est.ntfy[0].title, /venda/);
+	assert.equal(est.ntfy[0].topic, 'ofertas-teste');
+	assert.equal(est.ntfy[0].auth, 'Bearer tk_123');
+	assert.equal((await req('POST', '/api/app/ntfy/testar', {}, dono)).status, 200);
+	const est2 = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.match(est2.ntfy[1].title, /Teste de aviso/);
 });
 
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {

@@ -8,6 +8,8 @@
 
 	const ROTULOS: Record<string, string> = {
 		'post.agendar': 'Agendou',
+		'post.agendar_auto': 'Modo automático agendou',
+		'vendas.sincronizar': 'Atualizou vendas',
 		'post.editar': 'Editou post',
 		'post.cancelar': 'Cancelou post',
 		'post.agora': 'Mandou enviar agora',

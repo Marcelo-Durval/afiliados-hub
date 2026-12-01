@@ -176,6 +176,43 @@ function importarPorLink(app, url) {
 	return produto(app, ids.itemId, ids.shopId);
 }
 
+/**
+ * Relatório de conversões (compras feitas pelos links do afiliado) entre duas
+ * datas (unix, segundos). Paginado por scrollId. Devolve { itens, temMais, scrollId },
+ * um item por produto de cada pedido.
+ */
+function conversoes(app, inicio, fim, scrollId) {
+	const args = [`purchaseTimeStart: ${Math.floor(inicio)}`, `purchaseTimeEnd: ${Math.floor(fim)}`, 'limit: 100'];
+	if (scrollId) args.push(`scrollId: ${JSON.stringify(scrollId)}`);
+	const data = graphql(
+		app,
+		`{ conversionReport(${args.join(', ')}) { nodes { purchaseTime clickTime conversionId totalCommission utmContent orders { orderId orderStatus items { itemId itemName itemPrice qty itemTotalCommission } } } pageInfo { hasNextPage scrollId } } }`
+	);
+	const conn = data.conversionReport || {};
+	const itens = [];
+	for (const n of conn.nodes || []) {
+		for (const o of n.orders || []) {
+			for (const it of o.items || []) {
+				itens.push({
+					conversao_id: String(n.conversionId || ''),
+					pedido_id: String(o.orderId || ''),
+					status: String(o.orderStatus || ''),
+					data_compra: n.purchaseTime ? Number(n.purchaseTime) * 1000 : 0,
+					data_clique: n.clickTime ? Number(n.clickTime) * 1000 : 0,
+					item_id: String(it.itemId || ''),
+					item_nome: String(it.itemName || ''),
+					qtd: num(it.qty) || 1,
+					valor: Math.round(num(it.itemPrice) * (num(it.qty) || 1) * 100) / 100,
+					comissao: num(it.itemTotalCommission),
+					sub_id: String(n.utmContent || '')
+				});
+			}
+		}
+	}
+	const pi = conn.pageInfo || {};
+	return { itens, temMais: !!pi.hasNextPage, scrollId: pi.scrollId || '' };
+}
+
 /** Teste rápido das credenciais. */
 function testar(app) {
 	const r = buscarOfertas(app, { palavra: 'fone', limite: 1 });
@@ -193,5 +230,6 @@ module.exports = {
 	produto,
 	importarPorLink,
 	gerarLinkAfiliado,
+	conversoes,
 	testar
 };
