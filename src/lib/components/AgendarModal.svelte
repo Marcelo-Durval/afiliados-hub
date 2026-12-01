@@ -29,6 +29,8 @@
 	let dataHora = $state(paraInputLocal());
 	let descricao = $state('');
 	let cupom = $state('');
+	let parcelas = $state(0);
+	let semJuros = $state(true);
 	let categoria = $state('');
 	let enviando = $state(false);
 	let ocupadoPor = $state('');
@@ -36,6 +38,7 @@
 	let carregado = $state('');
 
 	const CAMPOS = [
+		'parcelamento',
 		'titulo',
 		'descricao_curta',
 		'preco',
@@ -60,6 +63,8 @@
 	async function iniciar() {
 		descricao = oferta.descricao_curta || '';
 		cupom = oferta.cupom || '';
+		parcelas = oferta.parcelas || 0;
+		semJuros = oferta.parcelas ? !!oferta.parcela_sem_juros : true;
 		categoria = oferta.categoria || '';
 		avisos = [];
 		ocupadoPor = '';
@@ -89,12 +94,18 @@
 		if (
 			descricao === (oferta.descricao_curta || '') &&
 			cupom === (oferta.cupom || '') &&
-			categoria === (oferta.categoria || '')
+			categoria === (oferta.categoria || '') &&
+			Number(parcelas || 0) === Number(oferta.parcelas || 0) &&
+			semJuros === !!oferta.parcela_sem_juros
 		)
 			return;
-		const r = await pb
-			.collection('ofertas')
-			.update(oferta.id, { descricao_curta: descricao, cupom, categoria });
+		const r = await pb.collection('ofertas').update(oferta.id, {
+			descricao_curta: descricao,
+			cupom,
+			categoria,
+			parcelas: Number(parcelas || 0),
+			parcela_sem_juros: semJuros
+		});
 		Object.assign(oferta, r);
 	}
 
@@ -215,6 +226,24 @@
 						oninput={agendarPrevia}
 					/>
 				</Field>
+				<div class="grid grid-cols-2 gap-3">
+					<Field label="Parcelamento" hint="Ex.: 10 = “10x de R$ …”. 0 = sem parcelamento.">
+						<div class="flex items-center gap-2">
+							<input
+								class="input w-20"
+								type="number"
+								min="0"
+								max="24"
+								bind:value={parcelas}
+								oninput={agendarPrevia}
+							/>
+							<span class="text-[13px] text-fg-dim">x</span>
+						</div>
+					</Field>
+					<label class="mt-6 flex items-center gap-2 text-[13px]">
+						<input type="checkbox" bind:checked={semJuros} onchange={agendarPrevia} /> sem juros
+					</label>
+				</div>
 				<div class="grid grid-cols-2 gap-3">
 					<Field label="Cupom">
 						<input

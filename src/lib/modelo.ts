@@ -14,6 +14,8 @@ export const CAMPOS: { nome: string; descricao: string }[] = [
 	{ nome: 'plataforma', descricao: 'Shopee, Amazon…' },
 	{ nome: 'vendas', descricao: 'Quantidade vendida' },
 	{ nome: 'avaliacao', descricao: 'Nota (ex.: 4,8)' },
+	{ nome: 'parcelamento', descricao: 'Ex.: 10x de R$ 29,90 sem juros (se informado)' },
+	{ nome: 'pagamento', descricao: 'Parcelamento, ou o preço à vista se não houver' },
 	{ nome: 'link', descricao: 'Link com rastreio de cliques' }
 ];
 
@@ -28,19 +30,35 @@ export const EXEMPLO: Record<string, string> = {
 	plataforma: 'Shopee',
 	vendas: '1520',
 	avaliacao: '4,8',
+	parcelamento: '10x de R$ 5,99 sem juros',
+	pagamento: '10x de R$ 5,99 sem juros',
 	link: 'https://seu.link/r/AbC123x'
 };
 
+function preencher(trecho: string, vars: Record<string, string>) {
+	let vazio = false;
+	const texto = trecho.replace(/\{([a-z_]+)\}/g, (m, nome) => {
+		if (!(nome in vars)) return m;
+		if (!vars[nome]) vazio = true;
+		return vars[nome];
+	});
+	return { texto, vazio };
+}
+
+/** [[ trecho ]] opcional some sozinho ([[a||b]] = alternativas); fora dele, campo vazio derruba a linha. */
 export function renderizar(texto: string, vars: Record<string, string>): string {
 	const saida: string[] = [];
 	for (const linha of String(texto || '').split('\n')) {
-		let vazia = false;
-		const nova = linha.replace(/\{([a-z_]+)\}/g, (m, nome) => {
-			if (!(nome in vars)) return m;
-			if (!vars[nome]) vazia = true;
-			return vars[nome];
+		const sem = linha.replace(/\[\[([\s\S]*?)\]\]/g, (_, dentro) => {
+			// [[a||b]]: usa a primeira alternativa com todos os campos preenchidos
+			for (const alt of String(dentro).split('||')) {
+				const r = preencher(alt, vars);
+				if (!r.vazio) return r.texto;
+			}
+			return '';
 		});
-		if (!vazia) saida.push(nova);
+		const r = preencher(sem, vars);
+		if (!r.vazio && !(linha.trim() && !r.texto.trim())) saida.push(r.texto);
 	}
 	return saida
 		.join('\n')

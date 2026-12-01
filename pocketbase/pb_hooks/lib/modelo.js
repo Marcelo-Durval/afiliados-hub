@@ -21,6 +21,8 @@ const CAMPOS = [
 	'vendas',
 	'avaliacao',
 	'plataforma',
+	'parcelamento',
+	'pagamento',
 	'link'
 ];
 
@@ -50,22 +52,50 @@ function variaveis(o, link) {
 		vendas: Number(o.vendas || 0) > 0 ? String(o.vendas) : '',
 		avaliacao: Number(o.avaliacao || 0) > 0 ? Number(o.avaliacao).toFixed(1).replace('.', ',') : '',
 		plataforma: NOME_PLATAFORMA[o.plataforma] || '',
+		parcelamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros),
+		pagamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros) || (preco > 0 ? brl(preco) + ' à vista' : ''),
 		link: String(link || '')
 	};
 }
 
+/** "10x de R$ 29,90 sem juros" (vazio sem parcelamento informado). */
+function parcelamento(preco, parcelas, semJuros) {
+	const n = Math.floor(Number(parcelas || 0));
+	if (n < 2 || !(Number(preco) > 0)) return '';
+	return `${n}x de ${brl(Math.ceil((Number(preco) / n) * 100) / 100)}${semJuros ? ' sem juros' : ''}`;
+}
+
+/** Troca os {campos} de um trecho; diz se algum campo conhecido estava vazio. */
+function preencher(trecho, vars) {
+	let vazio = false;
+	const texto = trecho.replace(/\{([a-z_]+)\}/g, (m, nome) => {
+		if (!(nome in vars)) return m;
+		if (!vars[nome]) vazio = true;
+		return vars[nome];
+	});
+	return { texto, vazio };
+}
+
+/**
+ * Regras: [[ trecho ]] é opcional — some só o trecho se um campo dele estiver vazio;
+ * [[ a || b ]] usa a primeira alternativa completa (ex.: [[{parcelamento}||{preco} à vista]])
+ * (ex.: "por {preco}[[ (ou *{parcelamento}*)]]"). Fora dos [[ ]], campo vazio
+ * derruba a linha inteira (ex.: "🎟️ Cupom: {cupom}").
+ */
 function renderizar(texto, vars) {
 	const linhas = String(texto || '').split('\n');
 	const saida = [];
 	for (const linha of linhas) {
-		let vazia = false;
-		const nova = linha.replace(/\{([a-z_]+)\}/g, (m, nome) => {
-			if (!(nome in vars)) return m;
-			const v = vars[nome];
-			if (!v) vazia = true;
-			return v;
+		const semOpcionais = linha.replace(/\[\[([\s\S]*?)\]\]/g, (m, dentro) => {
+			// [[a||b]]: usa a primeira alternativa com todos os campos preenchidos
+			for (const alt of String(dentro).split('||')) {
+				const r = preencher(alt, vars);
+				if (!r.vazio) return r.texto;
+			}
+			return '';
 		});
-		if (!vazia) saida.push(nova);
+		const r = preencher(semOpcionais, vars);
+		if (!r.vazio && !(linha.trim() && !r.texto.trim())) saida.push(r.texto);
 	}
 	// junta linhas em branco repetidas (sobram quando somem linhas do meio)
 	return saida
@@ -94,7 +124,9 @@ function ofertaParaObjeto(rec) {
 		comissao_taxa: rec.getFloat('comissao_taxa'),
 		vendas: rec.getInt('vendas'),
 		avaliacao: rec.getFloat('avaliacao'),
-		plataforma: rec.getString('plataforma')
+		plataforma: rec.getString('plataforma'),
+		parcelas: rec.getInt('parcelas'),
+		parcela_sem_juros: rec.getBool('parcela_sem_juros')
 	};
 }
 

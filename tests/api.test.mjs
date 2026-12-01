@@ -124,7 +124,7 @@ await passo('busca grava só ofertas acima do desconto mínimo', async () => {
 	assert.equal(of.preco, 59.9);
 	assert.equal(of.preco_de, 99.83);
 	assert.equal(of.comissao_taxa, 8);
-	assert.equal(of.expand?.categoria?.nome, 'Eletrônicos', 'categoria automática por palavra-chave');
+	assert.equal(of.expand?.categoria?.nome, 'Tech', 'categoria automática por palavra-chave');
 	ofertaId = of.id;
 });
 
@@ -165,13 +165,25 @@ await passo('canal entra pelo link de convite (só se a conta for dona/admin)', 
 	assert.equal((await req('POST', '/api/app/whatsapp/canal', { link: 'qualquer coisa ;)' }, dono)).status, 400);
 });
 
-await passo('prévia usa o modelo padrão e some com a linha do cupom vazio', async () => {
+await passo('modelos do afiliado: trechos opcionais [[…]] e alternativas [[a||b]]', async () => {
 	const r = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 0 }, dono);
 	assert.equal(r.status, 200, r.txt);
-	assert.match(r.json.texto, /\*Fone Bluetooth TWS com Case\*/);
-	assert.match(r.json.texto, /R\$ 59,90/);
-	assert.match(r.json.texto, /40% OFF/);
-	assert.doesNotMatch(r.json.texto, /Cupom/);
+	// modelo padrão "Sortear entre todos", variação 0 = "Baixou muito"
+	assert.match(r.json.texto, /^📉 BAIXOU MUITO/);
+	assert.match(r.json.texto, /✨ \*Fone Bluetooth TWS com Case\*/);
+	assert.match(r.json.texto, /💰 \*De ~R\$ 99,83~ por R\$ 59,90\*\n/, 'sem parcelamento o "(ou …)" some e a linha fica');
+	assert.doesNotMatch(r.json.texto, /\[\[|\]\]|\{/);
+	// com parcelamento o trecho opcional aparece; [[a||b]] escolhe a alternativa completa
+	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { parcelas: 10, parcela_sem_juros: true }, dono);
+	const p2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 0 }, dono);
+	assert.match(p2.json.texto, /por R\$ 59,90\* \(ou \*10x de R\$ 5,99 sem juros\*\)/);
+	const camp = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 5 }, dono);
+	assert.match(camp.json.texto, /💳 \*Parcele em 10x de R\$ 5,99 sem juros\*/);
+	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { parcelas: 0 }, dono);
+	const camp2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 5 }, dono);
+	assert.match(camp2.json.texto, /💳 \*Por R\$ 59,90 à vista\*/);
+	const garimpo = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, variacao: 2 }, dono);
+	assert.doesNotMatch(garimpo.json.texto, /cupom \*/, 'sem cupom a linha do cupom some');
 	assert.doesNotMatch(r.json.texto, /\{/);
 });
 
@@ -193,7 +205,7 @@ await passo('agendar no próximo horário respeita intervalo por grupo', async (
 await passo('categoria decide o canal: agendar sem escolher grupo vai para o canal da categoria', async () => {
 	const of = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono)).json;
 	const cat = (await req('GET', `/api/collections/categorias/records/${of.categoria}`, null, dono)).json;
-	assert.equal(cat.nome, 'Eletrônicos');
+	assert.equal(cat.nome, 'Tech');
 	// categoria sem canal → erro claro
 	const sem = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, forcar: true }, dono);
 	assert.equal(sem.status, 400);

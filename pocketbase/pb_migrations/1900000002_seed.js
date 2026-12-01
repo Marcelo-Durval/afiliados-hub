@@ -5,7 +5,7 @@
  * - o primeiro login (papel "dono"), vindo de HUB_ADMIN_EMAIL/HUB_ADMIN_PASSWORD
  *   (o SaaS Hub preenche na venda) — em desenvolvimento, dono@afiliados.local / teste1234;
  * - a configuração (singleton) com valores padrão seguros;
- * - categorias e modelos de post prontos para usar.
+ * - as categorias (Tech, Lar, Kids) e os modelos de post do afiliado.
  */
 migrate(
 	(app) => {
@@ -42,14 +42,12 @@ migrate(
 		config.set('waha_sessao', 'default');
 		app.save(config);
 
+		// categorias do afiliado (o canal de cada uma é escolhido na tela Categorias e canais)
 		const cats = app.findCollectionByNameOrId('categorias');
 		const iniciais = [
-			['Casa e cozinha', 'panela, cozinha, organizador, cama, banho, decoração, utensílio'],
-			['Eletrônicos', 'fone, carregador, celular, smartwatch, caixa de som, cabo, mouse, teclado'],
-			['Moda', 'camiseta, tênis, vestido, bolsa, calça, relógio, óculos'],
-			['Beleza', 'perfume, maquiagem, skincare, shampoo, creme, secador'],
-			['Infantil', 'brinquedo, bebê, infantil, criança'],
-			['Esporte', 'academia, garrafa, bicicleta, fitness, corrida']
+			['Tech', 'fone, headset, carregador, celular, smartphone, smartwatch, relogio inteligente, caixa de som, bluetooth, cabo usb, mouse, teclado, notebook, tablet, monitor, ssd, pendrive, power bank, camera, gamer, smart tv, alexa, echo dot, roteador'],
+			['Lar', 'panela, cozinha, air fryer, fritadeira, liquidificador, batedeira, organizador, cama, banho, toalha, lencol, travesseiro, decoracao, utensilio, aspirador, mop, limpeza, cafeteira, pote, tapete, cortina, luminaria, ventilador, jogo de pratos'],
+			['Kids', 'brinquedo, infantil, crianca, bebe, kids, boneca, carrinho de controle, lego, blocos de montar, mamadeira, fralda, pelucia, quebra-cabeca, escolar, mochila infantil']
 		];
 		for (const [nome, palavras] of iniciais) {
 			const c = new Record(cats);
@@ -58,29 +56,114 @@ migrate(
 			app.save(c);
 		}
 
+		// modelos do afiliado. [[a||b]] = trecho opcional/alternativo (some se faltar o dado)
+		const RODAPE = (t) => `_${t}_`;
+		const MENOR_PRECO = [
+			'📉 BAIXOU MUITO: Menor preço encontrado!',
+			'',
+			'✨ *{titulo}*',
+			'',
+			'• Desconto real comparado ao valor normal',
+			'• Loja oficial com envio rápido e seguro',
+			'• Excelente avaliação dos compradores',
+			'',
+			'💰 *[[De ~{preco_de}~ por ]]{preco}*[[ (ou *{parcelamento}*)]]',
+			'',
+			'👇 *Aproveite o desconto neste link:*',
+			'{link}',
+			'',
+			RODAPE('Condições de preço, parcelamento e estoque sujeitos a alteração pela loja.')
+		].join('\n');
+		const RELAMPAGO = [
+			'⚡ ACHADO RELÂMPAGO: Corre que vale a pena!',
+			'',
+			'✨ *{titulo}*',
+			'',
+			'• {descricao_curta}',
+			'• Ótima nota de avaliação na loja oficial',
+			'• Alta procura nesse valor',
+			'',
+			'💳 *[[{parcelamento}||{preco} à vista]]*',
+			'',
+			'👇 *Acesse a oferta direto no link:*',
+			'{link}',
+			'',
+			RODAPE('Condições de parcelamento e estoque sujeitos a alteração pela loja.')
+		].join('\n');
+		const GARIMPO = [
+			'🔥 GARIMPO DO DIA: Preço caiu bastante!',
+			'',
+			'✨ *{titulo}*',
+			'',
+			'• Excelente custo-benefício na categoria',
+			'• Muito bem avaliado por quem já comprou',
+			'• Use o cupom *{cupom}*',
+			'',
+			'💰 *Saindo por apenas {preco} à vista*[[ (ou *{parcelamento}*)]]',
+			'',
+			'👇 *Garanta o seu antes que o preço mude:*',
+			'{link}',
+			'',
+			RODAPE('Condições de preço, cupom e estoque sujeitos a alteração pela loja.')
+		].join('\n');
+		const ALERTA = [
+			'🚨 ALERTA DE OFERTA: Últimas unidades nesse valor!',
+			'',
+			'✨ *{titulo}*',
+			'',
+			'• Condição especial ativa neste momento',
+			'• Alta procura — o preço costuma subir rápido',
+			'• Compra garantida direto pela plataforma',
+			'',
+			'💳 *Por {preco} à vista*[[ (ou *{parcelamento}*)]]',
+			'',
+			'👇 *Clique para conferir se ainda está disponível:*',
+			'{link}',
+			'',
+			RODAPE('Valores e disponibilidade sujeitos a alteração a qualquer momento pela loja.')
+		].join('\n');
+		const PRATICIDADE = [
+			'💡 PRATICIDADE NO DIA A DIA: Vale cada centavo!',
+			'',
+			'✨ *{titulo}*',
+			'',
+			'• Facilita a rotina e entrega ótimo desempenho',
+			'• Acabamento resistente e fácil de usar',
+			'• Muito elogiado nas avaliações da loja',
+			'',
+			'💰 *Por apenas {preco}*[[ (ou *{parcelamento}*)]]',
+			'',
+			'👇 *Confira todas as informações aqui:*',
+			'{link}',
+			'',
+			RODAPE('Condições de preço e estoque sujeitos a alteração pela loja.')
+		].join('\n');
+		const CAMPEAO = [
+			'🏆 CAMPEÃO DE VENDAS: Um dos mais pedidos!',
+			'',
+			'✨ *{titulo}*',
+			'',
+			'• Milhares de unidades vendidas com nota máxima',
+			'• Ótima durabilidade e entrega acima da média',
+			'• Disponível com envio rápido',
+			'',
+			'💳 *[[Parcele em {parcelamento}||Por {preco} à vista]]*',
+			'',
+			'👇 *Veja os comentários e garanta o seu:*',
+			'{link}',
+			'',
+			RODAPE('Condições de parcelamento e estoque sujeitos a alteração pela loja.')
+		].join('\n');
+
 		const modelos = app.findCollectionByNameOrId('modelos');
 		const prontos = [
-			{
-				nome: 'Oferta padrão',
-				padrao: true,
-				variacoes: [
-					'🔥 *{titulo}*\n\n{descricao_curta}\n\n~De {preco_de}~\n💰 *Por {preco}* ({desconto} OFF)\n🎟️ Cupom: *{cupom}*\n\n🛒 Compre aqui: {link}',
-					'⚡ *OFERTA* ⚡\n*{titulo}*\n\n{descricao_curta}\n\n❌ ~{preco_de}~\n✅ *{preco}* — {desconto} de desconto\n🎟️ Use o cupom *{cupom}*\n\n👉 {link}',
-					'🛍️ Achado do dia na {loja}!\n\n*{titulo}*\n{descricao_curta}\n\nDe ~{preco_de}~ por *{preco}*\n🎟️ Cupom: *{cupom}*\n\n🔗 {link}'
-				]
-			},
-			{
-				nome: 'Relâmpago',
-				padrao: false,
-				variacoes: [
-					'🚨 *CORRE QUE ACABA!* 🚨\n\n*{titulo}*\n💥 *{preco}* (era ~{preco_de}~)\n\n⏳ Preço pode mudar a qualquer momento\n👉 {link}'
-				]
-			},
-			{
-				nome: 'Simples',
-				padrao: false,
-				variacoes: ['*{titulo}*\n{preco}\n{link}']
-			}
+			{ nome: 'Sortear entre todos', padrao: true, variacoes: [MENOR_PRECO, RELAMPAGO, GARIMPO, ALERTA, PRATICIDADE, CAMPEAO] },
+			{ nome: 'Baixou muito (menor preço)', padrao: false, variacoes: [MENOR_PRECO] },
+			{ nome: 'Achado relâmpago', padrao: false, variacoes: [RELAMPAGO] },
+			{ nome: 'Garimpo do dia', padrao: false, variacoes: [GARIMPO] },
+			{ nome: 'Alerta de oferta', padrao: false, variacoes: [ALERTA] },
+			{ nome: 'Praticidade no dia a dia', padrao: false, variacoes: [PRATICIDADE] },
+			{ nome: 'Campeão de vendas', padrao: false, variacoes: [CAMPEAO] }
 		];
 		for (const m of prontos) {
 			const r = new Record(modelos);

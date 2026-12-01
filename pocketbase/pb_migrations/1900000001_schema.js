@@ -175,6 +175,8 @@ migrate(
 				{ name: 'avaliacao', type: 'number' },
 				{ name: 'loja', type: 'text', max: 200 },
 				{ name: 'cupom', type: 'text', max: 100 },
+				{ name: 'parcelas', type: 'number', min: 0, max: 24 },
+				{ name: 'parcela_sem_juros', type: 'bool' },
 				{ name: 'link_produto', type: 'url' },
 				{ name: 'link_oferta', type: 'url' },
 				{ name: 'categoria', type: 'relation', collectionId: categorias.id, maxSelect: 1, cascadeDelete: false },
