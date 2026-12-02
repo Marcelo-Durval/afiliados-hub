@@ -566,7 +566,7 @@
 					bind:value={loteHorario}
 				/>{/if}
 		</div>
-		{#if appState.config?.ia_ativa}
+		{#if appState.ia}
 			<label class="flex items-center gap-2 text-[13.5px]">
 				<input type="checkbox" bind:checked={loteIa} />
 				<Icon nome="ia" size={14} /> Texto com IA (um texto novo para cada oferta)

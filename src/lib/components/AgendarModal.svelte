@@ -140,6 +140,30 @@
 		}
 	}
 
+	// texto com IA (opcional, só no manual): a IA escreve com {campos}; o sistema põe preço, cupom e link
+	let gerandoIa = $state(false);
+	let iaUsada = $state(false);
+	async function gerarIa(novo: boolean) {
+		gerandoIa = true;
+		try {
+			await salvarCampos();
+			const r = await api('ia/gerar', { oferta: oferta.id, novo });
+			textoLivre = r.texto;
+			modo = 'livre';
+			iaUsada = true;
+			await atualizarPrevia();
+			if (r.limite)
+				toast(
+					`Texto com IA${r.reaproveitado ? ' (já gerado antes)' : ''} · ${r.uso}/${r.limite} no mês`,
+					'info'
+				);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			gerandoIa = false;
+		}
+	}
+
 	function usarComoLivre() {
 		api('posts/previa', { oferta: oferta.id, modelo: modeloId, variacao }).then((r) => {
 			textoLivre = r.base;
@@ -350,13 +374,17 @@
 							onchange={atualizarPrevia}
 						/><Icon nome="pencil" size={13} />Editar texto
 					</label>
-					<span
-						class="chip"
-						style="cursor: not-allowed; opacity: .55"
-						title="Em breve: gerar o texto com IA (opcional)"
-					>
-						<Icon nome="ia" size={13} />Gerar com IA · em breve
-					</span>
+					{#if appState.ia}
+						<button
+							class="chip"
+							disabled={gerandoIa}
+							title="Escreve um texto novo para este produto (preço, cupom e link são preenchidos pelo sistema)"
+							onclick={() => gerarIa(!!iaUsada)}
+						>
+							<Icon nome="ia" size={13} />
+							{gerandoIa ? 'Escrevendo…' : iaUsada ? 'Gerar outro com IA' : 'Gerar com IA'}
+						</button>
+					{/if}
 				</div>
 
 				{#if modo === 'modelo'}

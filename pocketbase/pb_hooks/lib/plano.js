@@ -13,6 +13,7 @@
  *   PLANO_VENDAS=0            relatório de compras fechadas
  *   PLANO_RESERVA=0           número reserva
  *   PLANO_FONTES=0            ler ofertas de canais seguidos
+ *   PLANO_IA=0                texto com IA
  */
 function num(nome) {
 	const v = String($os.getenv(nome) || '').trim();
@@ -34,7 +35,8 @@ function atual() {
 		automatico: liberado('PLANO_AUTOMATICO'),
 		vendas: liberado('PLANO_VENDAS'),
 		reserva: liberado('PLANO_RESERVA'),
-		fontes: liberado('PLANO_FONTES')
+		fontes: liberado('PLANO_FONTES'),
+		ia: liberado('PLANO_IA')
 	};
 }
 

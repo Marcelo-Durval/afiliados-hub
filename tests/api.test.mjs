@@ -33,6 +33,7 @@ const pb = spawn(
 			WAHA_URL: 'http://127.0.0.1:8787',
 			WAHA_API_KEY: 'chave-waha',
 			APP_ORIGIN: 'https://ofertas.exemplo.com.br',
+			IA_API_URL: 'http://127.0.0.1:8787/v1/messages',
 			HUB_ADMIN_EMAIL: 'dono@teste.com',
 			HUB_ADMIN_PASSWORD: 'senha-forte-123'
 		},
@@ -107,7 +108,7 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 	assert.equal(u.status, 200, u.txt);
 	assert.equal((await req('POST', '/api/app/segredos', { shopee_secret: 'segredo' }, dono)).status, 200);
 	const st = await req('GET', '/api/app/segredos', null, dono);
-	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false });
+	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false, ia_key: false });
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
 	assert.ok(lista.status === 403 || (lista.json.items || []).length === 0, 'segredos não podem vazar');
 	const t = await req('POST', '/api/app/plataformas/shopee/testar', null, dono);
@@ -613,6 +614,39 @@ await passo('parcelamento automático, intervalo aleatório, bloco manual com ho
 	assert.match(ult.imagem, /fone\.jpg/);
 	assert.match(ult.caption, /Fone Bluetooth/);
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'previa' }, dono);
+});
+
+await passo('texto com IA (manual): gera com campos, reaproveita, respeita o teto; lote com IA', async () => {
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	assert.equal((await req('POST', '/api/app/ia/gerar', { oferta: ofertaId }, dono)).status, 400, 'desligada');
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_ativa: true, ia_limite_mes: 2, duplicata_horas: 0 }, dono);
+	await req('POST', '/api/app/segredos', { ia_key: 'sk-teste' }, dono);
+	const g = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId }, dono);
+	assert.equal(g.status, 200, g.txt);
+	assert.match(g.json.texto, /\{preco\}/, 'a IA escreve com campos');
+	assert.match(g.json.previa, /R\$ \d+,\d{2}/, 'o sistema troca pelo preço real');
+	assert.doesNotMatch(g.json.previa, /\{/);
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	const chamada = est.ia[est.ia.length - 1];
+	assert.equal(chamada.body.model, 'claude-opus-5-5');
+	assert.equal(chamada.body.fallbacks, 'default');
+	assert.equal(chamada.beta, 'server-side-fallback-2026-07-01');
+	assert.ok(!('thinking' in chamada.body) && !('temperature' in chamada.body));
+	const de2 = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId }, dono);
+	assert.equal(de2.json.reaproveitado, true, 'não gasta de novo');
+	assert.equal((await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono)).status, 200);
+	const teto = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
+	assert.equal(teto.status, 400);
+	assert.match(teto.json.message, /Limite de 2/);
+	// lote com IA: oferta sem texto e teto estourado → cai no modelo pronto com aviso
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	const lote = await req('POST', '/api/app/posts/agendar-lote', { ofertas: [ofertaId, panela.id], usar_ia: true }, dono);
+	assert.equal(lote.status, 200, lote.txt);
+	assert.ok(lote.json.avisos.some((a) => /IA indisponível/.test(a)), 'panela: teto → modelo pronto');
+	const posts = (await req('GET', '/api/collections/posts/records?sort=-created&perPage=5', null, dono)).json.items;
+	assert.ok(posts.some((p) => p.texto.startsWith('🤖')), 'fone usou o texto da IA (reaproveitado): ' + JSON.stringify(lote.json));
+	for (const p of posts) if (p.status === 'agendado') await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_ativa: false, duplicata_horas: 24 }, dono);
 });
 
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {

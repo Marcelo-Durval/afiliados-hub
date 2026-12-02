@@ -111,6 +111,18 @@ export function iniciar() {
 				return json(res, 200, estado);
 			}
 			if (req.url === '/graphql') return shopee(req, res, corpo);
+			// API do Claude falsa
+			if (req.url === '/v1/messages') {
+				if (req.headers['x-api-key'] !== 'sk-teste') return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+				const b = JSON.parse(corpo);
+				estado.ia = estado.ia || [];
+				estado.ia.push({ body: b, beta: req.headers['anthropic-beta'] || '' });
+				return json(res, 200, {
+					id: 'msg_teste', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn',
+					content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '🤖 *{titulo}* por apenas *{preco}*\nCorre!\n{link}\n_Preço pode mudar._' }],
+					usage: { input_tokens: 500, output_tokens: 80 }
+				});
+			}
 			// link encurtado falso: 2 redirecionamentos até a página do produto
 			if (req.url === '/curto/abc') {
 				res.writeHead(302, { Location: 'http://127.0.0.1:8787/universal-link?redir=https%3A%2F%2Fshopee.com.br%2Fopaanlp%2F333444%2F99887766554%3Fsmtt%3D0' });

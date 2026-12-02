@@ -24,6 +24,7 @@
 		'whatsapp.canal': 'Adicionou canal',
 		'whatsapp.reserva': 'Número reserva',
 		'fonte.adicionar': 'Adicionou fonte',
+		'ia.gerar': 'Gerou texto com IA',
 		'fonte.ler': 'Leu fonte',
 		'config.segredo': 'Alterou credencial',
 		'configuracoes.editar': 'Alterou configurações',

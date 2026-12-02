@@ -152,7 +152,8 @@ routerAdd('POST', '/api/app/posts/agendar', (e) => {
 		quando: b.quando || 'proximo',
 		texto: b.texto,
 		modelo: b.modelo,
-		forcar: !!b.forcar
+		forcar: !!b.forcar,
+		usarIa: !!b.usar_ia
 	});
 	return e.json(200, r);
 });
@@ -190,6 +191,21 @@ routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
 	let empurrados = 0;
 	if (aPartirDe) for (const g of Object.keys(gruposTocados)) empurrados += fila.empurrarAutomaticos(e.app, g, aPartirDe);
 	return e.json(200, { criados, avisos, empurrados });
+});
+
+/** Gera (ou reaproveita) o texto com IA de uma oferta. Devolve o texto-base e a prévia. */
+routerAdd('POST', '/api/app/ia/gerar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	require(`${__hooks}/lib/plano.js`).exigirRecurso('ia', 'Texto com IA');
+	const b = u.corpo(e);
+	const oferta = e.app.findRecordById('ofertas', b.oferta);
+	const r = require(`${__hooks}/lib/ia.js`).textoPara(e.app, oferta, { novo: !!b.novo });
+	const modelo = require(`${__hooks}/lib/modelo.js`);
+	const previa = modelo.renderizar(r.texto, modelo.variaveis(modelo.ofertaParaObjeto(oferta), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'));
+	if (!r.reaproveitado) u.auditar(e.app, user.id, 'ia.gerar', oferta.getString('titulo').slice(0, 80), oferta.id);
+	const cfg = u.config(e.app);
+	return e.json(200, { texto: r.texto, previa, reaproveitado: r.reaproveitado, uso: cfg.getInt('ia_uso_mes'), limite: cfg.getInt('ia_limite_mes') });
 });
 
 /** Editar texto/horário, cancelar, reenviar ou mandar agora. */
@@ -438,7 +454,7 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 routerAdd('GET', '/api/app/segredos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token') });
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key') });
 });
 
 routerAdd('POST', '/api/app/segredos', (e) => {
@@ -448,6 +464,10 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 	if (b.shopee_secret !== undefined) {
 		u.salvarSegredo(e.app, 'shopee_secret', String(b.shopee_secret || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Secret da Shopee ' + (b.shopee_secret ? 'alterado' : 'removido'), '');
+	}
+	if (b.ia_key !== undefined) {
+		u.salvarSegredo(e.app, 'ia_key', String(b.ia_key || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Chave da IA ' + (b.ia_key ? 'alterada' : 'removida'), '');
 	}
 	if (b.ntfy_token !== undefined) {
 		u.salvarSegredo(e.app, 'ntfy_token', String(b.ntfy_token || '').trim());
@@ -759,7 +779,7 @@ routerAdd('GET', '/r/{codigo}', (e) => {
 routerAdd('GET', '/api/app/info', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e);
-	return e.json(200, { demo: require(`${__hooks}/lib/demo.js`).ativo(), plano: require(`${__hooks}/lib/plano.js`).atual() });
+	return e.json(200, { demo: require(`${__hooks}/lib/demo.js`).ativo(), plano: require(`${__hooks}/lib/plano.js`).atual(), ia: require(`${__hooks}/lib/ia.js`).disponivel(e.app) });
 });
 
 // ---------------------------------------------------------------- crons

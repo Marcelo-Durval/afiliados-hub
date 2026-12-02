@@ -58,6 +58,7 @@
 			.then((i) => {
 				appState.demo = !!i.demo;
 				appState.plano = i.plano || null;
+				appState.ia = !!i.ia;
 			})
 			.catch(() => {});
 		pb.collection('configuracoes')

@@ -331,6 +331,15 @@ function agendar(app, usuario, ofertaId, opcoes) {
 	const dupHoras = cfg.getInt('duplicata_horas');
 	const criados = [];
 	const avisos = [];
+	// texto com IA (só quando pedido no agendamento manual; o automático nunca usa)
+	if (opcoes.usarIa && !opcoes.texto && usuario) {
+		try {
+			require(`${__hooks}/lib/plano.js`).exigirRecurso('ia', 'Texto com IA');
+			opcoes = Object.assign({}, opcoes, { texto: require(`${__hooks}/lib/ia.js`).textoPara(app, oferta).texto });
+		} catch (err) {
+			avisos.push(`IA indisponível para "${oferta.getString('titulo').slice(0, 40)}" (${err.message || err}) — usado o modelo pronto.`);
+		}
+	}
 
 	for (const gid of grupos) {
 		let grupo;

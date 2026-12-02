@@ -12,6 +12,8 @@
 	let temSecret = $state(false);
 	let novoSecret = $state('');
 	let temToken = $state(false);
+	let temChaveIa = $state(false);
+	let novaChaveIa = $state('');
 	let novoToken = $state('');
 	let testandoNtfy = $state(false);
 	let salvando = $state(false);
@@ -23,6 +25,7 @@
 		const seg = await api('segredos');
 		temSecret = seg.shopee_secret;
 		temToken = seg.ntfy_token;
+		temChaveIa = seg.ia_key;
 	});
 
 	async function salvar() {
@@ -74,6 +77,10 @@
 				'parcela_formato',
 				'envio_intervalo_max',
 				'envio_formato',
+				'ia_ativa',
+				'ia_modelo',
+				'ia_tom',
+				'ia_limite_mes',
 				'cor_marca',
 				'vitrine_ativa',
 				'vitrine_titulo',
@@ -88,6 +95,11 @@
 				dados.envio_pausa_max_seg = dados.envio_pausa_min_seg;
 			cfg = await pb.collection('configuracoes').update(cfg.id, dados);
 			appState.config = cfg;
+			if (novaChaveIa.trim()) {
+				await api('segredos', { ia_key: novaChaveIa.trim() });
+				novaChaveIa = '';
+				temChaveIa = true;
+			}
 			if (novoToken.trim()) {
 				await api('segredos', { ntfy_token: novoToken.trim() });
 				novoToken = '';
@@ -611,6 +623,57 @@
 				<Icon nome="send" size={15} />
 				{testandoNtfy ? 'Enviando…' : 'Salvar e enviar teste'}
 			</button>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between">
+				<h2 class="section-title">Texto com IA</h2>
+				<label class="flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={cfg.ia_ativa} disabled={!noPlano('ia')} />
+					{noPlano('ia') ? 'Ligado' : 'Fora do plano'}
+				</label>
+			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				Opcional e só no agendamento manual (botão “Gerar com IA”, ou a opção no agendamento em
+				lote). O modo automático usa sempre os modelos prontos. A IA escreve com os campos ({'{preco}'},
+				{'{cupom}'}, {'{link}'}…): preço, cupom e link são sempre preenchidos pelo sistema. O texto
+				gerado fica guardado na oferta e é reaproveitado.
+			</p>
+			<Field
+				label="Chave da API do Claude"
+				hint={temChaveIa
+					? 'Já configurada — preencha só para trocar.'
+					: 'Crie em console.anthropic.com → API Keys. Fica guardada só no servidor.'}
+			>
+				<input
+					class="input mono"
+					type="password"
+					bind:value={novaChaveIa}
+					autocomplete="new-password"
+					placeholder={temChaveIa ? '••••••••••••' : 'sk-ant-...'}
+				/>
+			</Field>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<Field label="Modelo">
+					<select class="input" bind:value={cfg.ia_modelo}>
+						<option value="claude-opus-5-5">Claude Opus 5.5 — melhor texto (padrão)</option>
+						<option value="claude-sonnet-5-5">Claude Sonnet 5.5 — equilibrado</option>
+						<option value="claude-haiku-5-5">Claude Haiku 5.5 — mais barato e rápido</option>
+					</select>
+				</Field>
+				<Field
+					label="Limite de textos por mês"
+					hint={`Usados este mês: ${cfg.ia_mes === new Date().toISOString().slice(0, 7) ? cfg.ia_uso_mes || 0 : 0}. 0 = sem limite.`}
+				>
+					<input class="input" type="number" min="0" bind:value={cfg.ia_limite_mes} />
+				</Field>
+			</div>
+			<Field
+				label="Tom de voz"
+				hint="Como a IA deve escrever (ela também segue o estilo dos seus modelos de post)."
+			>
+				<textarea class="input min-h-[60px]" bind:value={cfg.ia_tom} maxlength="1500"></textarea>
+			</Field>
 		</section>
 
 		<section class="card card-pad space-y-3">
