@@ -574,6 +574,20 @@ await passo('parcelamento automático, intervalo aleatório, bloco manual com ho
 	const gap = (new Date(p2.agendado_para.replace(' ', 'T')) - new Date(p1.agendado_para.replace(' ', 'T'))) / 60000;
 	assert.ok(gap >= 30 && gap <= 50, 'intervalo sorteado: ' + gap);
 	for (const p of [p1, p2]) await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+	// intervalo do próprio canal (15 a 25) passa por cima do geral
+	await req('PATCH', `/api/collections/grupos/records/${grupoCasa.id}`, { intervalo_min: 15, intervalo_max: 25 }, dono);
+	const gaps = [];
+	let ant = (await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: '2099-02-01T12:00:00Z', forcar: true }, dono)).json.criados[0];
+	const criadosCanal = [ant];
+	for (let i = 0; i < 6; i++) {
+		const n = (await req('POST', '/api/app/posts/agendar', { oferta: i % 2 ? ofertaId : panela.id, grupos: [grupoCasa.id], forcar: true }, dono)).json.criados[0];
+		gaps.push((new Date(n.agendado_para.replace(' ', 'T')) - new Date(ant.agendado_para.replace(' ', 'T'))) / 60000);
+		criadosCanal.push(n);
+		ant = n;
+	}
+	assert.ok(gaps.every((x) => x >= 15 && x <= 25), 'intervalos do canal: ' + gaps.join(','));
+	for (const p of criadosCanal) await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+	await req('PATCH', `/api/collections/grupos/records/${grupoCasa.id}`, { intervalo_min: 0, intervalo_max: 0 }, dono);
 
 	// bloco manual às 2098-06-01 10:00 BRT: um automático que estava às 10:10 vai para depois das manuais
 	const lar = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Lar"'), null, dono)).json.items[0];
@@ -681,9 +695,10 @@ await passo('relâmpago: explora com filtros sem gravar e importa só o escolhid
 });
 
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
-	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
-	const acoes = r.json.items.map((i) => i.acao);
-	for (const a of ['post.agendar', 'usuario.criar', 'oferta.importar', 'whatsapp.sincronizar', 'config.segredo']) assert.ok(acoes.includes(a), a);
+	for (const a of ['post.agendar', 'usuario.criar', 'oferta.importar', 'whatsapp.sincronizar', 'config.segredo']) {
+		const r = await req('GET', '/api/collections/auditoria/records?perPage=1&filter=' + encodeURIComponent(`acao="${a}"`), null, dono);
+		assert.ok(r.json.totalItems > 0, a);
+	}
 });
 
 console.log('\nTudo certo.');

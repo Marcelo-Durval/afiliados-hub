@@ -48,9 +48,10 @@ function lerHorarios(txt) {
  * entre o mínimo e o máximo da configuração — a fila não fica com cara de robô.
  */
 function intervaloMinutos(grupo, cfg) {
-	if (grupo.getInt('intervalo_min')) return grupo.getInt('intervalo_min');
-	const min = cfg.getInt('envio_intervalo_min') || 20;
-	const max = Math.max(min, cfg.getInt('envio_intervalo_max') || min);
+	// o canal pode ter o próprio intervalo (mín./máx.); sem ele, vale o geral da configuração
+	const doCanal = grupo.getInt('intervalo_min') > 0;
+	const min = doCanal ? grupo.getInt('intervalo_min') : cfg.getInt('envio_intervalo_min') || 20;
+	const max = Math.max(min, (doCanal ? grupo.getInt('intervalo_max') : cfg.getInt('envio_intervalo_max')) || min);
 	return min + Math.floor(Math.random() * (max - min + 1));
 }
 

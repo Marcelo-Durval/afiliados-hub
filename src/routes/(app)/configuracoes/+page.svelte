@@ -385,7 +385,7 @@
 				</div>
 				<Field
 					label="Intervalo entre posts — mín. (min)"
-					hint="Por canal. Ritmo do “próximo horário livre”."
+					hint="Para todos os canais (cada canal pode ter o seu em WhatsApp e grupos)."
 				>
 					<input
 						class="input"
@@ -397,7 +397,7 @@
 				</Field>
 				<Field
 					label="Intervalo — máx. (min)"
-					hint="Cada post sorteia um tempo entre o mín. e o máx. (igual = fixo)."
+					hint="Cada post sorteia um tempo entre o mín. e o máx. — ex.: 15 e 25. Igual = fixo."
 				>
 					<input
 						class="input"

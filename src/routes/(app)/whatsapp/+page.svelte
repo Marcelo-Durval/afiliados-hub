@@ -216,6 +216,7 @@
 			await pb.collection('grupos').update(edit.id, {
 				modelo: edit.modelo || '',
 				intervalo_min: Number(edit.intervalo_min || 0),
+				intervalo_max: Math.max(Number(edit.intervalo_min || 0), Number(edit.intervalo_max || 0)),
 				horarios: edit.horarios || '',
 				convite: edit.convite || '',
 				editores: edit.editores,
@@ -404,7 +405,10 @@
 						<div class="truncate text-[12px] text-fg-dim">
 							{g.tipo === 'canal' ? 'Canal' : 'Grupo'}
 							· {catsDe(g.id).length ? catsDe(g.id).join(', ') : 'nenhuma categoria aponta para cá'}
-							{#if g.horarios}· às {g.horarios}{:else if g.intervalo_min}· a cada {g.intervalo_min} min{/if}
+							{#if g.horarios}· às {g.horarios}{:else if g.intervalo_min}· a cada {g.intervalo_max >
+								g.intervalo_min
+									? `${g.intervalo_min} a ${g.intervalo_max}`
+									: g.intervalo_min} min{/if}
 							{#if g.editores?.length}· {g.editores.length} editor(es) liberado(s){/if}
 						</div>
 					</div>
@@ -445,8 +449,13 @@
 						{#each modelos as m (m.id)}<option value={m.id}>{m.nome}</option>{/each}
 					</select>
 				</Field>
-				<Field label="Intervalo (min)" hint="0 = o geral da configuração">
+			</div>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Intervalo — mín. (min)" hint="0 = o geral da configuração">
 					<input class="input" type="number" min="0" max="1440" bind:value={edit.intervalo_min} />
+				</Field>
+				<Field label="Intervalo — máx. (min)" hint="Sorteia entre mín. e máx. (igual = fixo)">
+					<input class="input" type="number" min="0" max="1440" bind:value={edit.intervalo_max} />
 				</Field>
 			</div>
 			{#if edit.tipo === 'canal'}
