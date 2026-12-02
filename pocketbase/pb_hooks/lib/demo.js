@@ -105,6 +105,10 @@ function waha(metodo, caminho) {
 			]
 		};
 	}
+	if (/check-exists/.test(caminho)) {
+		const tel = (/phone=(\d+)/.exec(caminho) || [])[1] || '5511999999999';
+		return { status: 200, json: { numberExists: true, chatId: tel + '@c.us' } };
+	}
 	if (/\/channels\//.test(caminho)) return { status: 200, json: { id: '120363000000000104@newsletter', name: 'Canal de demonstração', role: 'OWNER' } };
 	if (caminho === '/api/sendText' || caminho === '/api/sendImage' || caminho === '/api/send/link-custom-preview') return { status: 201, json: { id: 'demo_' + Date.now() } };
 	if (/auth\/qr/.test(caminho)) return { status: 404, json: { message: 'Demonstração: já conectado' } };

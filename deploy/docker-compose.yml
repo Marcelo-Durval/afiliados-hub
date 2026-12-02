@@ -37,6 +37,7 @@ services:
       PLANO_RESERVA: ${PLANO_RESERVA:-}
       PLANO_FONTES: ${PLANO_FONTES:-}
       PLANO_IA: ${PLANO_IA:-}
+      PLANO_ALERTAS: ${PLANO_ALERTAS:-}
       WAHA_URL: http://waha:3000
       WAHA_API_KEY: ${WAHA_API_KEY:?defina WAHA_API_KEY}
     ports:

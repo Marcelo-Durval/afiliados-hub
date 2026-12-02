@@ -31,5 +31,6 @@ export const podeEditar = () => papel() === 'dono' || papel() === 'editor';
 export const ehDono = () => papel() === 'dono';
 
 /** Recurso liberado no plano (sem plano informado = tudo liberado). */
-export const noPlano = (recurso: 'automatico' | 'vendas' | 'reserva' | 'fontes' | 'ia') =>
-	appState.plano?.[recurso] !== false;
+export const noPlano = (
+	recurso: 'automatico' | 'vendas' | 'reserva' | 'fontes' | 'ia' | 'alertas'
+) => appState.plano?.[recurso] !== false;

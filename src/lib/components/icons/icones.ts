@@ -48,7 +48,8 @@ import {
 	Filter,
 	ShoppingBag,
 	Zap,
-	Share2
+	Share2,
+	Bell
 } from '@lucide/svelte';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -103,5 +104,6 @@ export const ICONES: Record<string, any> = {
 	filtro: Filter,
 	sacola: ShoppingBag,
 	raio: Zap,
-	compartilhar: Share2
+	compartilhar: Share2,
+	sino: Bell
 };

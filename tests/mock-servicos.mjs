@@ -82,6 +82,12 @@ function waha(req, res, corpo) {
 		if (String(b.chatId).endsWith('@newsletter')) estado.digitandoEmCanal = true;
 		return json(res, 200, {});
 	}
+	if (url.startsWith('/api/contacts/check-exists')) {
+		const tel = new URL('http://x' + url).searchParams.get('phone') || '';
+		if (tel.endsWith('0000')) return json(res, 200, { numberExists: false });
+		// como o WhatsApp real: número antigo sem o 9 depois do DDD
+		return json(res, 200, { numberExists: true, chatId: tel.replace(/^(55\d{2})9(\d{8})$/, '$1$2') + '@c.us' });
+	}
 	if (url === '/api/send/link-custom-preview') {
 		const b = JSON.parse(corpo);
 		estado.enviados.push({ ...b, previa: b.preview });

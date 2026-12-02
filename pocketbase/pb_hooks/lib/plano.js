@@ -14,6 +14,7 @@
  *   PLANO_RESERVA=0           número reserva
  *   PLANO_FONTES=0            ler ofertas de canais seguidos
  *   PLANO_IA=0                texto com IA
+ *   PLANO_ALERTAS=0           alertas de preço na vitrine (login com Google)
  */
 function num(nome) {
 	const v = String($os.getenv(nome) || '').trim();
@@ -36,7 +37,8 @@ function atual() {
 		vendas: liberado('PLANO_VENDAS'),
 		reserva: liberado('PLANO_RESERVA'),
 		fontes: liberado('PLANO_FONTES'),
-		ia: liberado('PLANO_IA')
+		ia: liberado('PLANO_IA'),
+		alertas: liberado('PLANO_ALERTAS')
 	};
 }
 

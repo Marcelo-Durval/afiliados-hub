@@ -4,6 +4,7 @@
 	import { aplicarCorDaMarca } from '$lib/theme.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import VitrineAlertas from '$lib/components/VitrineAlertas.svelte';
 
 	/**
 	 * Vitrine pública (sem login): ofertas do dia + convites dos canais.
@@ -67,6 +68,8 @@
 		</header>
 
 		{#if dados.texto}<p class="mb-4 text-[14px] text-fg-muted">{dados.texto}</p>{/if}
+
+		{#if dados.alertas}<VitrineAlertas />{/if}
 
 		{#if dados.canais.length}
 			<section class="card mb-5 p-4">

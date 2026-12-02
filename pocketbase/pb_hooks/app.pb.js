@@ -838,9 +838,82 @@ routerAdd('GET', '/api/app/vitrine', (e) => {
 		cor: cfg.getString('cor_marca'),
 		logo: logo ? `/api/files/configuracoes/${cfg.id}/${logo}` : '',
 		canais,
-		ofertas
+		ofertas,
+		alertas: require(`${__hooks}/lib/alertas.js`).disponivel(e.app)
 	});
 });
+
+// ---------------------------------------------------------------- alertas de preço (clientes da vitrine)
+// Cliente = login com Google na coleção `clientes` (separado da equipe).
+routerAdd('GET', '/api/app/vitrine/eu', (e) => {
+	const al = require(`${__hooks}/lib/alertas.js`);
+	if (!e.auth || e.auth.collection().name !== 'clientes') throw new UnauthorizedError('Entre com o Google.');
+	return e.json(200, al.perfil(e.auth));
+});
+
+routerAdd('POST', '/api/app/vitrine/whatsapp', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const al = require(`${__hooks}/lib/alertas.js`);
+	if (!e.auth || e.auth.collection().name !== 'clientes') throw new UnauthorizedError('Entre com o Google.');
+	if (!al.disponivel(e.app)) throw new NotFoundError('Alertas desligados.');
+	const b = u.corpo(e);
+	const cliente = e.app.findRecordById('clientes', e.auth.id);
+	return e.json(200, al.enviarCodigo(e.app, cliente, b.numero, !!b.aceite));
+});
+
+routerAdd('POST', '/api/app/vitrine/whatsapp/confirmar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const al = require(`${__hooks}/lib/alertas.js`);
+	if (!e.auth || e.auth.collection().name !== 'clientes') throw new UnauthorizedError('Entre com o Google.');
+	const cliente = e.app.findRecordById('clientes', e.auth.id);
+	return e.json(200, al.confirmarCodigo(e.app, cliente, u.corpo(e).codigo));
+});
+
+routerAdd('POST', '/api/app/vitrine/alertas', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const al = require(`${__hooks}/lib/alertas.js`);
+	if (!e.auth || e.auth.collection().name !== 'clientes') throw new UnauthorizedError('Entre com o Google.');
+	if (!al.disponivel(e.app)) throw new NotFoundError('Alertas desligados.');
+	const b = u.corpo(e);
+	const cliente = e.app.findRecordById('clientes', e.auth.id);
+	const a = al.criar(e.app, cliente, String(b.url || '').trim(), b.preco_alvo);
+	return e.json(200, a);
+});
+
+// equipe: login com Google (Client ID/Secret do Google Cloud)
+routerAdd('GET', '/api/app/google', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	const al = require(`${__hooks}/lib/alertas.js`);
+	const base = u.linkBase(e.app);
+	return e.json(200, {
+		client_id: u.config(e.app).getString('google_client_id'),
+		configurado: al.googleConfigurado(e.app),
+		redirect: (base || '') + '/api/oauth2-redirect',
+		origem: base || ''
+	});
+});
+
+routerAdd('POST', '/api/app/google', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const quem = u.exigir(e, ['dono']);
+	const b = u.corpo(e);
+	require(`${__hooks}/lib/alertas.js`).configurarGoogle(e.app, b.client_id, b.client_secret);
+	u.auditar(e.app, quem.id, 'config.segredo', b.client_id ? 'Login com Google (vitrine)' : 'Desligou login com Google', '');
+	return e.json(200, { ok: true });
+});
+
+routerAdd('POST', '/api/app/alertas/verificar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	return e.json(200, require(`${__hooks}/lib/alertas.js`).verificar(e.app));
+});
+
+// clientes só nascem pelo Google (a criação direta pela API é barrada)
+onRecordCreateRequest((e) => {
+	if (!e.hasSuperuserAuth()) throw new ForbiddenError('Entre com o Google.');
+	e.next();
+}, 'clientes');
 
 // ---------------------------------------------------------------- encurtador público
 
@@ -1029,6 +1102,16 @@ cronAdd('app_busca_automatica', '7 * * * *', () => {
 		if (r.rodou) console.log('[busca automática]', r.mensagem);
 	} catch (err) {
 		console.log('[busca automática] erro:', err);
+	}
+});
+
+// alertas de preço da vitrine: confere de hora em hora
+cronAdd('app_alertas', '25 * * * *', () => {
+	try {
+		const r = require(`${__hooks}/lib/alertas.js`).verificar($app);
+		if (r.conferidos || r.avisados) console.log('[alertas]', JSON.stringify(r));
+	} catch (err) {
+		console.log('[alertas] erro:', err);
 	}
 });
 

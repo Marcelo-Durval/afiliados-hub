@@ -262,9 +262,22 @@ function mensagens(app, chatId, limite) {
 }
 
 /** Nome da sessão do número reserva ('' = sem reserva). */
+/**
+ * Confere se o número tem WhatsApp e devolve o chatId certo (o WhatsApp
+ * resolve sozinho números antigos sem o 9). null = número sem WhatsApp.
+ */
+function chatDoNumero(app, digitos) {
+	const s = sessao(app);
+	const r = chamar('GET', `/api/contacts/check-exists?phone=${encodeURIComponent(digitos)}&session=${encodeURIComponent(s)}`);
+	if (r.status >= 400) throw falhou(r, 'Não consegui conferir o número');
+	const j = r.json || {};
+	if (j.numberExists === false) return null;
+	return idDe(j.chatId) || digitos + '@c.us';
+}
+
 function sessaoReserva(app) {
 	const util = require(`${__hooks}/lib/util.js`);
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

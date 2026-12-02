@@ -86,6 +86,7 @@ Os limites do plano vêm de variáveis no `.env` da instância, que o SaaS Hub p
 | `PLANO_AUTOMATICO=0`  | desliga o modo automático                                         |
 | `PLANO_VENDAS=0`      | desliga o relatório de compras fechadas                           |
 | `PLANO_RESERVA=0`     | desliga o número reserva                                          |
+| `PLANO_ALERTAS=0`     | desliga os alertas de preço da vitrine                            |
 
 Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POSTS_DIA=40; PLANO_AUTOMATICO=0; PLANO_VENDAS=0; PLANO_RESERVA=0`), **Pro** (`PLANO_MAX_CANAIS=10; PLANO_MAX_USUARIOS=3; PLANO_RESERVA=0`) e **Agência** (sem variáveis). Teste: `npm run test:plano`.
 
@@ -93,6 +94,9 @@ Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POS
 
 - **Marca:** logo e cor da marca (Configurações → Marca e vitrine) aparecem no painel, no login e na vitrine. A cor vira o destaque do tema, a menos que a pessoa escolha outro tema de propósito.
 - **Vitrine (`/vitrine`, sem login):** ofertas das últimas 72 h (ou as aprovadas), filtro por categoria e botões "Receba as ofertas no WhatsApp" com o convite de cada canal — para link na bio do Instagram/TikTok. Cada oferta da vitrine tem link curto próprio (Sub ID `avulso`), então os cliques e as vendas dela aparecem separados dos canais.
+- **Alertas de preço (“Me avise quando baixar”):** na vitrine, o visitante entra com o **Google**, confirma o **WhatsApp com um código** (enviado pelo número conectado; ninguém cadastra o número de outra pessoa) e cola o link de um produto da Shopee, com um preço desejado opcional. De hora em hora o sistema confere o preço (uma consulta por produto, mesmo com vários clientes de olho); quando cair o mínimo configurado (padrão 10% desde que começou a observar) ou chegar no preço desejado, gera o **link de afiliado** (Sub ID `alerta`) e avisa no WhatsApp da pessoa, dentro do horário de envio. Depois do aviso, só avisa de novo se cair mais (e no máximo a cada 12 h). Os clientes ficam na coleção `clientes`, separada da equipe, e não enxergam nada do painel. A equipe vê tudo em **Alertas da vitrine**.
+  - **Configurar:** Configurações → Alertas de preço na vitrine. Crie no [Google Cloud → Credenciais](https://console.cloud.google.com/apis/credentials) um “ID do cliente OAuth” do tipo _Aplicativo da Web_ com o redirecionamento `https://SEU-DOMINIO/api/oauth2-redirect` e cole o Client ID e o Secret. Precisa da vitrine ligada e do endereço público (link base) preenchido.
+  - **Cuidado com o número:** avisos vão para conversas individuais. Mantenha a queda mínima alta o bastante para não virar spam; quem remove o produto para de receber.
 
 ### Primeiros passos e demonstração
 

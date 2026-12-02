@@ -19,6 +19,16 @@
 	let salvando = $state(false);
 	let testando = $state(false);
 	let rodando = $state(false);
+	let google = $state<{
+		client_id: string;
+		configurado: boolean;
+		redirect: string;
+		origem: string;
+	} | null>(null);
+	let googleId = $state('');
+	let googleSecret = $state('');
+	let salvandoGoogle = $state(false);
+	let conferindo = $state(false);
 
 	onMount(async () => {
 		cfg = await pb.collection('configuracoes').getFirstListItem('');
@@ -26,7 +36,47 @@
 		temSecret = seg.shopee_secret;
 		temToken = seg.ntfy_token;
 		temChaveIa = seg.ia_key;
+		carregarGoogle();
 	});
+
+	async function carregarGoogle() {
+		try {
+			google = await api('google');
+			googleId = google?.client_id || '';
+		} catch {
+			google = null;
+		}
+	}
+	async function salvarGoogle() {
+		salvandoGoogle = true;
+		try {
+			await api('google', { client_id: googleId.trim(), client_secret: googleSecret.trim() });
+			googleSecret = '';
+			await carregarGoogle();
+			toast(
+				googleId.trim() ? 'Login com Google ligado.' : 'Login com Google desligado.',
+				'success'
+			);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			salvandoGoogle = false;
+		}
+	}
+	async function conferirAgora() {
+		conferindo = true;
+		try {
+			const r = await api('alertas/verificar', {});
+			toast(
+				`${r.conferidos} produto(s) conferido(s), ${r.avisados} aviso(s) enviado(s).`,
+				'success'
+			);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			conferindo = false;
+		}
+	}
 
 	async function salvar() {
 		salvando = true;
@@ -87,7 +137,11 @@
 				'vitrine_texto',
 				'aquecimento_ativo',
 				'aquecimento_inicial',
-				'aquecimento_passo'
+				'aquecimento_passo',
+				'alertas_ativo',
+				'alerta_queda_min',
+				'alerta_max_cliente',
+				'alerta_mensagem'
 			];
 			const dados: Record<string, unknown> = {};
 			for (const c of campos) dados[c] = cfg[c];
@@ -807,6 +861,95 @@
 						Os botões dos canais usam o link de convite de cada canal (WhatsApp e grupos → Ajustes).
 					</p>
 				{/if}
+			</div>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between gap-3">
+				<h2 class="section-title">Alertas de preço na vitrine</h2>
+				<label class="flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={cfg.alertas_ativo} disabled={!noPlano('alertas')} /> Ligado
+				</label>
+			</div>
+			{#if !noPlano('alertas')}
+				<p class="text-[12.5px] text-yellow">Não faz parte do seu plano.</p>
+			{/if}
+			<p class="text-[12.5px] text-fg-dim">
+				O visitante da vitrine entra com o Google, confirma o WhatsApp com um código e cola o link
+				de um produto. De hora em hora o sistema confere o preço; quando baixar, manda o
+				<b>seu link de afiliado</b> no WhatsApp dele (Sub ID “alerta” nos relatórios). Os avisos saem
+				do número conectado, dentro do horário de envio. Precisa da vitrine ligada.
+			</p>
+			<div class="grid grid-cols-2 gap-3">
+				<Field
+					label="Avisar quando cair (%)"
+					hint="Em relação ao preço de quando começou a observar."
+				>
+					<input class="input" type="number" min="1" max="90" bind:value={cfg.alerta_queda_min} />
+				</Field>
+				<Field label="Produtos por pessoa">
+					<input
+						class="input"
+						type="number"
+						min="1"
+						max="100"
+						bind:value={cfg.alerta_max_cliente}
+					/>
+				</Field>
+			</div>
+			<Field
+				label="Mensagem do aviso"
+				hint={'Vazio = padrão. Campos: {nome} {titulo} {preco} {preco_antes} {queda} {link} {vitrine}'}
+			>
+				<textarea
+					class="input min-h-[110px]"
+					bind:value={cfg.alerta_mensagem}
+					maxlength="2000"
+					placeholder={'🔔 Oi, {nome}! O produto que você está de olho baixou de preço:\n\n*{titulo}*\n\nDe ~{preco_antes}~ por *{preco}* ({queda}% a menos)\n\n👉 {link}'}
+				></textarea>
+			</Field>
+
+			<div class="space-y-2 border-t border-line-soft pt-3">
+				<div class="flex items-center gap-2 text-[13.5px] font-semibold">
+					Login com Google
+					{#if google?.configurado}<span class="text-[12px] text-teal-text">
+							● ligado
+						</span>{:else}<span class="text-[12px] text-fg-dim">● desligado</span>{/if}
+				</div>
+				<p class="field-hint">
+					No <a
+						href="https://console.cloud.google.com/apis/credentials"
+						target="_blank"
+						rel="noopener"
+					>
+						Google Cloud → Credenciais
+					</a>, crie um “ID do cliente OAuth” do tipo <b>Aplicativo da Web</b>. Em “URIs de
+					redirecionamento autorizados” coloque:
+					<code class="mono break-all">{google?.redirect || '/api/oauth2-redirect'}</code>
+					{#if !google?.origem}<br /><span class="text-yellow">
+							Preencha o “Endereço público” (link base) acima para saber o endereço completo.
+						</span>{/if}
+				</p>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<Field label="Client ID">
+						<input class="input" bind:value={googleId} placeholder="…apps.googleusercontent.com" />
+					</Field>
+					<Field
+						label="Client Secret"
+						hint={google?.configurado ? 'Deixe vazio para manter o atual.' : ''}
+					>
+						<input class="input" type="password" bind:value={googleSecret} autocomplete="off" />
+					</Field>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<button class="btn btn-sm" onclick={salvarGoogle} disabled={salvandoGoogle}>
+						{salvandoGoogle ? 'Salvando…' : 'Salvar login com Google'}
+					</button>
+					<button class="btn btn-ghost btn-sm" onclick={conferirAgora} disabled={conferindo}>
+						{conferindo ? 'Conferindo…' : 'Conferir preços agora'}
+					</button>
+					<a class="btn btn-ghost btn-sm" href="/alertas">Ver clientes e alertas</a>
+				</div>
 			</div>
 		</section>
 	</div>

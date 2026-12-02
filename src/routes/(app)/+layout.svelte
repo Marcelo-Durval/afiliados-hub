@@ -24,6 +24,7 @@
 		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos' },
 		{ href: '/whatsapp', label: 'WhatsApp e grupos', icon: 'whatsapp' },
 		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios' },
+		{ href: '/alertas', label: 'Alertas da vitrine', icon: 'sino' },
 		{ href: '/usuarios', label: 'Equipe', icon: 'usuarios', dono: true },
 		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true },
 		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true }

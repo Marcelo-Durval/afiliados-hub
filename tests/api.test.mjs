@@ -85,6 +85,11 @@ for (let i = 0; i < 50; i++) {
 	} catch {}
 	await new Promise((r) => setTimeout(r, 200));
 }
+// superusuário só do teste (cria "clientes do Google" sem passar pelo Google)
+{
+	const { execFileSync } = await import('node:child_process');
+	execFileSync(PB_BIN, ['superuser', 'upsert', 'su@teste.com', 'senha-super-123', `--dir=${dir}`], { stdio: 'ignore' });
+}
 
 let dono, ofertaId, grupoVip, grupoCasa, canalId, postId, codigo;
 
@@ -692,6 +697,101 @@ await passo('relâmpago: explora com filtros sem gravar e importa só o escolhid
 	const imp = await req('POST', '/api/app/shopee/importar-itens', { itens: [{ item_id: x.json.ofertas[0].item_id, shop_id: x.json.ofertas[0].shop_id }] }, dono);
 	assert.equal(imp.status, 200, imp.txt);
 	assert.equal(imp.json.ids.length, 1);
+});
+
+await passo('alertas da vitrine: cliente do Google confirma o WhatsApp, observa um produto e é avisado quando baixa', async () => {
+	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { vitrine_ativa: true, alertas_ativo: true, alerta_queda_min: 10, envio_inicio: '00:00', envio_fim: '23:59' }, dono);
+	// sem Google configurado a vitrine não oferece alertas
+	assert.equal((await req('GET', '/api/app/vitrine')).json.alertas, false);
+	const g = await req('POST', '/api/app/google', { client_id: 'abc.apps.googleusercontent.com', client_secret: 'segredo-google' }, dono);
+	assert.equal(g.status, 200, g.txt);
+	const gs = (await req('GET', '/api/app/google', null, dono)).json;
+	assert.equal(gs.configurado, true);
+	assert.equal(gs.redirect, 'https://ofertas.exemplo.com.br/api/oauth2-redirect');
+	const metodos = (await req('GET', '/api/collections/clientes/auth-methods')).json;
+	assert.ok(metodos.oauth2.providers.some((p) => p.name === 'google'), 'Google aparece para o visitante');
+	assert.equal(JSON.stringify(metodos).includes('segredo-google'), false, 'secret não vaza');
+	// trocar só o Client ID mantém o secret
+	assert.equal((await req('POST', '/api/app/google', { client_id: 'novo.apps.googleusercontent.com' }, dono)).status, 200);
+	assert.equal((await req('GET', '/api/app/vitrine')).json.alertas, true);
+
+	// criação direta de cliente é barrada (só Google)
+	assert.equal((await req('POST', '/api/collections/clientes/records', { email: 'x@y.com', password: '12345678', passwordConfirm: '12345678' })).status, 403);
+	// cliente "do Google" (criado pelo superusuário + token de personificação)
+	const su = await req('POST', '/api/collections/_superusers/auth-with-password', { identity: 'su@teste.com', password: 'senha-super-123' });
+	assert.equal(su.status, 200, su.txt);
+	const mk = async (email, nome) => {
+		const c = await req('POST', '/api/collections/clientes/records', { email, name: nome, password: 'qualquer-123', passwordConfirm: 'qualquer-123' }, su.json.token);
+		assert.equal(c.status, 200, c.txt);
+		const t = await req('POST', `/api/collections/clientes/impersonate/${c.json.id}`, { duration: 3600 }, su.json.token);
+		return { id: c.json.id, token: t.json.token };
+	};
+	const ana = await mk('ana@gmail.com', 'Ana Souza');
+	const beto = await mk('beto@gmail.com', 'Beto');
+
+	// cliente não enxerga nada da equipe
+	assert.equal((await req('GET', '/api/collections/ofertas/records', null, ana.token)).json.items.length, 0);
+	assert.equal((await req('GET', '/api/collections/configuracoes/records', null, ana.token)).json.items.length, 0);
+	assert.equal((await req('POST', '/api/app/ofertas/buscar', { palavra: 'fone' }, ana.token)).status, 401);
+
+	// sem WhatsApp confirmado não observa
+	assert.equal((await req('POST', '/api/app/vitrine/alertas', { url: 'https://shopee.com.br/opaanlp/111222/22334455667' }, ana.token)).status, 400);
+	assert.equal((await req('POST', '/api/app/vitrine/whatsapp', { numero: '(11) 98765-4321' }, ana.token)).status, 400, 'precisa aceitar');
+	assert.equal((await req('POST', '/api/app/vitrine/whatsapp', { numero: '11 9876-0000', aceite: true }, ana.token)).status, 400, 'número sem WhatsApp');
+	const env = await req('POST', '/api/app/vitrine/whatsapp', { numero: '(11) 98765-4321', aceite: true }, ana.token);
+	assert.equal(env.status, 200, env.txt);
+	let est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	const msgCodigo = est.enviados[est.enviados.length - 1];
+	assert.equal(msgCodigo.chatId, '551187654321@c.us', 'usa o chatId devolvido pelo WhatsApp');
+	const codigo = /\*(\d{6})\*/.exec(msgCodigo.text)[1];
+	assert.equal((await req('POST', '/api/app/vitrine/whatsapp/confirmar', { codigo: '000000' }, ana.token)).status, 400);
+	const ok = await req('POST', '/api/app/vitrine/whatsapp/confirmar', { codigo }, ana.token);
+	assert.equal(ok.status, 200, ok.txt);
+	assert.equal(ok.json.whatsapp_verificado, true);
+	assert.ok(!JSON.stringify((await req('GET', `/api/collections/clientes/records/${ana.id}`, null, ana.token)).json).includes('codigo_hash'), 'campos internos escondidos');
+
+	// observa o fone (R$ 59,90) pelo link encurtado do app
+	await ctl({ precoFone: '59.9' });
+	const al = await req('POST', '/api/app/vitrine/alertas', { url: 'https://shopee.com.br/opaanlp/111222/22334455667?x=1' }, ana.token);
+	assert.equal(al.status, 200, al.txt);
+	assert.equal(al.json.preco_inicial, 59.9);
+	assert.equal((await req('POST', '/api/app/vitrine/alertas', { url: 'https://shopee.com.br/product/111222/22334455667' }, ana.token)).status, 400, 'repetido');
+	assert.equal((await req('POST', '/api/app/vitrine/alertas', { url: 'https://shopee.com.br/product/333444/99887766554', preco_alvo: 400 }, ana.token)).status, 400, 'alvo acima do preço');
+	// Beto não vê o alerta da Ana; a equipe vê
+	assert.equal((await req('GET', '/api/collections/alertas/records', null, beto.token)).json.items.length, 0);
+	assert.equal((await req('GET', '/api/collections/alertas/records', null, ana.token)).json.items.length, 1);
+	assert.equal((await req('GET', '/api/collections/alertas/records', null, dono)).json.items.length, 1);
+	assert.equal((await req('DELETE', `/api/collections/alertas/records/${al.json.id}`, null, beto.token)).status, 404);
+
+	const antes = (await (await fetch('http://127.0.0.1:8787/_estado')).json()).enviados.length;
+	// caiu só 5%: não avisa
+	await ctl({ precoFone: '56.9' });
+	let v = await req('POST', '/api/app/alertas/verificar', {}, dono);
+	assert.equal(v.json.avisados, 0, v.txt);
+	// caiu 25%: avisa com link de afiliado (Sub ID "alerta")
+	await ctl({ precoFone: '44.9' });
+	v = await req('POST', '/api/app/alertas/verificar', {}, dono);
+	assert.equal(v.json.avisados, 1, v.txt);
+	est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.equal(est.enviados.length, antes + 1);
+	const aviso = est.enviados[est.enviados.length - 1];
+	assert.equal(aviso.chatId, '551187654321@c.us');
+	assert.match(aviso.text, /Oi, Ana!/);
+	assert.match(aviso.text, /R\$ 44,90/);
+	assert.match(aviso.text, /25% a menos/);
+	assert.match(aviso.text, /https:\/\/s\.shopee\.com\.br\/afalerta/);
+	assert.match(aviso.text, /ofertas\.exemplo\.com\.br\/vitrine/);
+	// rodando de novo no mesmo preço: não repete
+	v = await req('POST', '/api/app/alertas/verificar', {}, dono);
+	assert.equal(v.json.avisados, 0);
+	const reg = (await req('GET', `/api/collections/alertas/records/${al.json.id}`, null, ana.token)).json;
+	assert.equal(reg.avisos, 1);
+	assert.equal(reg.menor_preco, 44.9);
+	// cliente remove o alerta
+	assert.equal((await req('DELETE', `/api/collections/alertas/records/${al.json.id}`, null, ana.token)).status, 204);
+	await ctl({ precoFone: '59.9' });
 });
 
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
