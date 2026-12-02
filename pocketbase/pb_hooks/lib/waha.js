@@ -173,6 +173,26 @@ function canalPorConvite(app, entrada) {
 	return { chat_id: id, nome: r.json.name || id, tipo: 'canal', role: role, podePostar: !role || role === 'OWNER' || role === 'ADMIN' };
 }
 
+/**
+ * Texto com o cartão de prévia GRANDE do link (foto em alta qualidade em cima,
+ * título e descrição embaixo). preview: { url, titulo, descricao, imagem }.
+ * `url` precisa aparecer no texto. Motores GOWS/NOWEB (WAHA Core).
+ */
+function enviarPreviaGrande(app, chatId, texto, preview, nomeSessao) {
+	const corpo = {
+		session: nomeSessao || sessao(app),
+		chatId: chatId,
+		text: texto,
+		linkPreviewHighQuality: true,
+		preview: { url: preview.url, title: preview.titulo || '', description: preview.descricao || '' }
+	};
+	if (preview.imagem) corpo.preview.image = { url: preview.imagem };
+	const r = chamar('POST', '/api/send/link-custom-preview', corpo);
+	if (r.status >= 400) throw falhou(r, 'Falha ao enviar a prévia grande');
+	const j = r.json || {};
+	return idDe(j.id) || idDe(j.key && j.key.id) || '';
+}
+
 /** Envia a foto do produto (grande) com o texto na legenda. */
 function enviarImagem(app, chatId, urlImagem, legenda, nomeSessao) {
 	const r = chamar('POST', '/api/sendImage', {
@@ -247,4 +267,4 @@ function sessaoReserva(app) {
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

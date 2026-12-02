@@ -4,7 +4,7 @@ Painel para afiliados: **captura promoções**, monta o **post** com os dados do
 
 - **Plataformas:** começa com a **Shopee** (Affiliate Open API). **Amazon** e **Mercado Livre** já estão previstas no banco e na interface (aparecem como "em breve") — ver [Próximas integrações](#próximas-integrações).
 - **Canal do WhatsApp como via principal** (grupos também funcionam): o canal entra pelo **link de convite** e já fica ativo; o número conectado precisa ser **dono ou admin** do canal.
-- **WhatsApp:** pelo **WAHA Core** (gratuito, open source), rodando no mesmo `docker compose`. Os posts são só **texto + link** — o encurtador entrega título, foto e preço para a prévia do WhatsApp.
+- **WhatsApp:** pelo **WAHA Core** (gratuito, open source), rodando no mesmo `docker compose`. Formato padrão: **link com foto grande** — texto + cartão de prévia com a foto do produto em alta qualidade (`/api/send/link-custom-preview`, motores GOWS/NOWEB; o compose usa GOWS). Também dá para mandar **foto + legenda** ou **só texto** (prévia pequena, montada pelo encurtador).
 - **Roda no SaaS Hub:** um projeto como os outros (`deploy/docker-compose.yml`); cada cliente/afiliado ganha sua instância isolada (próprio WhatsApp, próprias chaves e dados).
 
 Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (API, regras, hooks JS e cron) num container só, e o WAHA ao lado.

@@ -106,7 +106,7 @@ function waha(metodo, caminho) {
 		};
 	}
 	if (/\/channels\//.test(caminho)) return { status: 200, json: { id: '120363000000000104@newsletter', name: 'Canal de demonstração', role: 'OWNER' } };
-	if (caminho === '/api/sendText' || caminho === '/api/sendImage') return { status: 201, json: { id: 'demo_' + Date.now() } };
+	if (caminho === '/api/sendText' || caminho === '/api/sendImage' || caminho === '/api/send/link-custom-preview') return { status: 201, json: { id: 'demo_' + Date.now() } };
 	if (/auth\/qr/.test(caminho)) return { status: 404, json: { message: 'Demonstração: já conectado' } };
 	return { status: 200, json: {} };
 }

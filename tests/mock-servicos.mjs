@@ -82,6 +82,11 @@ function waha(req, res, corpo) {
 		if (String(b.chatId).endsWith('@newsletter')) estado.digitandoEmCanal = true;
 		return json(res, 200, {});
 	}
+	if (url === '/api/send/link-custom-preview') {
+		const b = JSON.parse(corpo);
+		estado.enviados.push({ ...b, previa: b.preview });
+		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_LNK' + estado.enviados.length } });
+	}
 	if (url === '/api/sendImage') {
 		const b = JSON.parse(corpo);
 		estado.enviados.push({ ...b, text: b.caption, imagem: b.file && b.file.url });

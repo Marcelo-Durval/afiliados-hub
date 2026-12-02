@@ -513,13 +513,28 @@ function despachar(app) {
 			}
 			let msgId = '';
 			const textoPost = p.getString('texto');
+			const formato = cfg.getString('envio_formato') || 'link_grande';
+			let ofertaEnvio = null;
+			try {
+				ofertaEnvio = app.findRecordById('ofertas', p.getString('oferta'));
+			} catch (_) {}
 			let foto = '';
-			if (cfg.getString('envio_formato') !== 'previa' && textoPost.length <= 1000) {
+			if (formato === 'imagem' && textoPost.length <= 1000 && ofertaEnvio) foto = ofertaEnvio.getString('imagem_url');
+			const urlNoTexto = (/https?:\/\/[^\s*_~]+/.exec(textoPost) || [''])[0];
+			if (formato === 'link_grande' && urlNoTexto && ofertaEnvio) {
+				// cartão de prévia grande (foto em alta em cima do título/preço); se o WAHA não suportar, texto com prévia comum
+				let desc = '';
+				if (ofertaEnvio.getFloat('preco') > 0) {
+					desc = 'Por ' + u.brl(ofertaEnvio.getFloat('preco'));
+					if (ofertaEnvio.getFloat('desconto') > 0) desc += ` (${Math.round(ofertaEnvio.getFloat('desconto'))}% OFF)`;
+				}
 				try {
-					foto = app.findRecordById('ofertas', p.getString('oferta')).getString('imagem_url');
-				} catch (_) {}
-			}
-			if (foto) {
+					msgId = waha.enviarPreviaGrande(app, chat, textoPost, { url: urlNoTexto, titulo: ofertaEnvio.getString('titulo'), descricao: desc, imagem: ofertaEnvio.getString('imagem_url') }, sessaoEnvio);
+				} catch (errPrevia) {
+					console.log('[despacho] prévia grande recusada, enviando texto:', errPrevia);
+					msgId = waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+				}
+			} else if (foto) {
 				// foto grande com o texto na legenda; se o WhatsApp recusar a imagem, cai para texto com prévia
 				try {
 					msgId = waha.enviarImagem(app, chat, foto, textoPost, sessaoEnvio);

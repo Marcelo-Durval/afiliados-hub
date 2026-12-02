@@ -410,22 +410,22 @@
 				<div class="col-span-2">
 					<span class="field-label">Formato do post</span>
 					<div class="flex flex-wrap gap-2">
-						<label class="chip {cfg.envio_formato !== 'previa' ? 'on' : ''}">
-							<input
-								type="radio"
-								class="sr-only"
-								value="imagem"
-								bind:group={cfg.envio_formato}
-							/>Foto grande + texto na legenda
-						</label>
-						<label class="chip {cfg.envio_formato === 'previa' ? 'on' : ''}">
-							<input type="radio" class="sr-only" value="previa" bind:group={cfg.envio_formato} />Só
-							texto (prévia do link)
-						</label>
+						{#each [['link_grande', 'Link com foto grande'], ['imagem', 'Foto + texto na legenda'], ['previa', 'Só texto (prévia pequena)']] as [v, rotulo] (v)}
+							<label class="chip {(cfg.envio_formato || 'link_grande') === v ? 'on' : ''}">
+								<input
+									type="radio"
+									class="sr-only"
+									value={v}
+									bind:group={cfg.envio_formato}
+								/>{rotulo}
+							</label>
+						{/each}
 					</div>
 					<p class="field-hint">
-						A foto grande chama mais atenção no canal. Texto acima de 1.000 caracteres vai como
-						texto com prévia (limite da legenda do WhatsApp).
+						“Link com foto grande” mostra o cartão do produto com a foto em alta qualidade em cima
+						do título e preço, como nos canais de ofertas conhecidos (precisa do WAHA com motor GOWS
+						ou NOWEB; se não der, vai como texto com prévia comum). “Foto + legenda” manda a imagem
+						como foto; texto acima de 1.000 caracteres vai como texto.
 					</p>
 				</div>
 				<Field label="Não repetir oferta no grupo por (h)" hint="0 = sem trava.">

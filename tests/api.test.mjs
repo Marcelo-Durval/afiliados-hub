@@ -613,7 +613,24 @@ await passo('parcelamento automático, intervalo aleatório, bloco manual com ho
 	const ult = est.enviados[est.enviados.length - 1];
 	assert.match(ult.imagem, /fone\.jpg/);
 	assert.match(ult.caption, /Fone Bluetooth/);
-	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'previa' }, dono);
+
+	// link com foto grande: prévia personalizada em alta qualidade com a foto do produto
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'link_grande', duplicata_horas: 0 }, dono);
+	const g = (await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true }, dono)).json.criados[0];
+	for (let i = 0; i < 100; i++) {
+		p = (await req('GET', `/api/collections/posts/records/${g.id}`, null, dono)).json;
+		if (p.status === 'enviado' || p.status === 'erro') break;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	assert.equal(p.status, 'enviado', p.erro);
+	const est2 = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	const lg = est2.enviados[est2.enviados.length - 1];
+	assert.ok(lg.previa, 'usou a prévia personalizada');
+	assert.equal(lg.linkPreviewHighQuality, true);
+	assert.match(lg.previa.image.url, /fone\.jpg/);
+	assert.match(lg.previa.description, /^Por R\$ /);
+	assert.ok(lg.text.includes(lg.previa.url), 'o link da prévia está no texto');
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'previa', duplicata_horas: 24 }, dono);
 });
 
 await passo('texto com IA (manual): gera com campos, reaproveita, respeita o teto; lote com IA', async () => {
