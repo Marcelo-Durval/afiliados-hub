@@ -214,26 +214,40 @@ function ehLinkShopee(url) {
  * sozinho e esconde o destino — por isso usa o curl do sistema).
  */
 function resolverEncurtado(url) {
-	let atual = url;
-	for (let salto = 0; salto < 6; salto++) {
-		let destino = '';
-		try {
-			const saida = $os
-				.cmd('curl', '-s', '-o', '/dev/null', '--max-time', '12', '-A', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36', '-w', '%{redirect_url}', atual)
-				.output();
-			destino = toString(saida).trim();
-		} catch (_) {
-			break;
+	// Importante: NÃO fingir ser navegador. Com user-agent de navegador o
+	// s.shopee.com.br responde 200 com uma página genérica (sem o produto);
+	// sem ele, responde 301 para …/opaanlp/SHOP/ITEM (ou …-i.SHOP.ITEM).
+	const agentes = ['curl/8.5.0', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36'];
+	for (const agente of agentes) {
+		let atual = url;
+		for (let salto = 0; salto < 6; salto++) {
+			let destino = '';
+			try {
+				const saida = $os
+					.cmd('curl', '-s', '-o', '/dev/null', '--max-time', '12', '-A', agente, '-w', '%{redirect_url}', atual)
+					.output();
+				destino = toString(saida).trim();
+			} catch (_) {
+				break;
+			}
+			if (!destino) break;
+			const ids = extrairIds(destino);
+			if (ids) return ids;
+			atual = destino;
 		}
-		if (!destino) break;
-		const ids = extrairIds(destino);
-		if (ids) return ids;
-		atual = destino;
+		// segue tudo de uma vez e lê o endereço final + o HTML
+		try {
+			const saida = toString(
+				$os.cmd('curl', '-s', '-L', '--max-redirs', '8', '--max-time', '20', '-A', agente, '-w', '\n%{url_effective}', url).output()
+			);
+			const ids = extrairIds(saida.slice(-3000)) || extrairIds(saida.replace(/\\\//g, '/').replace(/&amp;/g, '&'));
+			if (ids) return ids;
+		} catch (_) {}
 	}
-	// último recurso: baixa a página final e procura o produto no HTML
+	// sem curl no servidor: tenta pelo cliente HTTP do PocketBase
 	try {
-		const res = $http.send({ url: atual, method: 'GET', timeout: 20, headers: { 'User-Agent': 'Mozilla/5.0' } });
-		return extrairIds(toString(res.body, 2000000));
+		const res = $http.send({ url: url, method: 'GET', timeout: 20, headers: { 'User-Agent': 'curl/8.5.0' } });
+		return extrairIds(toString(res.body, 2000000).replace(/\\\//g, '/').replace(/&amp;/g, '&'));
 	} catch (_) {
 		return null;
 	}

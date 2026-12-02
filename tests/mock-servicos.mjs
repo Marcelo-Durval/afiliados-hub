@@ -125,6 +125,11 @@ export function iniciar() {
 			}
 			// link encurtado falso: 2 redirecionamentos até a página do produto
 			if (req.url === '/curto/abc') {
+				// como o s.shopee.com.br real: para navegador, página genérica sem o produto
+				if (/Mozilla/.test(req.headers['user-agent'] || '')) {
+					res.writeHead(200, { 'Content-Type': 'text/html' });
+					return res.end('<html><title>Shopee Brasil</title></html>');
+				}
 				res.writeHead(302, { Location: 'http://127.0.0.1:8787/universal-link?redir=https%3A%2F%2Fshopee.com.br%2Fopaanlp%2F333444%2F99887766554%3Fsmtt%3D0' });
 				return res.end();
 			}
