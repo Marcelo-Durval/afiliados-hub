@@ -21,30 +21,45 @@ function rodar(app, forcar) {
 		.map((p) => p.trim())
 		.filter(Boolean)
 		.slice(0, 15);
-	if (!palavras.length) palavras.push(''); // sem palavra: ofertas em destaque da plataforma
+	// buscas: palavras gerais + palavras de cada categoria (as ofertas destas já nascem na categoria)
+	const buscas = palavras.map((p) => ({ palavra: p, categoria: '' }));
+	for (const c of app.findRecordsByFilter('categorias', "ativa = true && busca_palavras != ''", 'nome', 100, 0)) {
+		for (const p of c
+			.getString('busca_palavras')
+			.split(/[\n,]/)
+			.map((x) => x.trim())
+			.filter(Boolean)
+			.slice(0, 10)) {
+			buscas.push({ palavra: p, categoria: c.id });
+		}
+	}
+	if (!buscas.length) buscas.push({ palavra: '', categoria: '' }); // sem palavra: ofertas em destaque da plataforma
 
 	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter('shopee');
 	const ofertas = require(`${__hooks}/lib/ofertas.js`);
+	const paginas = Math.min(10, Math.max(1, cfg.getInt('busca_paginas') || 3));
+	const filtros = ofertas.filtrosDaConfig(cfg);
 	let novas = 0;
 	let atualizadas = 0;
+	const motivos = {};
 	const erros = [];
 	const ids = [];
-	for (const palavra of palavras) {
-		try {
-			const r = plat.buscarOfertas(app, { palavra: palavra, ordem: cfg.getString('busca_ordem'), limite: 30 });
-			const g = ofertas.gravarBusca(
-				app,
-				r.ofertas,
-				ofertas.filtrosDaConfig(cfg),
-				{ origem: 'busca', palavra: palavra }
-			);
-			novas += g.novas;
-			atualizadas += g.atualizadas;
-			for (const id of g.ids) ids.push(id);
-		} catch (err) {
-			erros.push(`${palavra || '(destaques)'}: ${err.message || err}`);
+	for (const b of buscas.slice(0, 40)) {
+		for (let pg = 1; pg <= paginas; pg++) {
+			try {
+				const r = plat.buscarOfertas(app, { palavra: b.palavra, ordem: cfg.getString('busca_ordem'), pagina: pg, limite: 50 });
+				const g = ofertas.gravarBusca(app, r.ofertas, filtros, { origem: 'busca', palavra: b.palavra, categoria: b.categoria });
+				novas += g.novas;
+				atualizadas += g.atualizadas;
+				for (const k of Object.keys(g.motivos)) motivos[k] = (motivos[k] || 0) + g.motivos[k];
+				for (const id of g.ids) ids.push(id);
+				sleep(600); // gentil com a API
+				if (!r.temMais) break;
+			} catch (err) {
+				erros.push(`${b.palavra || '(destaques)'}: ${err.message || err}`);
+				break;
+			}
 		}
-		sleep(800); // gentil com a API
 	}
 	let agendados = 0;
 	try {
@@ -52,8 +67,10 @@ function rodar(app, forcar) {
 	} catch (err) {
 		erros.push(`modo automático: ${err.message || err}`);
 	}
+	const descartes = ofertas.resumoMotivos(motivos);
 	const mensagem =
 		`${novas} nova(s), ${atualizadas} atualizada(s)` +
+		(descartes ? ` · fora dos filtros: ${descartes}` : '') +
 		(agendados ? ` · ${agendados} agendada(s) automaticamente` : '') +
 		(erros.length ? ` · erros: ${erros.join('; ')}` : '');
 	if (erros.length && !forcar) {
@@ -63,7 +80,7 @@ function rodar(app, forcar) {
 	fresh.set('busca_ultima', u.dataPB(new Date()));
 	fresh.set('busca_ultima_msg', mensagem.slice(0, 2000));
 	app.save(fresh);
-	return { rodou: true, novas, atualizadas, agendados, erros, mensagem };
+	return { rodou: true, novas, atualizadas, agendados, motivos, erros, mensagem };
 }
 
 module.exports = { rodar };

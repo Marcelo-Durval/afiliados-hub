@@ -52,17 +52,25 @@ function variaveis(o, link) {
 		vendas: Number(o.vendas || 0) > 0 ? String(o.vendas) : '',
 		avaliacao: Number(o.avaliacao || 0) > 0 ? Number(o.avaliacao).toFixed(1).replace('.', ',') : '',
 		plataforma: NOME_PLATAFORMA[o.plataforma] || '',
-		parcelamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros),
-		pagamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros) || (preco > 0 ? brl(preco) + ' à vista' : ''),
+		parcelamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros, o.parcela_formato),
+		pagamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros, o.parcela_formato) || (preco > 0 ? brl(preco) + ' à vista' : ''),
 		link: String(link || '')
 	};
 }
 
-/** "10x de R$ 29,90 sem juros" (vazio sem parcelamento informado). */
-function parcelamento(preco, parcelas, semJuros) {
+/**
+ * Texto do parcelamento conforme o formato escolhido em Configurações:
+ *   completo → "10x de R$ 29,90 sem juros" · curto → "10x R$ 29,90" · ate → "em até 10x sem juros"
+ * Vazio sem parcelamento.
+ */
+function parcelamento(preco, parcelas, semJuros, formato) {
 	const n = Math.floor(Number(parcelas || 0));
 	if (n < 2 || !(Number(preco) > 0)) return '';
-	return `${n}x de ${brl(Math.ceil((Number(preco) / n) * 100) / 100)}${semJuros ? ' sem juros' : ''}`;
+	const valor = brl(Math.ceil((Number(preco) / n) * 100) / 100);
+	const juros = semJuros ? ' sem juros' : '';
+	if (formato === 'curto') return `${n}x ${valor}`;
+	if (formato === 'ate') return `em até ${n}x${juros}`;
+	return `${n}x de ${valor}${juros}`;
 }
 
 /** Troca os {campos} de um trecho; diz se algum campo conhecido estava vazio. */
@@ -149,7 +157,7 @@ function sortearVariacao(variacoes) {
 
 /** Converte um Record de oferta num objeto simples para `variaveis`. */
 function ofertaParaObjeto(rec) {
-	return {
+	const o = {
 		titulo: rec.getString('titulo'),
 		descricao_curta: rec.getString('descricao_curta'),
 		preco: rec.getFloat('preco'),
@@ -162,8 +170,24 @@ function ofertaParaObjeto(rec) {
 		avaliacao: rec.getFloat('avaliacao'),
 		plataforma: rec.getString('plataforma'),
 		parcelas: rec.getInt('parcelas'),
-		parcela_sem_juros: rec.getBool('parcela_sem_juros')
+		parcela_sem_juros: rec.getBool('parcela_sem_juros'),
+		parcela_formato: 'completo'
 	};
+	// parcelamento automático (Configurações): vale quando a oferta não tem parcelas informadas
+	try {
+		const cfg = require(`${__hooks}/lib/util.js`).config($app);
+		o.parcela_formato = cfg.getString('parcela_formato') || 'completo';
+		if (o.parcelas < 2 && cfg.getBool('parcelas_auto') && o.preco > 0) {
+			const max = cfg.getInt('parcelas_max') || 12;
+			const min = cfg.getFloat('parcela_minima');
+			const n = min > 0 ? Math.min(max, Math.floor(o.preco / min)) : max;
+			if (n >= 2) {
+				o.parcelas = n;
+				o.parcela_sem_juros = cfg.getBool('parcelas_sem_juros');
+			}
+		}
+	} catch (_) {}
+	return o;
 }
 
 /** Lê as variações (campo json) de um Record de modelo. */

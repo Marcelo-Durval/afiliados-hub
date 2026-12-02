@@ -34,7 +34,7 @@ function obter(id) {
 /** Descobre a plataforma pelo link colado. */
 function detectar(url) {
 	const u = String(url || '');
-	if (/shopee\.com\.br|shope\.ee/i.test(u)) return 'shopee';
+	if (/shopee\.com\.br|shope\.ee|shp\.ee/i.test(u)) return 'shopee';
 	if (/amazon\.com\.br|amzn\.to/i.test(u)) return 'amazon';
 	if (/mercadolivre\.com\.br|mercadolibre\.|meli\.la/i.test(u)) return 'mercadolivre';
 	return '';

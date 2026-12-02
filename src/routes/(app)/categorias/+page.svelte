@@ -33,6 +33,8 @@
 		id: '',
 		nome: '',
 		palavras: '',
+		busca_palavras: '',
+		aprendidas: 0,
 		destinos: [] as string[],
 		modelo: '',
 		ativa: true,
@@ -66,6 +68,8 @@
 					id: c.id,
 					nome: c.nome,
 					palavras: c.palavras || '',
+					busca_palavras: c.busca_palavras || '',
+					aprendidas: (c.shopee_cats || []).length,
 					destinos: [...(c.destinos || [])],
 					modelo: c.modelo || '',
 					ativa: c.ativa !== false,
@@ -75,6 +79,8 @@
 					id: '',
 					nome: '',
 					palavras: '',
+					busca_palavras: '',
+					aprendidas: 0,
 					destinos: [],
 					modelo: '',
 					ativa: true,
@@ -89,6 +95,7 @@
 			const dados = {
 				nome: form.nome.trim(),
 				palavras: form.palavras,
+				busca_palavras: form.busca_palavras,
 				destinos: form.destinos,
 				modelo: form.modelo,
 				ativa: form.ativa,
@@ -278,6 +285,21 @@
 				class="input"
 				bind:value={form.palavras}
 				placeholder="panela, air fryer, organizador, jogo de cama"></textarea>
+		</Field>
+		{#if form.aprendidas}
+			<p class="-mt-2 text-[12px] text-fg-dim">
+				Já reconhece {form.aprendidas} categoria(s) da Shopee — aprendidas quando alguém classificou uma
+				oferta nesta categoria.
+			</p>
+		{/if}
+		<Field
+			label="Buscar ofertas desta categoria (busca automática)"
+			hint="Uma por linha. A busca automática procura estas palavras e as ofertas já entram nesta categoria (e vão para o canal dela)."
+		>
+			<textarea
+				class="input min-h-[70px]"
+				bind:value={form.busca_palavras}
+				placeholder={'air fryer\npanela elétrica\norganizador'}></textarea>
 		</Field>
 		<div class="grid grid-cols-2 gap-3">
 			<Field label="Modelo de post">

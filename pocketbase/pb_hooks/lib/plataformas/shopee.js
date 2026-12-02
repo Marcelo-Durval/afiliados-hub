@@ -22,7 +22,7 @@ const CAMPOS_OFERTA = `itemId productName shopId shopName imageUrl productLink o
 	priceMin priceMax priceDiscountRate commissionRate commission sales ratingStar`;
 // campos extras (loja oficial, fim da promoção): se a API recusar, o sistema
 // lembra e passa a buscar só os campos básicos — a busca nunca para por causa deles
-const CAMPOS_EXTRA = 'shopType periodEndTime';
+const CAMPOS_EXTRA = 'shopType periodEndTime productCatIds';
 
 function camposOferta() {
 	let semExtra = false;
@@ -38,7 +38,7 @@ function consultarOfertas(app, montar) {
 		return graphql(app, montar(camposOferta()));
 	} catch (err) {
 		const msg = String((err && err.message) || err);
-		if (/shopType|periodEndTime|Cannot query field|unknown field/i.test(msg) && camposOferta() !== CAMPOS_OFERTA) {
+		if (/shopType|periodEndTime|productCatIds|Cannot query field|unknown field/i.test(msg) && camposOferta() !== CAMPOS_OFERTA) {
 			try {
 				$app.store().set('shopee_sem_extra', true);
 			} catch (_) {}
@@ -129,7 +129,9 @@ function normalizar(n) {
 		link_oferta: n.offerLink || '',
 		// shopType: 1 = loja oficial (Shopee Mall); pode vir como lista ou número
 		loja_oficial: Array.isArray(n.shopType) ? n.shopType.indexOf(1) >= 0 : Number(n.shopType) === 1,
-		oferta_fim: num(n.periodEndTime) > 0 ? num(n.periodEndTime) * 1000 : 0
+		oferta_fim: num(n.periodEndTime) > 0 ? num(n.periodEndTime) * 1000 : 0,
+		// categorias da Shopee (da mais geral à mais específica) — base da classificação que aprende
+		shopee_cats: Array.isArray(n.productCatIds) ? n.productCatIds.map((x) => String(x)).filter(Boolean) : []
 	};
 }
 
@@ -182,36 +184,72 @@ function gerarLinkAfiliado(app, urlOrigem, subIds) {
 }
 
 /** Extrai shopId/itemId de um link de produto da Shopee. */
+/** Extrai shopId/itemId de um link de produto da Shopee (todos os formatos conhecidos). */
 function extrairIds(url) {
-	const s = String(url || '');
-	let m = /-i\.(\d+)\.(\d+)/.exec(s);
+	let s = String(url || '');
+	try {
+		s = s + ' ' + decodeURIComponent(s); // links que carregam o destino codificado (?redir=https%3A…)
+	} catch (_) {}
+	let m = /[-.]i\.(\d+)\.(\d+)/.exec(s); // …/Nome-do-produto-i.SHOP.ITEM
 	if (m) return { shopId: m[1], itemId: m[2] };
-	m = /\/product\/(\d+)\/(\d+)/.exec(s);
+	m = /\/product\/(\d+)\/(\d+)/.exec(s); // …/product/SHOP/ITEM
 	if (m) return { shopId: m[1], itemId: m[2] };
-	m = /[?&]shopid=(\d+).*?[?&]itemid=(\d+)/i.exec(s) || null;
+	m = /[?&]shop_?id=(\d+)[\s\S]*?[?&]item_?id=(\d+)/i.exec(s);
+	if (m) return { shopId: m[1], itemId: m[2] };
+	m = /[?&]item_?id=(\d+)[\s\S]*?[?&]shop_?id=(\d+)/i.exec(s);
+	if (m) return { shopId: m[2], itemId: m[1] };
+	// …shopee.com.br/{loja}/{SHOP}/{ITEM} (link de compartilhar do app)
+	m = /shopee\.com\.br\/[^\/?#\s]+\/(\d{3,})\/(\d{5,})/.exec(s);
 	if (m) return { shopId: m[1], itemId: m[2] };
 	return null;
 }
 
 function ehLinkShopee(url) {
-	return /^https?:\/\/([a-z0-9-]+\.)*(shopee\.com\.br|shope\.ee)(\/|$)/i.test(String(url || '').trim());
+	return /^https?:\/\/([a-z0-9-]+\.)*(shopee\.com\.br|shope\.ee|shp\.ee)(\/|$)/i.test(String(url || '').trim());
+}
+
+/**
+ * Segue o link encurtado (s.shopee.com.br, shope.ee) um salto por vez, lendo o
+ * endereço de destino de cada redirecionamento (o $http do PocketBase segue
+ * sozinho e esconde o destino — por isso usa o curl do sistema).
+ */
+function resolverEncurtado(url) {
+	let atual = url;
+	for (let salto = 0; salto < 6; salto++) {
+		let destino = '';
+		try {
+			const saida = $os
+				.cmd('curl', '-s', '-o', '/dev/null', '--max-time', '12', '-A', 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36', '-w', '%{redirect_url}', atual)
+				.output();
+			destino = toString(saida).trim();
+		} catch (_) {
+			break;
+		}
+		if (!destino) break;
+		const ids = extrairIds(destino);
+		if (ids) return ids;
+		atual = destino;
+	}
+	// último recurso: baixa a página final e procura o produto no HTML
+	try {
+		const res = $http.send({ url: atual, method: 'GET', timeout: 20, headers: { 'User-Agent': 'Mozilla/5.0' } });
+		return extrairIds(toString(res.body, 2000000));
+	} catch (_) {
+		return null;
+	}
 }
 
 /** Lê um link (completo ou encurtado) e devolve a oferta consultada na API. */
 function importarPorLink(app, url) {
 	url = String(url || '').trim();
 	if (!ehLinkShopee(url)) throw new BadRequestError('Isso não parece um link da Shopee.');
-	let ids = extrairIds(url);
-	if (!ids) {
-		// link encurtado (s.shopee.com.br / shope.ee): segue o redirecionamento e procura os ids na página
-		try {
-			const res = $http.send({ url: url, method: 'GET', timeout: 20, headers: { 'User-Agent': 'Mozilla/5.0' } });
-			const loc = (res.headers && (res.headers['Location'] || res.headers['location'])) || '';
-			ids = extrairIds(Array.isArray(loc) ? loc.join(' ') : loc) || extrairIds(toString(res.body, 2000000));
-		} catch (_) {}
+	const ids = extrairIds(url) || resolverEncurtado(url);
+	if (!ids) throw new BadRequestError('Não consegui identificar o produto neste link. Abra o produto no app/site da Shopee e copie o link de novo.');
+	const dados = produtoOuNulo(app, ids.itemId, ids.shopId);
+	if (!dados) {
+		throw new BadRequestError('A Shopee não tem este produto no programa de afiliados (sem comissão para ele) — não dá para gerar o seu link.');
 	}
-	if (!ids) throw new BadRequestError('Não consegui identificar o produto. Cole o link completo da página do produto.');
-	return produto(app, ids.itemId, ids.shopId);
+	return dados;
 }
 
 /**
@@ -264,6 +302,7 @@ module.exports = {
 	normalizar,
 	extrairIds,
 	ehLinkShopee,
+	resolverEncurtado,
 	buscarOfertas,
 	produto,
 	produtoOuNulo,

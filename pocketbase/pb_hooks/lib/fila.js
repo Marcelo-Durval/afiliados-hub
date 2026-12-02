@@ -43,18 +43,36 @@ function lerHorarios(txt) {
 	return out.sort((a, b) => a - b);
 }
 
-function proximoHorario(app, grupo, cfg, minimo) {
+/**
+ * Intervalo até o próximo post do grupo: o do grupo (fixo) ou um valor aleatório
+ * entre o mínimo e o máximo da configuração — a fila não fica com cara de robô.
+ */
+function intervaloMinutos(grupo, cfg) {
+	if (grupo.getInt('intervalo_min')) return grupo.getInt('intervalo_min');
+	const min = cfg.getInt('envio_intervalo_min') || 20;
+	const max = Math.max(min, cfg.getInt('envio_intervalo_max') || min);
+	return min + Math.floor(Math.random() * (max - min + 1));
+}
+
+/** ignorar: ids de posts que não contam como "último post" (ex.: automáticos que vão ser empurrados). */
+function proximoHorario(app, grupo, cfg, minimo, ignorar) {
 	const u = util();
-	const intervalo = grupo.getInt('intervalo_min') || cfg.getInt('envio_intervalo_min') || 20;
-	let candidato = minimo ? new Date(minimo.getTime()) : new Date();
+	const intervalo = intervaloMinutos(grupo, cfg);
+	let candidato = minimo ? new Date(Math.max(minimo.getTime(), Date.now())) : new Date();
 	let ultimo = null;
+	let filtroIgn = '';
+	const params = { g: grupo.id };
+	(ignorar || []).slice(0, 200).forEach((id, i) => {
+		filtroIgn += ` && id != {:ig${i}}`;
+		params['ig' + i] = id;
+	});
 	const ultimos = app.findRecordsByFilter(
 		'posts',
-		"grupo = {:g} && (status = 'agendado' || status = 'enviando' || status = 'enviado')",
+		"grupo = {:g} && (status = 'agendado' || status = 'enviando' || status = 'enviado')" + filtroIgn,
 		'-agendado_para',
 		1,
 		0,
-		{ g: grupo.id }
+		params
 	);
 	if (ultimos.length) ultimo = u.lerData(ultimos[0], 'agendado_para');
 
@@ -252,6 +270,31 @@ function podeUsarGrupo(usuario, grupo) {
 	return lista.length === 0 || lista.indexOf(usuario.id) >= 0;
 }
 
+/** Posts automáticos (modo automático/fontes) agendados no grupo a partir de uma data. */
+function automaticosDesde(app, grupoId, desde) {
+	const u = util();
+	return app
+		.findRecordsByFilter("posts", "grupo = {:g} && status = 'agendado' && criado_por = '' && agendado_para >= {:d}", 'agendado_para', 500, 0, {
+			g: grupoId,
+			d: u.dataPB(desde)
+		})
+		.map((p) => p.id);
+}
+
+/** Depois de um bloco manual, reencaixa os automáticos do grupo logo em seguida, na ordem original. */
+function empurrarAutomaticos(app, grupoId, desde) {
+	const u = util();
+	const cfg = u.config(app);
+	const grupo = app.findRecordById('grupos', grupoId);
+	const ids = automaticosDesde(app, grupoId, desde);
+	for (let i = 0; i < ids.length; i++) {
+		const p = app.findRecordById('posts', ids[i]);
+		p.set('agendado_para', u.dataPB(proximoHorario(app, grupo, cfg, desde, ids.slice(i))));
+		app.save(p);
+	}
+	return ids.length;
+}
+
 /** Canais/grupos de destino da categoria da oferta (erro claro se faltar algo). */
 function destinosDaCategoria(app, oferta) {
 	const catId = oferta.getString('categoria');
@@ -325,7 +368,11 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		let horario;
 		if (opcoes.quando === 'agora') horario = new Date();
 		else if (quando) horario = quando;
-		else horario = proximoHorario(app, grupo, cfg);
+		else if (opcoes.aPartirDe) {
+			// bloco manual a partir de um horário: os automáticos daí em diante não contam (serão empurrados depois)
+			horario = proximoHorario(app, grupo, cfg, opcoes.aPartirDe, automaticosDesde(app, grupo.id, opcoes.aPartirDe));
+			if (opcoes.gruposTocados) opcoes.gruposTocados[grupo.id] = true;
+		} else horario = proximoHorario(app, grupo, cfg);
 
 		const post = new Record(app.findCollectionByNameOrId('posts'));
 		post.set('oferta', oferta.id);
@@ -455,7 +502,25 @@ function despachar(app) {
 				waha.digitando(app, chat, true, sessaoEnvio);
 				sleep(u.aleatorioEntre(1500, 3500));
 			}
-			const msgId = waha.enviarTexto(app, chat, p.getString('texto'), sessaoEnvio);
+			let msgId = '';
+			const textoPost = p.getString('texto');
+			let foto = '';
+			if (cfg.getString('envio_formato') !== 'previa' && textoPost.length <= 1000) {
+				try {
+					foto = app.findRecordById('ofertas', p.getString('oferta')).getString('imagem_url');
+				} catch (_) {}
+			}
+			if (foto) {
+				// foto grande com o texto na legenda; se o WhatsApp recusar a imagem, cai para texto com prévia
+				try {
+					msgId = waha.enviarImagem(app, chat, foto, textoPost, sessaoEnvio);
+				} catch (errFoto) {
+					console.log('[despacho] imagem recusada, enviando texto:', errFoto);
+					msgId = waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+				}
+			} else {
+				msgId = waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+			}
 			if (!canal) waha.digitando(app, chat, false, sessaoEnvio);
 			p.set('sessao', sessaoEnvio);
 			p.set('status', 'enviado');
@@ -563,4 +628,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

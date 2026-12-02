@@ -16,7 +16,7 @@ FROM alpine:3.20
 ARG PB_VERSION=0.38.0
 ARG TARGETARCH
 
-RUN apk add --no-cache ca-certificates unzip wget tzdata \
+RUN apk add --no-cache ca-certificates unzip wget tzdata curl \
     && set -eux; \
     arch="amd64"; \
     if [ "${TARGETARCH:-amd64}" = "arm64" ]; then arch="arm64"; fi; \

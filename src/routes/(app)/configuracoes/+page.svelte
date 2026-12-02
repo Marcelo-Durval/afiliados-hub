@@ -65,6 +65,15 @@
 				'auto_score_min',
 				'envio_max_dia',
 				'envio_horarios',
+				'busca_paginas',
+				'busca_so_categorias',
+				'parcelas_auto',
+				'parcelas_max',
+				'parcela_minima',
+				'parcelas_sem_juros',
+				'parcela_formato',
+				'envio_intervalo_max',
+				'envio_formato',
 				'cor_marca',
 				'vitrine_ativa',
 				'vitrine_titulo',
@@ -309,6 +318,16 @@
 			<label class="flex items-center gap-2 text-[13px]">
 				<input type="checkbox" bind:checked={cfg.busca_so_oficiais} /> Só lojas oficiais
 			</label>
+			<label class="flex items-center gap-2 text-[13px]">
+				<input type="checkbox" bind:checked={cfg.busca_so_categorias} /> Só categorias específicas (oferta
+				que não se encaixa em nenhuma categoria não entra)
+			</label>
+			<Field
+				label="Páginas por palavra"
+				hint="Cada página traz até 50 ofertas da Shopee. Mais páginas = mais ofertas (e mais tempo de busca)."
+			>
+				<input class="input w-24" type="number" min="1" max="10" bind:value={cfg.busca_paginas} />
+			</Field>
 			<Field
 				label="Palavras bloqueadas"
 				hint="Separadas por vírgula. Oferta com uma delas no título não entra (ex.: réplica)."
@@ -352,7 +371,10 @@
 						/>
 					</Field>
 				</div>
-				<Field label="Intervalo por grupo (min)" hint="Ritmo do “próximo horário livre”.">
+				<Field
+					label="Intervalo entre posts — mín. (min)"
+					hint="Por canal. Ritmo do “próximo horário livre”."
+				>
 					<input
 						class="input"
 						type="number"
@@ -361,6 +383,39 @@
 						bind:value={cfg.envio_intervalo_min}
 					/>
 				</Field>
+				<Field
+					label="Intervalo — máx. (min)"
+					hint="Cada post sorteia um tempo entre o mín. e o máx. (igual = fixo)."
+				>
+					<input
+						class="input"
+						type="number"
+						min="1"
+						max="1440"
+						bind:value={cfg.envio_intervalo_max}
+					/>
+				</Field>
+				<div class="col-span-2">
+					<span class="field-label">Formato do post</span>
+					<div class="flex flex-wrap gap-2">
+						<label class="chip {cfg.envio_formato !== 'previa' ? 'on' : ''}">
+							<input
+								type="radio"
+								class="sr-only"
+								value="imagem"
+								bind:group={cfg.envio_formato}
+							/>Foto grande + texto na legenda
+						</label>
+						<label class="chip {cfg.envio_formato === 'previa' ? 'on' : ''}">
+							<input type="radio" class="sr-only" value="previa" bind:group={cfg.envio_formato} />Só
+							texto (prévia do link)
+						</label>
+					</div>
+					<p class="field-hint">
+						A foto grande chama mais atenção no canal. Texto acima de 1.000 caracteres vai como
+						texto com prévia (limite da legenda do WhatsApp).
+					</p>
+				</div>
 				<Field label="Não repetir oferta no grupo por (h)" hint="0 = sem trava.">
 					<input class="input" type="number" min="0" max="720" bind:value={cfg.duplicata_horas} />
 				</Field>
@@ -556,6 +611,54 @@
 				<Icon nome="send" size={15} />
 				{testandoNtfy ? 'Enviando…' : 'Salvar e enviar teste'}
 			</button>
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between">
+				<h2 class="section-title">Preço parcelado</h2>
+				<label class="flex items-center gap-2 text-[13.5px]">
+					<input type="checkbox" bind:checked={cfg.parcelas_auto} /> Automático
+				</label>
+			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				A Shopee não informa as parcelas pela API. Ligado, o sistema calcula para as ofertas sem
+				parcelamento informado: até o máximo de parcelas, sem deixar a parcela abaixo do valor
+				mínimo. Pode ser ajustado em cada oferta ao agendar.
+			</p>
+			<div class="grid grid-cols-2 gap-3">
+				<Field label="Máximo de parcelas">
+					<input class="input" type="number" min="2" max="24" bind:value={cfg.parcelas_max} />
+				</Field>
+				<Field label="Parcela mínima (R$)">
+					<input class="input" type="number" min="0" step="1" bind:value={cfg.parcela_minima} />
+				</Field>
+			</div>
+			<label class="flex items-center gap-2 text-[13px]">
+				<input type="checkbox" bind:checked={cfg.parcelas_sem_juros} /> Sem juros
+			</label>
+			<div>
+				<span class="field-label">Como aparece no post ({'{parcelamento}'})</span>
+				<div class="flex flex-wrap gap-2">
+					<label
+						class="chip {cfg.parcela_formato === 'completo' || !cfg.parcela_formato ? 'on' : ''}"
+					>
+						<input
+							type="radio"
+							class="sr-only"
+							value="completo"
+							bind:group={cfg.parcela_formato}
+						/>10x de R$ 29,90 sem juros
+					</label>
+					<label class="chip {cfg.parcela_formato === 'curto' ? 'on' : ''}">
+						<input type="radio" class="sr-only" value="curto" bind:group={cfg.parcela_formato} />10x
+						R$ 29,90
+					</label>
+					<label class="chip {cfg.parcela_formato === 'ate' ? 'on' : ''}">
+						<input type="radio" class="sr-only" value="ate" bind:group={cfg.parcela_formato} />em
+						até 10x sem juros
+					</label>
+				</div>
+			</div>
 		</section>
 
 		<section class="card card-pad space-y-3">

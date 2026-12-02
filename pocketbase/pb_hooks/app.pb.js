@@ -27,7 +27,15 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	const user = u.exigir(e, ['dono', 'editor']);
 	const b = u.corpo(e);
 	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(b.plataforma || 'shopee');
-	const r = plat.buscarOfertas(e.app, { palavra: b.palavra, ordem: b.ordem, pagina: b.pagina, limite: b.limite || 30 });
+	// várias páginas por busca (mais ofertas por clique)
+	const paginas = Math.min(5, Math.max(1, Number(b.paginas || 2)));
+	const r = { ofertas: [], temMais: false };
+	for (let pg = Number(b.pagina || 1); pg < Number(b.pagina || 1) + paginas; pg++) {
+		const parte = plat.buscarOfertas(e.app, { palavra: b.palavra, ordem: b.ordem, pagina: pg, limite: b.limite || 50 });
+		for (const o of parte.ofertas) r.ofertas.push(o);
+		r.temMais = parte.temMais;
+		if (!parte.temMais) break;
+	}
 	const gravado = require(`${__hooks}/lib/ofertas.js`).gravarBusca(
 		e.app,
 		r.ofertas,
@@ -35,10 +43,10 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 			descontoMin: b.desconto_min != null ? b.desconto_min : null,
 			comissaoMin: b.comissao_min != null ? b.comissao_min : null
 		}),
-		{ origem: 'busca', palavra: b.palavra || '', usuario: user.id }
+		{ origem: 'busca', palavra: b.palavra || '', usuario: user.id, categoria: b.categoria || '' }
 	);
 	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}": ${gravado.novas} novas, ${gravado.atualizadas} atualizadas`, '');
-	return e.json(200, Object.assign({ temMais: r.temMais, recebidas: r.ofertas.length }, gravado));
+	return e.json(200, Object.assign({ temMais: r.temMais, recebidas: r.ofertas.length, motivos_texto: require(`${__hooks}/lib/ofertas.js`).resumoMotivos(gravado.motivos) }, gravado));
 });
 
 /** Cola um link de produto → consulta a plataforma e grava a oferta. */
@@ -159,9 +167,16 @@ routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
 	const fila = require(`${__hooks}/lib/fila.js`);
 	let criados = 0;
 	const avisos = [];
+	// "a partir de": as manuais ocupam os horários a partir daí; as automáticas vão para depois delas
+	let aPartirDe = null;
+	if (b.a_partir_de) {
+		aPartirDe = new Date(b.a_partir_de);
+		if (isNaN(aPartirDe.getTime())) throw new BadRequestError('Horário inválido.');
+	}
+	const gruposTocados = {};
 	for (const id of ids) {
 		try {
-			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo' });
+			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo', aPartirDe, gruposTocados, usarIa: !!b.usar_ia });
 			criados += r.criados.length;
 			for (const a of r.avisos) avisos.push(a);
 		} catch (err) {
@@ -172,7 +187,9 @@ routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
 			avisos.push(`${titulo || 'Oferta'}: ${err.message || err}`);
 		}
 	}
-	return e.json(200, { criados, avisos });
+	let empurrados = 0;
+	if (aPartirDe) for (const g of Object.keys(gruposTocados)) empurrados += fila.empurrarAutomaticos(e.app, g, aPartirDe);
+	return e.json(200, { criados, avisos, empurrados });
 });
 
 /** Editar texto/horário, cancelar, reenviar ou mandar agora. */
@@ -925,6 +942,30 @@ onRecordAuthRequest((e) => {
 onRecordUpdateRequest((e) => {
 	e.next();
 	if (!e.auth) return;
+	// aprende: a categoria escolhida à mão passa a reconhecer a categoria da Shopee deste produto
+	const catNova = e.record.getString('categoria');
+	if (catNova && catNova !== e.record.original().getString('categoria')) {
+		try {
+			const sc = JSON.parse(e.record.getString('shopee_cats') || '[]');
+			const alvo = Array.isArray(sc) && sc.length ? String(sc[sc.length - 1]) : '';
+			if (alvo) {
+				for (const c of e.app.findRecordsByFilter('categorias', '', '', 200, 0)) {
+					let lista = [];
+					try {
+						lista = JSON.parse(c.getString('shopee_cats') || '[]').map(String);
+					} catch (_) {}
+					const tem = lista.indexOf(alvo) >= 0;
+					if (c.id === catNova && !tem) lista.push(alvo);
+					else if (c.id !== catNova && tem) lista = lista.filter((x) => x !== alvo);
+					else continue;
+					c.set('shopee_cats', lista);
+					e.app.save(c);
+				}
+			}
+		} catch (err) {
+			console.log('[aprender categoria]', err);
+		}
+	}
 	const campos = [];
 	for (const f of ['status', 'descricao_curta', 'cupom', 'categoria', 'titulo']) {
 		if (String(e.record.original().get(f)) !== String(e.record.get(f))) campos.push(f);

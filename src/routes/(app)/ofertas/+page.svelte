@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { podeEditar } from '$lib/state.svelte';
+	import { podeEditar, appState } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
-	import { brl, erroMsg, relativo } from '$lib/format';
+	import { brl, erroMsg, relativo, paraInputLocal } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -127,8 +127,10 @@
 		try {
 			const r = await api('ofertas/buscar', { ...busca, plataforma: 'shopee' });
 			toast(
-				`${r.novas} nova(s), ${r.atualizadas} atualizada(s), ${r.ignoradas} abaixo dos filtros.`,
-				'success'
+				`${r.novas} nova(s), ${r.atualizadas} atualizada(s) de ${r.recebidas} encontradas.` +
+					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : ''),
+				'success',
+				9000
 			);
 			buscaAberta = false;
 			status = 'nova';
@@ -182,10 +184,24 @@
 		}
 	}
 
+	// agendar várias: próximo horário livre, ou um bloco a partir de um horário
+	// (as automáticas que estavam nesse período vão para depois das manuais)
+	let loteAberto = $state(false);
+	let loteQuando = $state<'proximo' | 'horario'>('proximo');
+	let loteHorario = $state('');
+	let loteIa = $state(false);
 	async function agendarLote() {
 		agendandoLote = true;
 		try {
-			const r = await api('posts/agendar-lote', { ofertas: marcadas });
+			const r = await api('posts/agendar-lote', {
+				ofertas: marcadas,
+				a_partir_de:
+					loteQuando === 'horario' && loteHorario ? new Date(loteHorario).toISOString() : '',
+				usar_ia: loteIa
+			});
+			loteAberto = false;
+			if (r.empurrados)
+				toast(`${r.empurrados} post(s) automático(s) foram para depois das suas.`, 'info', 7000);
 			if (r.criados)
 				toast(`${r.criados} post(s) na programação, cada um no canal da sua categoria.`, 'success');
 			for (const a of (r.avisos || []).slice(0, 4)) toast(a, 'warning', 7000);
@@ -503,15 +519,71 @@
 		>
 			<span class="text-[13px] font-semibold whitespace-nowrap">{marcadas.length} selec.</span>
 			<button class="btn btn-ghost btn-sm" onclick={() => (marcadas = [])}>Limpar</button>
-			<button class="btn btn-sm" disabled={agendandoLote} onclick={agendarLote}>
+			<button
+				class="btn btn-sm"
+				disabled={agendandoLote}
+				onclick={() => {
+					loteHorario = paraInputLocal(new Date(Date.now() + 10 * 60000).toISOString());
+					loteAberto = true;
+				}}
+			>
 				<Icon nome="canal" size={14} />
-				{#if agendandoLote}Agendando…{:else}<span class="hidden sm:inline">
-						Agendar no canal da categoria
-					</span><span class="sm:hidden">Agendar nos canais</span>{/if}
+				<span class="hidden sm:inline">Agendar no canal da categoria</span><span class="sm:hidden">
+					Agendar
+				</span>
 			</button>
 		</div>
 	</div>
 {/if}
+
+<Modal
+	bind:open={loteAberto}
+	title={`Agendar ${marcadas.length} oferta(s)`}
+	subtitle="Cada uma vai para o canal da sua categoria"
+	size="sm"
+>
+	<div class="space-y-3">
+		<div>
+			<span class="field-label">Quando</span>
+			<div class="space-y-2">
+				<label class="flex items-start gap-2 text-[13.5px]">
+					<input type="radio" class="mt-1" value="proximo" bind:group={loteQuando} />
+					<span>Próximo horário livre de cada canal</span>
+				</label>
+				<label class="flex items-start gap-2 text-[13.5px]">
+					<input type="radio" class="mt-1" value="horario" bind:group={loteQuando} />
+					<span>
+						A partir de um horário <span class="block text-[12px] text-fg-dim">
+							As suas saem primeiro, no ritmo de cada canal; posts automáticos que estavam nesse
+							período vão para depois.
+						</span>
+					</span>
+				</label>
+			</div>
+			{#if loteQuando === 'horario'}<input
+					class="input mt-2"
+					type="datetime-local"
+					bind:value={loteHorario}
+				/>{/if}
+		</div>
+		{#if appState.config?.ia_ativa}
+			<label class="flex items-center gap-2 text-[13.5px]">
+				<input type="checkbox" bind:checked={loteIa} />
+				<Icon nome="ia" size={14} /> Texto com IA (um texto novo para cada oferta)
+			</label>
+		{/if}
+	</div>
+	{#snippet footer()}
+		<button class="btn btn-ghost" onclick={() => (loteAberto = false)}>Cancelar</button>
+		<button
+			class="btn"
+			disabled={agendandoLote || (loteQuando === 'horario' && !loteHorario)}
+			onclick={agendarLote}
+		>
+			{agendandoLote ? 'Agendando…' : 'Agendar'}
+		</button>
+	{/snippet}
+</Modal>
 
 <Modal
 	bind:open={buscaAberta}

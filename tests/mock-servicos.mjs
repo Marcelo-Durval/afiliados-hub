@@ -16,8 +16,8 @@ const SECRET = 'segredo';
 export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0, precoFone: '59.9', precoPanela: '299', subIdVenda: '', ntfy: [] };
 
 const produtos = [
-	{ itemId: 22334455667, shopId: 111222, productName: 'Fone Bluetooth TWS com Case', shopName: 'Loja Som', imageUrl: 'https://cf.shopee.com.br/file/fone.jpg', productLink: 'https://shopee.com.br/product/111222/22334455667', offerLink: 'https://s.shopee.com.br/longo1', priceMin: '59.9', priceMax: '59.9', priceDiscountRate: 40, commissionRate: '0.08', commission: '4.79', sales: 1520, ratingStar: '4.8' },
-	{ itemId: 99887766554, shopId: 333444, productName: 'Panela de Pressão Elétrica 5L', shopName: 'Casa Top', imageUrl: 'https://cf.shopee.com.br/file/panela.jpg', productLink: 'https://shopee.com.br/product/333444/99887766554', offerLink: 'https://s.shopee.com.br/longo2', priceMin: '299', priceMax: '299', priceDiscountRate: 10, commissionRate: '0.05', commission: '14.95', sales: 87, ratingStar: '4.6' }
+	{ itemId: 22334455667, shopId: 111222, productName: 'Fone Bluetooth TWS com Case', productCatIds: [100636, 100637, 100640], shopName: 'Loja Som', imageUrl: 'https://cf.shopee.com.br/file/fone.jpg', productLink: 'https://shopee.com.br/product/111222/22334455667', offerLink: 'https://s.shopee.com.br/longo1', priceMin: '59.9', priceMax: '59.9', priceDiscountRate: 40, commissionRate: '0.08', commission: '4.79', sales: 1520, ratingStar: '4.8' },
+	{ itemId: 99887766554, shopId: 333444, productName: 'Panela de Pressão Elétrica 5L', productCatIds: [100700, 100701], shopName: 'Casa Top', imageUrl: 'https://cf.shopee.com.br/file/panela.jpg', productLink: 'https://shopee.com.br/product/333444/99887766554', offerLink: 'https://s.shopee.com.br/longo2', priceMin: '299', priceMax: '299', priceDiscountRate: 10, commissionRate: '0.05', commission: '14.95', sales: 87, ratingStar: '4.6' }
 ];
 
 function json(res, status, corpo) {
@@ -82,6 +82,11 @@ function waha(req, res, corpo) {
 		if (String(b.chatId).endsWith('@newsletter')) estado.digitandoEmCanal = true;
 		return json(res, 200, {});
 	}
+	if (url === '/api/sendImage') {
+		const b = JSON.parse(corpo);
+		estado.enviados.push({ ...b, text: b.caption, imagem: b.file && b.file.url });
+		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_IMG' + estado.enviados.length } });
+	}
 	if (url === '/api/sendText') {
 		if (estado.falharEnvio > 0) {
 			estado.falharEnvio--;
@@ -106,6 +111,15 @@ export function iniciar() {
 				return json(res, 200, estado);
 			}
 			if (req.url === '/graphql') return shopee(req, res, corpo);
+			// link encurtado falso: 2 redirecionamentos até a página do produto
+			if (req.url === '/curto/abc') {
+				res.writeHead(302, { Location: 'http://127.0.0.1:8787/universal-link?redir=https%3A%2F%2Fshopee.com.br%2Fopaanlp%2F333444%2F99887766554%3Fsmtt%3D0' });
+				return res.end();
+			}
+			if (req.url.startsWith('/universal-link')) {
+				res.writeHead(302, { Location: 'https://shopee.com.br/Panela-i.333444.99887766554' });
+				return res.end();
+			}
 			if (req.url === '/ntfy' || req.url === '/ntfy/') {
 				estado.ntfy.push({ auth: req.headers['authorization'] || '', ...JSON.parse(corpo || '{}') });
 				return json(res, 200, { id: 'x' });

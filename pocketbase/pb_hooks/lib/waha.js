@@ -143,7 +143,8 @@ function enviarTexto(app, chatId, texto, nomeSessao) {
 		session: nomeSessao || sessao(app),
 		chatId: chatId,
 		text: texto,
-		linkPreview: true
+		linkPreview: true,
+		linkPreviewHighQuality: true
 	});
 	if (r.status >= 400) throw falhou(r, 'Falha ao enviar');
 	const j = r.json || {};
@@ -170,6 +171,19 @@ function canalPorConvite(app, entrada) {
 	if (!ehCanal(id)) throw new BadRequestError('O WhatsApp não devolveu o id do canal.');
 	const role = String(r.json.role || '').toUpperCase();
 	return { chat_id: id, nome: r.json.name || id, tipo: 'canal', role: role, podePostar: !role || role === 'OWNER' || role === 'ADMIN' };
+}
+
+/** Envia a foto do produto (grande) com o texto na legenda. */
+function enviarImagem(app, chatId, urlImagem, legenda, nomeSessao) {
+	const r = chamar('POST', '/api/sendImage', {
+		session: nomeSessao || sessao(app),
+		chatId: chatId,
+		file: { url: urlImagem, mimetype: 'image/jpeg', filename: 'oferta.jpg' },
+		caption: legenda
+	});
+	if (r.status >= 400) throw falhou(r, 'Falha ao enviar a imagem');
+	const j = r.json || {};
+	return idDe(j.id) || idDe(j.key && j.key.id) || '';
 }
 
 /** Canais que a conta SEGUE (não é dona/admin) — candidatos a fonte de ofertas. */
@@ -233,4 +247,4 @@ function sessaoReserva(app) {
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

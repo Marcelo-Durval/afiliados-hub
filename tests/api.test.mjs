@@ -103,7 +103,7 @@ await passo('sem credenciais a busca explica o que falta', async () => {
 await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API)', async () => {
 	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
 	assert.equal(cfg.link_base, 'https://ofertas.exemplo.com.br');
-	const u = await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { shopee_app_id: '123', envio_pausa_min_seg: 0, envio_pausa_max_seg: 1 }, dono);
+	const u = await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { shopee_app_id: '123', envio_pausa_min_seg: 0, envio_pausa_max_seg: 1, envio_formato: 'previa' }, dono);
 	assert.equal(u.status, 200, u.txt);
 	assert.equal((await req('POST', '/api/app/segredos', { shopee_secret: 'segredo' }, dono)).status, 200);
 	const st = await req('GET', '/api/app/segredos', null, dono);
@@ -514,6 +514,105 @@ await passo('fontes: lê o canal de outro afiliado, cria a oferta com o link pr�
 	assert.equal(de2.json.repetidas, 0);
 	const fonte = (await req('GET', `/api/collections/fontes/records/${f.json.id}`, null, dono)).json;
 	assert.equal(fonte.importadas, 1);
+});
+
+await passo('ajustes do cliente: links da loja, mais páginas, motivos, categoria que aprende, só categorias', async () => {
+	// link de compartilhar do app (loja/SHOP/ITEM)
+	const imp = await req('POST', '/api/app/ofertas/importar', { url: 'https://shopee.com.br/opaanlp/111222/22334455667?sp_atk=x' }, dono);
+	assert.equal(imp.status, 200, imp.txt);
+	// busca mostra por que ofertas ficaram de fora
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	const b = await req('POST', '/api/app/ofertas/buscar', { palavra: 'x', desconto_min: 30 }, dono);
+	assert.equal(b.status, 200, b.txt);
+	assert.equal(b.json.motivos.desconto, 1);
+	assert.match(b.json.motivos_texto, /1 desconto baixo/);
+	// classificação manual ensina a categoria da Shopee
+	const kids = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Kids"'), null, dono)).json.items[0];
+	const fone = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono)).json;
+	assert.deepEqual(fone.shopee_cats, ['100636', '100637', '100640']);
+	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { categoria: kids.id }, dono);
+	const kids2 = (await req('GET', `/api/collections/categorias/records/${kids.id}`, null, dono)).json;
+	assert.deepEqual(kids2.shopee_cats, ['100640'], 'aprendeu a categoria mais específica');
+	const tech = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Tech"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { categoria: tech.id }, dono);
+	const tech2 = (await req('GET', `/api/collections/categorias/records/${tech.id}`, null, dono)).json;
+	assert.ok(tech2.shopee_cats.includes('100640'));
+	assert.deepEqual((await req('GET', `/api/collections/categorias/records/${kids.id}`, null, dono)).json.shopee_cats, [], 'tirou da categoria antiga');
+	// só categorias específicas: o que não se encaixa em nenhuma categoria não entra
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { busca_so_categorias: true, bloqueio_palavras: '' }, dono);
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	const lar = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Lar"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/categorias/records/${lar.id}`, { palavras: 'xyz', shopee_cats: [] }, dono); // (a Lar já tinha aprendido a categoria da panela)
+	const del = await req('DELETE', `/api/collections/ofertas/records/${panela.id}`, null, dono);
+	assert.equal(del.status, 204, del.txt);
+	const b2 = await req('POST', '/api/app/ofertas/buscar', { palavra: 'x', desconto_min: 0 }, dono);
+	assert.equal(b2.json.motivos.categoria, 1, 'panela sem categoria ficou de fora: ' + b2.txt);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { busca_so_categorias: false }, dono);
+	await req('PATCH', `/api/collections/categorias/records/${lar.id}`, { palavras: 'panela, cozinha' }, dono);
+	await req('POST', '/api/app/ofertas/buscar', { palavra: 'x', desconto_min: 0 }, dono);
+});
+
+await passo('parcelamento automático, intervalo aleatório, bloco manual com horário e automáticas depois, foto grande', async () => {
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { parcelas_auto: true, parcelas_max: 10, parcela_minima: 20, parcelas_sem_juros: true, parcela_formato: 'completo' }, dono);
+	const modelos = (await req('GET', '/api/collections/modelos/records?perPage=50', null, dono)).json.items;
+	const baixou = modelos.find((m) => m.nome.startsWith('Baixou')).id;
+	const pv = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: baixou }, dono);
+	assert.match(pv.json.texto, /\(ou \*2x de R\$ 29,95 sem juros\*\)/, 'R$ 59,90 com parcela mínima de R$ 20 → 2x');
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { parcela_formato: 'ate' }, dono);
+	const pv2 = await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: baixou }, dono);
+	assert.match(pv2.json.texto, /\(ou \*em até 2x sem juros\*\)/);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { parcelas_auto: false, parcela_formato: 'completo' }, dono);
+
+	// intervalo aleatório entre 30 e 50 min
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_intervalo_min: 30, envio_intervalo_max: 50, envio_inicio: '00:00', envio_fim: '23:59' }, dono);
+	await req('PATCH', `/api/collections/grupos/records/${grupoCasa.id}`, { horarios: '', intervalo_min: 0 }, dono);
+	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
+	const p1 = (await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: '2099-01-01T12:00:00Z', forcar: true }, dono)).json.criados[0];
+	const p2 = (await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], forcar: true }, dono)).json.criados[0];
+	const gap = (new Date(p2.agendado_para.replace(' ', 'T')) - new Date(p1.agendado_para.replace(' ', 'T'))) / 60000;
+	assert.ok(gap >= 30 && gap <= 50, 'intervalo sorteado: ' + gap);
+	for (const p of [p1, p2]) await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+
+	// bloco manual às 2098-06-01 10:00 BRT: um automático que estava às 10:10 vai para depois das manuais
+	const lar = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Lar"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/categorias/records/${lar.id}`, { destinos: [grupoCasa.id] }, dono);
+	await req('PATCH', `/api/collections/ofertas/records/${panela.id}`, { categoria: lar.id }, dono);
+	const tech = (await req('GET', '/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Tech"'), null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/categorias/records/${tech.id}`, { destinos: [grupoCasa.id] }, dono);
+	await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { categoria: tech.id }, dono);
+	// "automático" simulado: post sem criado_por às 10:10 (via reagendar um post do sistema não existe na API → usa o modo automático real)
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { auto_ativo: true, auto_desconto_min: 0, auto_score_min: 0, duplicata_horas: 0 }, dono);
+	const auto = await req('POST', '/api/app/busca-automatica/rodar', {}, dono);
+	assert.ok(auto.json.agendados >= 1, auto.txt);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { auto_ativo: false }, dono);
+	const autoPosts = (await req('GET', '/api/collections/posts/records?filter=' + encodeURIComponent(`grupo="${grupoCasa.id}" && status="agendado" && criado_por=""`), null, dono)).json.items;
+	assert.ok(autoPosts.length >= 1);
+	const lote = await req('POST', '/api/app/posts/agendar-lote', { ofertas: [ofertaId, panela.id], a_partir_de: new Date(Date.now() - 60000).toISOString() }, dono);
+	assert.equal(lote.status, 200, lote.txt);
+	assert.equal(lote.json.criados, 2);
+	assert.ok(lote.json.empurrados >= 1, 'automáticos empurrados');
+	const todos = (await req('GET', '/api/collections/posts/records?sort=agendado_para&filter=' + encodeURIComponent(`grupo="${grupoCasa.id}" && status="agendado"`), null, dono)).json.items;
+	const ultimoManual = Math.max(...todos.filter((p) => p.criado_por).map((p) => new Date(p.agendado_para.replace(' ', 'T')).getTime()));
+	const primeiroAuto = Math.min(...todos.filter((p) => !p.criado_por).map((p) => new Date(p.agendado_para.replace(' ', 'T')).getTime()));
+	assert.ok(primeiroAuto > ultimoManual, 'automáticos depois das manuais');
+	for (const p of todos) await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+
+	// foto grande: imagem com o texto na legenda
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'imagem', envio_intervalo_min: 20, envio_intervalo_max: 20, duplicata_horas: 24 }, dono);
+	const f = (await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true }, dono)).json.criados[0];
+	let p = null;
+	for (let i = 0; i < 100; i++) {
+		p = (await req('GET', `/api/collections/posts/records/${f.id}`, null, dono)).json;
+		if (p.status === 'enviado' || p.status === 'erro') break;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	assert.equal(p.status, 'enviado', p.erro);
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	const ult = est.enviados[est.enviados.length - 1];
+	assert.match(ult.imagem, /fone\.jpg/);
+	assert.match(ult.caption, /Fone Bluetooth/);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'previa' }, dono);
 });
 
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {

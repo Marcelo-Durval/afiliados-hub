@@ -12,11 +12,26 @@ function semAcento(s) {
 		.replace(/[̀-ͯ]/g, '');
 }
 
-/** Primeira categoria cuja lista de palavras aparece no título. */
-function categoriaAutomatica(app, titulo) {
+/**
+ * Categoria automática: primeiro pelas categorias da Shopee que a categoria já
+ * "aprendeu" (da mais específica para a mais geral), depois pelas palavras do título.
+ */
+function categoriaAutomatica(app, titulo, shopeeCats) {
+	const cats = app.findRecordsByFilter('categorias', 'ativa = true', 'nome', 200, 0);
+	const sc = (Array.isArray(shopeeCats) ? shopeeCats : []).map(String);
+	if (sc.length) {
+		for (let i = sc.length - 1; i >= 0; i--) {
+			for (const c of cats) {
+				let aprendidas = [];
+				try {
+					aprendidas = JSON.parse(c.getString('shopee_cats') || '[]');
+				} catch (_) {}
+				if (Array.isArray(aprendidas) && aprendidas.map(String).indexOf(sc[i]) >= 0) return c.id;
+			}
+		}
+	}
 	const t = semAcento(titulo);
 	if (!t) return '';
-	const cats = app.findRecordsByFilter('categorias', 'ativa = true', 'nome', 200, 0);
 	for (const c of cats) {
 		const palavras = semAcento(c.getString('palavras'))
 			.split(/[,\n]/)
@@ -29,7 +44,7 @@ function categoriaAutomatica(app, titulo) {
 	return '';
 }
 
-const CAMPOS_PRECO = ['loja_oficial', 'titulo', 'imagem_url', 'preco', 'preco_de', 'desconto', 'comissao_taxa', 'comissao_valor', 'vendas', 'avaliacao', 'loja', 'link_produto', 'link_oferta', 'shop_id'];
+const CAMPOS_PRECO = ['shopee_cats', 'loja_oficial', 'titulo', 'imagem_url', 'preco', 'preco_de', 'desconto', 'comissao_taxa', 'comissao_valor', 'vendas', 'avaliacao', 'loja', 'link_produto', 'link_oferta', 'shop_id'];
 
 /**
  * Cria ou atualiza a oferta (chave: plataforma + item_id).
@@ -52,7 +67,7 @@ function gravar(app, dados, extra) {
 		rec.set('origem', extra.origem || 'busca');
 		rec.set('palavra_chave', extra.palavra || '');
 		rec.set('criado_por', extra.usuario || '');
-		rec.set('categoria', categoriaAutomatica(app, dados.titulo));
+		rec.set('categoria', extra.categoria || categoriaAutomatica(app, dados.titulo, dados.shopee_cats));
 	}
 	const precoVelho = nova ? 0 : rec.getFloat('preco');
 	for (const c of CAMPOS_PRECO) {
@@ -116,20 +131,38 @@ function filtrosDaConfig(cfg, extra) {
 		vendasMin: cfg.getFloat('busca_vendas_min'),
 		soOficiais: cfg.getBool('busca_so_oficiais'),
 		lojasBloqueadas: listaDe(cfg.getString('bloqueio_lojas')),
-		palavrasBloqueadas: listaDe(cfg.getString('bloqueio_palavras'))
+		palavrasBloqueadas: listaDe(cfg.getString('bloqueio_palavras')),
+		soCategorias: cfg.getBool('busca_so_categorias')
 	};
 }
 
 /** Grava uma lista vinda da busca aplicando os filtros mínimos. */
 function gravarBusca(app, lista, filtros, extra) {
+	extra = extra || {};
 	let novas = 0;
 	let atualizadas = 0;
 	let ignoradas = 0;
+	const motivos = {};
 	const ids = [];
+	const ignorar = (m) => {
+		ignoradas++;
+		motivos[m] = (motivos[m] || 0) + 1;
+	};
 	for (const o of lista) {
-		if (barrada(o, filtros)) {
-			ignoradas++;
+		const motivo = barrada(o, filtros);
+		if (motivo) {
+			ignorar(motivo);
 			continue;
+		}
+		if (filtros.soCategorias && !extra.categoria) {
+			let existe = false;
+			try {
+				existe = !!app.findFirstRecordByFilter('ofertas', 'plataforma = {:p} && item_id = {:i}', { p: o.plataforma, i: o.item_id });
+			} catch (_) {}
+			if (!existe && !categoriaAutomatica(app, o.titulo, o.shopee_cats)) {
+				ignorar('categoria');
+				continue;
+			}
 		}
 		try {
 			const r = gravar(app, o, extra);
@@ -138,10 +171,19 @@ function gravarBusca(app, lista, filtros, extra) {
 			else atualizadas++;
 		} catch (err) {
 			console.log('[ofertas] não gravou', o.item_id, err);
-			ignoradas++;
+			ignorar('erro');
 		}
 	}
-	return { novas, atualizadas, ignoradas, ids };
+	return { novas, atualizadas, ignoradas, motivos, ids };
 }
 
-module.exports = { semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };
+/** Texto amigável dos motivos de descarte da busca. */
+function resumoMotivos(motivos) {
+	const nomes = { desconto: 'desconto baixo', comissao: 'comissão baixa', avaliacao: 'nota baixa', vendas: 'poucas vendas', oficial: 'não é loja oficial', loja: 'loja bloqueada', palavra: 'palavra bloqueada', categoria: 'fora das categorias', erro: 'erro ao gravar' };
+	return Object.keys(motivos || {})
+		.sort((a, b) => motivos[b] - motivos[a])
+		.map((k) => `${motivos[k]} ${nomes[k] || k}`)
+		.join(', ');
+}
+
+module.exports = { resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };
