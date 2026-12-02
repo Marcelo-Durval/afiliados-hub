@@ -41,6 +41,10 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
 - **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
 
+### Relâmpago
+
+Tela para garimpar ofertas com filtros no estilo da Oferta Relâmpago do app da Shopee — categoria, desconto (30%+, 50%+, 70%+), faixa de preço, comissão, nota, loja oficial e **⏳ termina hoje** (pelo fim da promoção de cada item) — com ordenação por desconto, vendas, comissão, preço ou "termina primeiro". Nada é gravado até escolher: marque as ofertas e **Só importar** ou **Agendar** (no canal da categoria, no próximo horário livre ou a partir de um horário). A API de afiliados não tem uma lista própria de Oferta Relâmpago; a tela usa a busca de ofertas (várias páginas) e filtra.
+
 ### Fontes de ofertas (canais que você segue)
 
 Canais (ou grupos) de outros afiliados que o número conectado **segue** viram fonte de ofertas já filtradas (WhatsApp e grupos → _Fontes de ofertas_ → escolher entre os canais seguidos, ou colar o link de convite).

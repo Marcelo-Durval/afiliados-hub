@@ -52,7 +52,8 @@ function produtoNode(i) {
 		sales: p[5],
 		ratingStar: String(p[6]),
 		shopType: p[7] ? [1] : [],
-		periodEndTime: 0
+		// algumas promoções terminam hoje (para a tela Relâmpago)
+		periodEndTime: i % 3 === 0 ? Math.floor(Date.now() / 1000) + (2 + i) * 1800 : 0
 	};
 }
 

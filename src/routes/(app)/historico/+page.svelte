@@ -25,6 +25,7 @@
 		'whatsapp.reserva': 'Número reserva',
 		'fonte.adicionar': 'Adicionou fonte',
 		'ia.gerar': 'Gerou texto com IA',
+		'oferta.relampago': 'Importou do Relâmpago',
 		'fonte.ler': 'Leu fonte',
 		'config.segredo': 'Alterou credencial',
 		'configuracoes.editar': 'Alterou configurações',

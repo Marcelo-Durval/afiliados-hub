@@ -649,6 +649,20 @@ await passo('texto com IA (manual): gera com campos, reaproveita, respeita o tet
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_ativa: false, duplicata_horas: 24 }, dono);
 });
 
+await passo('relâmpago: explora com filtros sem gravar e importa só o escolhido', async () => {
+	const antes = (await req('GET', '/api/collections/ofertas/records?perPage=1', null, dono)).json.totalItems;
+	const x = await req('POST', '/api/app/shopee/explorar', { desconto_min: 30, ordem: 'maior_desconto' }, dono);
+	assert.equal(x.status, 200, x.txt);
+	assert.equal(x.json.ofertas.length, 1, 'só o fone tem 30%+');
+	assert.equal(x.json.ofertas[0].ja_existe, 'aprovada');
+	const caro = await req('POST', '/api/app/shopee/explorar', { desconto_min: 0, preco_min: 100 }, dono);
+	assert.deepEqual(caro.json.ofertas.map((o) => o.titulo), ['Panela de Pressão Elétrica 5L'], 'faixa de preço');
+	assert.equal((await req('GET', '/api/collections/ofertas/records?perPage=1', null, dono)).json.totalItems, antes, 'explorar não grava');
+	const imp = await req('POST', '/api/app/shopee/importar-itens', { itens: [{ item_id: x.json.ofertas[0].item_id, shop_id: x.json.ofertas[0].shop_id }] }, dono);
+	assert.equal(imp.status, 200, imp.txt);
+	assert.equal(imp.json.ids.length, 1);
+});
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	const r = await req('GET', '/api/collections/auditoria/records?sort=-created&perPage=100', null, dono);
 	const acoes = r.json.items.map((i) => i.acao);

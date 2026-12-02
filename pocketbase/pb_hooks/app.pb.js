@@ -388,6 +388,129 @@ routerAdd('POST', '/api/app/whatsapp/canal', (e) => {
 	return e.json(200, { id: rec.id, nome: c.nome, chat_id: c.chat_id, ativo: rec.getBool('ativo') });
 });
 
+// ---------------------------------------------------------------- relâmpago (explorar ofertas sem gravar)
+
+/**
+ * Explora ofertas da Shopee com os filtros da tela "Relâmpago" (estilo Oferta
+ * Relâmpago do app): nada é gravado até a equipe escolher. A API de afiliados
+ * não tem uma lista própria de Oferta Relâmpago; usa a busca de ofertas e o fim
+ * da promoção de cada item (periodEndTime) para o "termina hoje".
+ */
+routerAdd('POST', '/api/app/shopee/explorar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter('shopee');
+	const ofertas = require(`${__hooks}/lib/ofertas.js`);
+	const ordemApi = b.ordem === 'maior_desconto' ? 'mais_vendidos' : b.ordem || 'mais_vendidos';
+	const paginas = Math.min(5, Math.max(1, Number(b.paginas || 3)));
+	// palavras: a digitada, ou as de busca da categoria escolhida (ou destaques)
+	let palavras = [String(b.palavra || '').trim()].filter(Boolean);
+	let daCategoria = false;
+	if (!palavras.length && b.categoria) {
+		try {
+			palavras = e.app
+				.findRecordById('categorias', b.categoria)
+				.getString('busca_palavras')
+				.split(/[\n,]/)
+				.map((x) => x.trim())
+				.filter(Boolean)
+				.slice(0, 5);
+			daCategoria = palavras.length > 0;
+		} catch (_) {}
+	}
+	if (!palavras.length) palavras = [''];
+	const vistos = {};
+	const lista = [];
+	for (const palavra of palavras) {
+		for (let pg = 1; pg <= paginas; pg++) {
+			const r = plat.buscarOfertas(e.app, { palavra, ordem: ordemApi, pagina: pg, limite: 50 });
+			for (const o of r.ofertas) {
+				if (!vistos[o.item_id]) {
+					vistos[o.item_id] = true;
+					lista.push(o);
+				}
+			}
+			if (!r.temMais) break;
+		}
+	}
+	const agora = Date.now();
+	const fimDoDia = new Date();
+	fimDoDia.setHours(23, 59, 59, 999);
+	const n = (v) => Number(v || 0);
+	const filtrados = lista.filter((o) => {
+		if (n(o.desconto) < n(b.desconto_min)) return false;
+		if (n(b.preco_min) && n(o.preco) < n(b.preco_min)) return false;
+		if (n(b.preco_max) && n(o.preco) > n(b.preco_max)) return false;
+		if (n(o.comissao_taxa) < n(b.comissao_min)) return false;
+		if (n(b.nota_min) && n(o.avaliacao) < n(b.nota_min)) return false;
+		if (b.so_oficiais && !o.loja_oficial) return false;
+		if (b.termina_hoje && !(o.oferta_fim && o.oferta_fim > agora && o.oferta_fim <= fimDoDia.getTime())) return false;
+		return true;
+	});
+	const existentes = {};
+	for (const o of filtrados) {
+		try {
+			existentes[o.item_id] = e.app.findFirstRecordByFilter('ofertas', "plataforma = 'shopee' && item_id = {:i}", { i: o.item_id }).getString('status');
+		} catch (_) {}
+	}
+	const cats = {};
+	const saida = [];
+	for (const o of filtrados) {
+		const cat = ofertas.categoriaAutomatica(e.app, o.titulo, o.shopee_cats);
+		// categoria escolhida: se a busca usou as palavras dela, tudo conta como dela; senão filtra pela classificação
+		if (b.categoria && !daCategoria && cat !== b.categoria) continue;
+		const catFinal = daCategoria ? b.categoria : cat || '';
+		if (catFinal && cats[catFinal] === undefined) {
+			try {
+				cats[catFinal] = e.app.findRecordById('categorias', catFinal).getString('nome');
+			} catch (_) {
+				cats[catFinal] = '';
+			}
+		}
+		saida.push(Object.assign({}, o, { categoria: catFinal, categoria_nome: cats[catFinal] || '', ja_existe: existentes[o.item_id] || '' }));
+	}
+	const ord = {
+		maior_desconto: (x, y) => n(y.desconto) - n(x.desconto),
+		maior_comissao: (x, y) => n(y.comissao_valor) - n(x.comissao_valor),
+		menor_preco: (x, y) => n(x.preco) - n(y.preco),
+		mais_vendidos: (x, y) => n(y.vendas) - n(x.vendas),
+		termina_logo: (x, y) => (x.oferta_fim || 9e15) - (y.oferta_fim || 9e15)
+	}[b.ordem] || ((x, y) => n(y.vendas) - n(x.vendas));
+	saida.sort(ord);
+	return e.json(200, { total: saida.length, analisadas: lista.length, ofertas: saida.slice(0, 120) });
+});
+
+/** Grava as ofertas escolhidas no explorador (consulta cada item de novo na Shopee). */
+routerAdd('POST', '/api/app/shopee/importar-itens', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const plat = require(`${__hooks}/lib/plataformas/shopee.js`);
+	const ofertas = require(`${__hooks}/lib/ofertas.js`);
+	const ids = [];
+	const avisos = [];
+	for (const it of (Array.isArray(b.itens) ? b.itens : []).slice(0, 60)) {
+		try {
+			const dados = plat.produtoOuNulo(e.app, String(it.item_id), String(it.shop_id));
+			if (!dados) {
+				avisos.push(`Item ${it.item_id} saiu do programa de afiliados.`);
+				continue;
+			}
+			const r = ofertas.gravar(e.app, dados, { origem: 'busca', palavra: 'relâmpago', usuario: user.id, categoria: it.categoria || '' });
+			if (!r.nova && it.categoria && !r.rec.getString('categoria')) {
+				r.rec.set('categoria', it.categoria);
+				e.app.save(r.rec);
+			}
+			ids.push(r.rec.id);
+		} catch (err) {
+			avisos.push(String((err && err.message) || err).slice(0, 150));
+		}
+	}
+	u.auditar(e.app, user.id, 'oferta.relampago', `${ids.length} oferta(s) importada(s)`, '');
+	return e.json(200, { ids, avisos });
+});
+
 // ---------------------------------------------------------------- fontes (canais que a conta segue)
 
 routerAdd('GET', '/api/app/fontes/seguidos', (e) => {
