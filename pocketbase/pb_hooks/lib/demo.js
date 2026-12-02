@@ -75,6 +75,40 @@ function shopee(app, query) {
 }
 
 /** Respostas simuladas do WAHA: conectado, com 3 canais; envio não sai de verdade. */
+/** Mercado Livre falso: catálogo pequeno com preço do anúncio ganhador. */
+const PRODUTOS_ML = [
+	['MLB19615296', 'Air Fryer Fritadeira Elétrica 4L Antiaderente', 279.9, 449.9],
+	['MLB22118734', 'Kit 3 Camisetas Básicas Algodão Premium', 79.9, 119.9],
+	['MLB18846521', 'Caixa de Som Bluetooth à Prova d’Água 20W', 149.9, 249.9],
+	['MLB23387410', 'Jogo de Panelas Antiaderente 5 Peças', 189.9, 329.9]
+];
+function produtoMl(p) {
+	const queda = 1 - (new Date().getMinutes() % 4) * 0.02;
+	return {
+		id: p[0],
+		name: p[1],
+		permalink: `https://www.mercadolivre.com.br/p/${p[0]}`,
+		domain_id: 'MLB-DEMO',
+		pictures: [{ url: `https://placehold.co/600x600/png?text=${encodeURIComponent(p[1].split(' ')[0])}` }],
+		buy_box_winner: { item_id: 'MLB' + p[0].slice(3) + '0', price: Math.round(p[2] * queda * 100) / 100, original_price: p[3], seller_id: 1, official_store_id: null, shipping: { free_shipping: true } }
+	};
+}
+function mercadolivre(metodo, caminho) {
+	if (caminho.startsWith('/users/')) return { status: 200, json: { id: 1, nickname: 'LOJA_DEMO' } };
+	if (caminho.startsWith('/products/search')) return { status: 200, json: { paging: { total: PRODUTOS_ML.length }, results: PRODUTOS_ML.map((p) => ({ id: p[0], name: p[1] })) } };
+	const m = /^\/products\/(MLB\d+)/.exec(caminho);
+	if (m) {
+		const p = PRODUTOS_ML.find((x) => x[0] === m[1]) || [m[1], 'Produto de demonstração do Mercado Livre', 99.9, 149.9];
+		return { status: 200, json: produtoMl(p) };
+	}
+	const i = /^\/items\/(MLB\d+)(\/sale_price)?/.exec(caminho);
+	if (i) {
+		if (i[2]) return { status: 404, json: {} };
+		return { status: 200, json: { id: i[1], title: 'Anúncio de demonstração do Mercado Livre', price: 129.9, original_price: 199.9, status: 'active', permalink: `https://produto.mercadolivre.com.br/${i[1].replace('MLB', 'MLB-')}`, pictures: [{ secure_url: 'https://placehold.co/600x600/png?text=ML' }], seller_id: 1, shipping: { free_shipping: true } } };
+	}
+	return { status: 404, json: { message: 'demo' } };
+}
+
 function waha(metodo, caminho) {
 	if (/\/api\/sessions\/[^/]+$/.test(caminho) && metodo === 'GET') {
 		return { status: 200, json: { name: 'default', status: 'WORKING', me: { id: '5500000000000@c.us', pushName: 'Demonstração' } } };
@@ -239,4 +273,4 @@ function popular(app) {
 	return true;
 }
 
-module.exports = { ativo, shopee, waha, popular };
+module.exports = { ativo, shopee, waha, mercadolivre, popular };

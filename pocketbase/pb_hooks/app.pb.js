@@ -14,10 +14,13 @@ routerAdd('GET', '/api/app/plataformas', (e) => {
 	u.exigir(e);
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
 	const cfg = u.config(e.app);
-	const shopeeOk = !!(cfg.getString('shopee_app_id') && u.segredo(e.app, 'shopee_secret'));
+	const ok = {
+		shopee: !!(cfg.getString('shopee_app_id') && u.segredo(e.app, 'shopee_secret')),
+		mercadolivre: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word')
+	};
 	return e.json(
 		200,
-		reg.CATALOGO.map((p) => Object.assign({}, p, { configurada: p.id === 'shopee' ? shopeeOk : false }))
+		reg.CATALOGO.map((p) => Object.assign({}, p, { configurada: !!ok[p.id] }))
 	);
 });
 
@@ -56,7 +59,7 @@ routerAdd('POST', '/api/app/ofertas/importar', (e) => {
 	const b = u.corpo(e);
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
 	const id = reg.detectar(b.url);
-	if (!id) throw new BadRequestError('Link não reconhecido. Por enquanto: Shopee.');
+	if (!id) throw new BadRequestError('Link não reconhecido. Por enquanto: Shopee e Mercado Livre.');
 	const dados = reg.obter(id).importarPorLink(e.app, b.url);
 	const r = require(`${__hooks}/lib/ofertas.js`).gravar(e.app, dados, { origem: 'link', usuario: user.id, status: 'nova' });
 	u.auditar(e.app, user.id, 'oferta.importar', dados.titulo.slice(0, 120), r.rec.id);
@@ -577,7 +580,7 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 routerAdd('GET', '/api/app/segredos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key') });
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret') });
 });
 
 routerAdd('POST', '/api/app/segredos', (e) => {
@@ -591,6 +594,10 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 	if (b.ia_key !== undefined) {
 		u.salvarSegredo(e.app, 'ia_key', String(b.ia_key || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Chave da IA ' + (b.ia_key ? 'alterada' : 'removida'), '');
+	}
+	if (b.ml_client_secret !== undefined) {
+		u.salvarSegredo(e.app, 'ml_client_secret', String(b.ml_client_secret || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Secret do app do Mercado Livre ' + (b.ml_client_secret ? 'alterado' : 'removido'), '');
 	}
 	if (b.ntfy_token !== undefined) {
 		u.salvarSegredo(e.app, 'ntfy_token', String(b.ntfy_token || '').trim());
@@ -621,6 +628,74 @@ routerAdd('POST', '/api/app/plataformas/{id}/testar', (e) => {
 	u.exigir(e, ['dono']);
 	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(e.request.pathValue('id'));
 	return e.json(200, plat.testar(e.app));
+});
+
+// ---------------------------------------------------------------- Mercado Livre (OAuth + etiqueta)
+routerAdd('GET', '/api/app/ml', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	const ml = require(`${__hooks}/lib/plataformas/mercadolivre.js`);
+	const cfg = u.config(e.app);
+	return e.json(200, {
+		conectado: ml.conectado(e.app),
+		usuario: cfg.getString('ml_usuario'),
+		redirect: u.linkBase(e.app) ? ml.redirectUri(e.app) : '',
+		tem_secret: !!u.segredo(e.app, 'ml_client_secret'),
+		matt_word: cfg.getString('ml_matt_word'),
+		matt_tool: cfg.getString('ml_matt_tool')
+	});
+});
+
+/** Começa a conexão: devolve o endereço da tela de autorização do ML. */
+routerAdd('POST', '/api/app/ml/conectar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono']);
+	return e.json(200, { url: require(`${__hooks}/lib/plataformas/mercadolivre.js`).urlConectar(e.app) });
+});
+
+/** Volta da autorização do ML (público: o ML redireciona o navegador para cá). */
+routerAdd('GET', '/api/app/ml/callback', (e) => {
+	const q = e.request.url.query();
+	const ml = require(`${__hooks}/lib/plataformas/mercadolivre.js`);
+	if (q.get('error')) return e.redirect(302, '/configuracoes?ml=recusado');
+	try {
+		ml.concluirConexao(e.app, q.get('code'), q.get('state'));
+		require(`${__hooks}/lib/util.js`).auditar(e.app, '', 'config.segredo', 'Conectou a conta do Mercado Livre', '');
+		return e.redirect(302, '/configuracoes?ml=ok');
+	} catch (err) {
+		return e.redirect(302, '/configuracoes?ml=erro&msg=' + encodeURIComponent(String((err && err.message) || err).slice(0, 200)));
+	}
+});
+
+routerAdd('POST', '/api/app/ml/desconectar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	require(`${__hooks}/lib/plataformas/mercadolivre.js`).desconectar(e.app);
+	u.auditar(e.app, user.id, 'config.segredo', 'Desconectou a conta do Mercado Livre', '');
+	return e.json(200, { ok: true });
+});
+
+/** Guarda a etiqueta de afiliado: cola um link do Gerador de links (ou informa os valores). */
+routerAdd('POST', '/api/app/ml/etiqueta', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const b = u.corpo(e);
+	let w = String(b.matt_word || '').trim();
+	let t = String(b.matt_tool || '').trim();
+	if (b.link) {
+		const r = require(`${__hooks}/lib/plataformas/mercadolivre.js`).etiquetaDoLink(b.link);
+		if (!r || !r.matt_word) throw new BadRequestError('Não achei a etiqueta (matt_word) neste link. Gere um link no Gerador de links do portal de afiliados e cole aqui.');
+		w = r.matt_word;
+		t = r.matt_tool || t;
+	}
+	if (w && !/^[A-Za-z0-9_.-]{2,80}$/.test(w)) throw new BadRequestError('Etiqueta (matt_word) inválida.');
+	if (t && !/^\d{1,20}$/.test(t)) throw new BadRequestError('matt_tool deve ter só números.');
+	const cfg = u.config(e.app);
+	cfg.set('ml_matt_word', w);
+	cfg.set('ml_matt_tool', t);
+	e.app.save(cfg);
+	u.auditar(e.app, user.id, 'configuracoes.editar', 'Etiqueta de afiliado do Mercado Livre', '');
+	return e.json(200, { matt_word: w, matt_tool: t });
 });
 
 /** Roda a busca automática agora (mesma lógica do cron). */
@@ -839,7 +914,8 @@ routerAdd('GET', '/api/app/vitrine', (e) => {
 		logo: logo ? `/api/files/configuracoes/${cfg.id}/${logo}` : '',
 		canais,
 		ofertas,
-		alertas: require(`${__hooks}/lib/alertas.js`).disponivel(e.app)
+		alertas: require(`${__hooks}/lib/alertas.js`).disponivel(e.app),
+		alertas_ml: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word')
 	});
 });
 

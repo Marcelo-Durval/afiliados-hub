@@ -69,7 +69,7 @@
 
 		{#if dados.texto}<p class="mb-4 text-[14px] text-fg-muted">{dados.texto}</p>{/if}
 
-		{#if dados.alertas}<VitrineAlertas />{/if}
+		{#if dados.alertas}<VitrineAlertas comMl={dados.alertas_ml} />{/if}
 
 		{#if dados.canais.length}
 			<section class="card mb-5 p-4">

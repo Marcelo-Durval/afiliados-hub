@@ -48,7 +48,7 @@ function rodar(app, ofertaIds) {
 	for (const o of candidatas) {
 		if (scoreMin > 0 && o.getFloat('score') < scoreMin) continue;
 		if (o.getString('status') === 'descartada' || !o.getString('categoria')) continue;
-		if (o.getFloat('desconto') < descMin || o.getFloat('comissao_taxa') < comMin) continue;
+		if (o.getFloat('desconto') < descMin || (o.getString('plataforma') !== 'mercadolivre' && o.getFloat('comissao_taxa') < comMin)) continue;
 		if (soQueda && !(o.getFloat('queda_pct') > 0)) continue;
 		let destinos;
 		try {

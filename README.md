@@ -2,7 +2,7 @@
 
 Painel para afiliados: **captura promoções**, monta o **post** com os dados do produto, gera o **link de afiliado** e **envia nos grupos e canais do WhatsApp** numa programação, com **cliques rastreados** e uma **equipe** com papéis.
 
-- **Plataformas:** começa com a **Shopee** (Affiliate Open API). **Amazon** e **Mercado Livre** já estão previstas no banco e na interface (aparecem como "em breve") — ver [Próximas integrações](#próximas-integrações).
+- **Plataformas:** **Shopee** (Affiliate Open API) e **Mercado Livre** (API oficial + etiqueta de afiliado — ver [Mercado Livre](#mercado-livre)). **Amazon** já está prevista no banco e na interface ("em breve").
 - **Canal do WhatsApp como via principal** (grupos também funcionam): o canal entra pelo **link de convite** e já fica ativo; o número conectado precisa ser **dono ou admin** do canal.
 - **WhatsApp:** pelo **WAHA Core** (gratuito, open source), rodando no mesmo `docker compose`. Formato padrão: **link com foto grande** — texto + cartão de prévia com a foto do produto em alta qualidade (`/api/send/link-custom-preview`, motores GOWS/NOWEB; o compose usa GOWS). Também dá para mandar **foto + legenda** ou **só texto** (prévia pequena, montada pelo encurtador).
 - **Roda no SaaS Hub:** um projeto como os outros (`deploy/docker-compose.yml`); cada cliente/afiliado ganha sua instância isolada (próprio WhatsApp, próprias chaves e dados).
@@ -40,6 +40,15 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Histórico de preço:** cada mudança de preço vinda da Shopee é guardada (`precos`, 180 dias). A oferta mostra **📉 caiu X%** e **menor preço em 30 dias**; dá para filtrar "Só quedas" e ordenar por maior queda.
 - **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
 - **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
+
+### Mercado Livre
+
+- **Dados pela API oficial**, que desde 2025 exige token em tudo. O afiliado cria uma aplicação em [developers.mercadolivre.com.br](https://developers.mercadolivre.com.br/devcenter) com a URI de redirect `https://SEU-DOMINIO/api/app/ml/callback`, cola o App ID e o Secret Key em Configurações → Mercado Livre e clica em **Conectar conta** (OAuth). O token (6 h) se renova sozinho.
+- **Link de afiliado:** o Programa de Afiliados não tem API. Todo link gerado no Gerador de links leva a etiqueta da conta (`matt_word` e `matt_tool`). Basta colar **um** link gerado lá em “Etiqueta” (`meli.la/…` ou completo): o sistema guarda a etiqueta e monta o link de qualquer produto. Não há Sub ID por canal, e as vendas ficam só no portal do ML (os cliques continuam contados pelo encurtador).
+- **Colar link:** anúncio (`produto.mercadolivre.com.br/MLB-…`), produto de catálogo (`/p/MLB…`, com o anúncio escolhido quando houver) e links curtos. O preço é o promocional vigente (`/items/{id}/sale_price`). Vêm título, foto, preço “de/por”, loja, loja oficial e frete grátis.
+- **Busca:** a busca pública de anúncios (`/sites/MLB/search`) está bloqueada pelo ML (403) até para apps com token, então a busca usa o **catálogo** (`/products/search`) com o preço do anúncio ganhador. Precisa de palavra-chave e traz até 20 por página. Também pode entrar na **busca automática** (Configurações → Mercado Livre).
+- **O ML não informa comissão, vendas nem nota:** os filtros desses três não barram ofertas do ML, e o modo automático ignora a comissão mínima para elas.
+- Também funciona em **Fontes** (links do ML nos canais seguidos), na **conferência de preço antes de enviar** e nos **alertas da vitrine**.
 
 ### Relâmpago
 
@@ -183,12 +192,11 @@ Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS
 
 ## Próximas integrações
 
-O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index.js` (`buscarOfertas`, `importarPorLink`, `gerarLinkAfiliado`, `testar`); o campo `ofertas.plataforma` já aceita `amazon` e `mercadolivre`.
+O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index.js` (`buscarOfertas`, `importarPorLink`, `gerarLinkAfiliado`, `testar`); o campo `ofertas.plataforma` já aceita `amazon`. Shopee e Mercado Livre já estão prontos.
 
-| Plataforma        | Plano                                                                                                            | Precisa                                                                                     |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **Amazon**        | Link = URL + tag de associado; dados e ofertas pela **Creators API** (sucessora da PA-API 5, aposentada em 2026) | Conta no Associados Amazon.com.br (tag) e acesso à Creators API (exige vendas qualificadas) |
-| **Mercado Livre** | Dados pela API de desenvolvedor; o link `meli.la` é colado pelo afiliado (não há API pública de link)            | Programa de Afiliados e Criadores + app em developers.mercadolivre.com.br                   |
+| Plataforma | Plano                                                                                                            | Precisa                                                                                     |
+| ---------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| **Amazon** | Link = URL + tag de associado; dados e ofertas pela **Creators API** (sucessora da PA-API 5, aposentada em 2026) | Conta no Associados Amazon.com.br (tag) e acesso à Creators API (exige vendas qualificadas) |
 
 Também no roteiro: compras fechadas de Amazon/ML (importação do CSV do painel), **texto com IA** (opcional, com teto de custo), Telegram como canal reserva e envio com imagem (o WAHA Core já envia mídia desde a versão 2026.6).
 

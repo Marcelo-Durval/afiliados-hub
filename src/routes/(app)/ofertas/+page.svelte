@@ -32,6 +32,8 @@
 
 	let buscaAberta = $state(false);
 	let busca = $state({ palavra: '', ordem: 'mais_vendidos', desconto_min: 20, comissao_min: 0 });
+	let plataformaBusca = $state('shopee');
+	let mlPronto = $state(false);
 	let buscando = $state(false);
 
 	let agendarAberto = $state(false);
@@ -72,6 +74,9 @@
 	}
 
 	onMount(() => {
+		api('plataformas')
+			.then((l: any[]) => (mlPronto = !!l.find((p) => p.id === 'mercadolivre')?.configurada))
+			.catch(() => {});
 		if (new URLSearchParams(location.search).get('sem_categoria')) categoria = '_sem';
 		// vindo de "Editar texto" (produto compartilhado): abre o agendamento direto
 		const abrir = new URLSearchParams(location.search).get('abrir');
@@ -125,7 +130,7 @@
 	async function buscar() {
 		buscando = true;
 		try {
-			const r = await api('ofertas/buscar', { ...busca, plataforma: 'shopee' });
+			const r = await api('ofertas/buscar', { ...busca, plataforma: plataformaBusca });
 			toast(
 				`${r.novas} nova(s), ${r.atualizadas} atualizada(s) de ${r.recebidas} encontradas.` +
 					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : ''),
@@ -250,7 +255,8 @@
 	{#snippet actions()}
 		{#if podeEditar()}
 			<button class="btn" onclick={() => (buscaAberta = true)}>
-				<Icon nome="search" size={15} /> Buscar na Shopee
+				<Icon nome="search" size={15} />
+				{mlPronto ? 'Buscar ofertas' : 'Buscar na Shopee'}
 			</button>
 		{/if}
 	{/snippet}
@@ -265,7 +271,9 @@
 			<input
 				class="input pl-9"
 				bind:value={link}
-				placeholder="Cole o link de um produto da Shopee"
+				placeholder={mlPronto
+					? 'Cole o link de um produto (Shopee ou Mercado Livre)'
+					: 'Cole o link de um produto da Shopee'}
 			/>
 		</div>
 		<button class="btn shrink-0" disabled={importando || !link.trim()}>
@@ -384,7 +392,14 @@
 									title="Veio da fonte {o.expand.fonte.nome}"
 								>
 									📡 {o.expand.fonte.nome} ·
-								</span>{/if}{o.loja || 'Shopee'} · {o.vendas || 0} vendidos{#if o.avaliacao}
+								</span>{/if}{#if o.plataforma === 'mercadolivre'}<span
+									class="font-semibold text-yellow"
+								>
+									ML
+								</span>
+								· {o.loja ||
+									'Mercado Livre'}{#if o.frete_gratis}{' · frete grátis'}{/if}{:else}{o.loja ||
+									'Shopee'} · {o.vendas || 0} vendidos{/if}{#if o.avaliacao}
 								· ★ {o.avaliacao.toFixed(1)}{/if}
 						</div>
 						<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
@@ -400,10 +415,10 @@
 							{#if o.loja_oficial}<span class="text-[11px] font-semibold text-blue">
 									Loja oficial
 								</span>{/if}
-							<span class="text-accent">
-								comissão {o.comissao_taxa}%{#if o.comissao_valor}
-									({brl(o.comissao_valor)}){/if}
-							</span>
+							{#if o.plataforma !== 'mercadolivre'}<span class="text-accent">
+									comissão {o.comissao_taxa}%{#if o.comissao_valor}
+										({brl(o.comissao_valor)}){/if}
+								</span>{/if}
 							{#if o.queda_pct > 0}
 								<span class="font-semibold text-teal-text" title={`Antes ${brl(o.preco_anterior)}`}>
 									📉 caiu {String(o.queda_pct).replace('.', ',')}%
@@ -587,12 +602,35 @@
 
 <Modal
 	bind:open={buscaAberta}
-	title="Buscar ofertas na Shopee"
+	title={plataformaBusca === 'mercadolivre'
+		? 'Buscar no Mercado Livre'
+		: 'Buscar ofertas na Shopee'}
 	subtitle="As que passarem nos filtros entram como “Novas”."
 	size="sm"
 >
 	<div class="space-y-3">
-		<Field label="Palavra-chave" hint="Vazio = ofertas em destaque da Shopee.">
+		{#if mlPronto}
+			<div class="flex gap-1.5">
+				<button
+					class="chip {plataformaBusca === 'shopee' ? 'on' : ''}"
+					onclick={() => (plataformaBusca = 'shopee')}
+				>
+					Shopee
+				</button>
+				<button
+					class="chip {plataformaBusca === 'mercadolivre' ? 'on' : ''}"
+					onclick={() => (plataformaBusca = 'mercadolivre')}
+				>
+					Mercado Livre
+				</button>
+			</div>
+		{/if}
+		<Field
+			label="Palavra-chave"
+			hint={plataformaBusca === 'mercadolivre'
+				? 'Obrigatória no Mercado Livre (busca no catálogo; até 20 por página). O ML não informa comissão nem vendas.'
+				: 'Vazio = ofertas em destaque da Shopee.'}
+		>
 			<input class="input" bind:value={busca.palavra} placeholder="Ex.: fone bluetooth" />
 		</Field>
 		<Field label="Ordenar por">

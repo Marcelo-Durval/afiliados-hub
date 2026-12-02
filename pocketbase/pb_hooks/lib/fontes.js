@@ -55,14 +55,18 @@ function lerFonte(app, fonte, opcoes) {
 		const cupom = extrairCupom(m.texto);
 		for (const url of extrairLinks(m.texto)) {
 			const plat = reg.detectar(url);
-			if (plat !== 'shopee') {
-				if (plat) ignoradas++; // Amazon/ML: em breve
+			if (plat !== 'shopee' && plat !== 'mercadolivre') {
+				if (plat) ignoradas++; // Amazon: em breve
+				continue;
+			}
+			if (plat === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) {
+				ignoradas++;
 				continue;
 			}
 			if (usados >= limiteLinks) break;
 			usados++;
 			try {
-				const dados = reg.obter('shopee').importarPorLink(app, url);
+				const dados = reg.obter(plat).importarPorLink(app, url);
 				if (ofertas.barrada(dados, filtros)) {
 					ignoradas++;
 					continue;

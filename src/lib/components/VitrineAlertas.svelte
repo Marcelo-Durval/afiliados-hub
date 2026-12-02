@@ -9,6 +9,8 @@
 	 * "Me avise quando baixar": login com Google → confirma o WhatsApp →
 	 * cola o link do produto. O sistema avisa no WhatsApp quando o preço cair.
 	 */
+	let { comMl = false }: { comMl?: boolean } = $props();
+	const lojas = $derived(comMl ? 'da Shopee ou do Mercado Livre' : 'da Shopee');
 	let eu = $state<any>(null);
 	let alertas = $state<any[]>([]);
 	let erro = $state('');
@@ -126,8 +128,8 @@
 
 	{#if !eu}
 		<p class="mb-3 text-[13px] text-fg-muted">
-			Cole o link de um produto da Shopee que você quer comprar. A gente fica de olho no preço e te
-			avisa no WhatsApp quando entrar em promoção.
+			Cole o link de um produto {lojas} que você quer comprar. A gente fica de olho no preço e te avisa
+			no WhatsApp quando entrar em promoção.
 		</p>
 		<button class="btn" onclick={entrar} disabled={ocupado}>
 			<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true">
@@ -198,7 +200,9 @@
 				class="input min-w-0 flex-1"
 				type="url"
 				inputmode="url"
-				placeholder="Cole aqui o link do produto (Shopee)"
+				placeholder={comMl
+					? 'Cole aqui o link do produto (Shopee ou Mercado Livre)'
+					: 'Cole aqui o link do produto (Shopee)'}
 				bind:value={link}
 			/>
 			<input

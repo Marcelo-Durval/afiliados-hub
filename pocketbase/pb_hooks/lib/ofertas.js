@@ -44,7 +44,7 @@ function categoriaAutomatica(app, titulo, shopeeCats) {
 	return '';
 }
 
-const CAMPOS_PRECO = ['shopee_cats', 'loja_oficial', 'titulo', 'imagem_url', 'preco', 'preco_de', 'desconto', 'comissao_taxa', 'comissao_valor', 'vendas', 'avaliacao', 'loja', 'link_produto', 'link_oferta', 'shop_id'];
+const CAMPOS_PRECO = ['frete_gratis', 'shopee_cats', 'loja_oficial', 'titulo', 'imagem_url', 'preco', 'preco_de', 'desconto', 'comissao_taxa', 'comissao_valor', 'vendas', 'avaliacao', 'loja', 'link_produto', 'link_oferta', 'shop_id'];
 
 /**
  * Cria ou atualiza a oferta (chave: plataforma + item_id).
@@ -97,6 +97,11 @@ function calcularScore(o) {
 	const aval = o.getFloat('avaliacao') >= 4 ? lim(o.getFloat('avaliacao') - 4, 1) * 10 : 0;
 	const queda = lim(o.getFloat('queda_pct'), 30) * 10;
 	const oficial = o.getBool('loja_oficial') ? 5 : 0;
+	// Mercado Livre não informa comissão, vendas nem nota: a nota sai do que ele informa
+	// (desconto 30 + queda 10 + oficial 5 + frete grátis 5 = 50), em escala de 0 a 100
+	if (o.getString('plataforma') === 'mercadolivre') {
+		return Math.round(((desconto + queda + oficial + (o.getBool('frete_gratis') ? 5 : 0)) / 50) * 100);
+	}
 	return Math.round(desconto + comissao + vendas + aval + queda + oficial);
 }
 
@@ -110,9 +115,10 @@ function listaDe(txt) {
 /** Por que uma oferta foi barrada pelos filtros de qualidade ('' = passou). */
 function barrada(o, f) {
 	if (Number(o.desconto || 0) < Number(f.descontoMin || 0)) return 'desconto';
-	if (Number(o.comissao_taxa || 0) < Number(f.comissaoMin || 0)) return 'comissao';
-	if (Number(f.avaliacaoMin || 0) > 0 && Number(o.avaliacao || 0) < Number(f.avaliacaoMin)) return 'avaliacao';
-	if (Number(f.vendasMin || 0) > 0 && Number(o.vendas || 0) < Number(f.vendasMin)) return 'vendas';
+	// null = a plataforma não informa (ex.: Mercado Livre não dá comissão, vendas nem nota): não barra
+	if (o.comissao_taxa != null && Number(o.comissao_taxa || 0) < Number(f.comissaoMin || 0)) return 'comissao';
+	if (o.avaliacao != null && Number(f.avaliacaoMin || 0) > 0 && Number(o.avaliacao || 0) < Number(f.avaliacaoMin)) return 'avaliacao';
+	if (o.vendas != null && Number(f.vendasMin || 0) > 0 && Number(o.vendas || 0) < Number(f.vendasMin)) return 'vendas';
 	if (f.soOficiais && !o.loja_oficial) return 'oficial';
 	const loja = semAcento(o.loja);
 	if ((f.lojasBloqueadas || []).some((b) => loja.indexOf(b) >= 0)) return 'loja';

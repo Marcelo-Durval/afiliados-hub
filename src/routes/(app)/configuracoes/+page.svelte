@@ -29,6 +29,11 @@
 	let googleSecret = $state('');
 	let salvandoGoogle = $state(false);
 	let conferindo = $state(false);
+	let ml = $state<any>(null);
+	let novoSecretMl = $state('');
+	let linkEtiqueta = $state('');
+	let conectandoMl = $state(false);
+	let testandoMl = $state(false);
 
 	onMount(async () => {
 		cfg = await pb.collection('configuracoes').getFirstListItem('');
@@ -37,7 +42,69 @@
 		temToken = seg.ntfy_token;
 		temChaveIa = seg.ia_key;
 		carregarGoogle();
+		carregarMl();
+		// volta da autorização do Mercado Livre
+		const q = new URLSearchParams(location.search);
+		if (q.get('ml')) {
+			const r = q.get('ml');
+			if (r === 'ok') toast('Conta do Mercado Livre conectada.', 'success');
+			else if (r === 'recusado') toast('A conexão com o Mercado Livre foi cancelada.', 'error');
+			else toast(q.get('msg') || 'Não foi possível conectar o Mercado Livre.', 'error');
+			history.replaceState(null, '', location.pathname);
+		}
 	});
+
+	async function carregarMl() {
+		try {
+			ml = await api('ml');
+		} catch {
+			ml = null;
+		}
+	}
+	async function conectarMl() {
+		conectandoMl = true;
+		try {
+			await pb
+				.collection('configuracoes')
+				.update(cfg.id, { ml_client_id: (cfg.ml_client_id || '').trim() });
+			if (novoSecretMl.trim()) {
+				await api('segredos', { ml_client_secret: novoSecretMl.trim() });
+				novoSecretMl = '';
+			}
+			const r = await api('ml/conectar', {});
+			location.href = r.url;
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+			conectandoMl = false;
+		}
+	}
+	async function desconectarMl() {
+		if (!confirm('Desconectar a conta do Mercado Livre? As ofertas do ML param de atualizar.'))
+			return;
+		await api('ml/desconectar', {});
+		await carregarMl();
+	}
+	async function testarMl() {
+		testandoMl = true;
+		try {
+			const r = await api('plataformas/mercadolivre/testar', {});
+			toast(r.exemplo, 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			testandoMl = false;
+		}
+	}
+	async function salvarEtiqueta() {
+		try {
+			const r = await api('ml/etiqueta', { link: linkEtiqueta.trim() });
+			linkEtiqueta = '';
+			await carregarMl();
+			toast(`Etiqueta salva: ${r.matt_word}`, 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		}
+	}
 
 	async function carregarGoogle() {
 		try {
@@ -138,6 +205,8 @@
 				'aquecimento_ativo',
 				'aquecimento_inicial',
 				'aquecimento_passo',
+				'ml_client_id',
+				'busca_ml',
 				'alertas_ativo',
 				'alerta_queda_min',
 				'alerta_max_cliente',
@@ -314,9 +383,96 @@
 				<Icon nome="check" size={15} />
 				{testando ? 'Testando…' : 'Salvar e testar conexão'}
 			</button>
-			<div class="border-t border-line-soft pt-3 text-[12.5px] text-fg-dim">
-				<b class="text-fg-muted">Próximas integrações:</b> Amazon (Creators API + tag de associado) e
-				Mercado Livre (link meli.la). O painel já está preparado para elas.
+		</section>
+
+		<section class="card card-pad space-y-3">
+			<div class="flex items-center justify-between">
+				<h2 class="section-title">Mercado Livre</h2>
+				{#if ml?.conectado && ml?.matt_word}<span class="text-teal">
+						<Icon nome="check" size={16} />
+					</span>{/if}
+			</div>
+			<p class="text-[12.5px] text-fg-dim">
+				Os dados (título, foto, preço e desconto) vêm da API oficial do Mercado Livre, que exige um
+				app conectado à conta. O link de afiliado usa a sua etiqueta do Programa de Afiliados — o ML
+				não tem API de afiliados nem Sub ID por canal (vendas só no portal deles).
+			</p>
+			<ol class="list-decimal space-y-1 pl-5 text-[12.5px] text-fg-muted">
+				<li>
+					Em <a
+						href="https://developers.mercadolivre.com.br/devcenter"
+						target="_blank"
+						rel="noopener"
+					>
+						developers.mercadolivre.com.br → Minhas aplicações
+					</a>, crie uma aplicação com a URI de redirect:
+					<code class="mono break-all">
+						{ml?.redirect || 'preencha o Endereço público em Geral'}
+					</code>
+				</li>
+				<li>Cole o App ID e o Secret Key abaixo e clique em Conectar conta.</li>
+				<li>
+					No <a
+						href="https://www.mercadolivre.com.br/afiliados/linkbuilder"
+						target="_blank"
+						rel="noopener"
+					>
+						Gerador de links
+					</a> do portal de afiliados, gere um link de qualquer produto e cole em “Etiqueta”.
+				</li>
+			</ol>
+			<div class="grid gap-3 sm:grid-cols-2">
+				<Field label="App ID">
+					<input class="input mono" bind:value={cfg.ml_client_id} autocomplete="off" />
+				</Field>
+				<Field
+					label="Secret Key"
+					hint={ml?.tem_secret ? 'Já configurado — preencha só para trocar.' : ''}
+				>
+					<input
+						class="input mono"
+						type="password"
+						bind:value={novoSecretMl}
+						autocomplete="new-password"
+						placeholder={ml?.tem_secret ? '••••••••••••' : ''}
+					/>
+				</Field>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				{#if ml?.conectado}
+					<span class="text-[13px]">Conectado como <b>{ml.usuario || 'conta do ML'}</b></span>
+					<button class="btn btn-ghost btn-sm" onclick={testarMl} disabled={testandoMl}>
+						{testandoMl ? 'Testando…' : 'Testar'}
+					</button>
+					<button class="btn btn-ghost btn-sm" onclick={desconectarMl}>Desconectar</button>
+				{:else}
+					<button class="btn btn-sm" onclick={conectarMl} disabled={conectandoMl}>
+						{conectandoMl ? 'Abrindo…' : 'Salvar e conectar conta'}
+					</button>
+				{/if}
+			</div>
+			<div class="space-y-2 border-t border-line-soft pt-3">
+				<Field
+					label="Etiqueta de afiliado"
+					hint={ml?.matt_word
+						? `Atual: ${ml.matt_word}${ml.matt_tool ? ' · ' + ml.matt_tool : ''}. Cole outro link para trocar.`
+						: 'Cole um link gerado no Gerador de links (meli.la/… ou o link completo).'}
+				>
+					<div class="flex gap-2">
+						<input
+							class="input min-w-0 flex-1"
+							bind:value={linkEtiqueta}
+							placeholder="https://meli.la/…"
+						/>
+						<button class="btn btn-sm" onclick={salvarEtiqueta} disabled={!linkEtiqueta.trim()}>
+							Salvar
+						</button>
+					</div>
+				</Field>
+				<label class="flex items-center gap-2 text-[13px]">
+					<input type="checkbox" bind:checked={cfg.busca_ml} disabled={!ml?.conectado} /> Busca automática
+					também no Mercado Livre (usa as mesmas palavras-chave)
+				</label>
 			</div>
 		</section>
 

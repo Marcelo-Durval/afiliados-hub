@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 /**
  * Dublês de teste da Shopee Affiliate API e do WAHA, para rodar o fluxo
  * completo sem credenciais reais (usado por tests/api.test.mjs).
@@ -111,6 +112,47 @@ function waha(req, res, corpo) {
 	return json(res, 404, { message: 'not found ' + url });
 }
 
+/** API do Mercado Livre falsa (OAuth + itens + catálogo). */
+function mercadoLivre(req, res, corpo) {
+	const url = req.url.slice(3);
+	estado.ml = estado.ml || { refreshes: 0, chamadas: [] };
+	if (url === '/oauth/token' && req.method === 'POST') {
+		const f = Object.fromEntries(new URLSearchParams(corpo));
+		if (f.client_id !== 'app-ml' || f.client_secret !== 'segredo-ml') return json(res, 401, { error: 'invalid_client', message: 'invalid client' });
+		if (f.grant_type === 'authorization_code' && f.code === 'code-ok' && /\/api\/app\/ml\/callback$/.test(f.redirect_uri)) {
+			// PKCE: o desafio enviado na autorização tem de bater com o verifier
+			const desafio = createHash('sha256').update(f.code_verifier || '').digest('base64url');
+			if (estado.mlDesafio && desafio !== estado.mlDesafio) return json(res, 400, { error: 'invalid_grant', message: 'code_verifier inválido' });
+			return json(res, 200, { access_token: 'at-1', refresh_token: 'rt-1', expires_in: 21600, user_id: 99 });
+		}
+		if (f.grant_type === 'refresh_token' && f.refresh_token === 'rt-' + (estado.ml.refreshes + 1)) {
+			estado.ml.refreshes++;
+			const n = estado.ml.refreshes + 1;
+			return json(res, 200, { access_token: 'at-' + n, refresh_token: 'rt-' + n, expires_in: 21600, user_id: 99 });
+		}
+		return json(res, 400, { error: 'invalid_grant', message: 'invalid grant' });
+	}
+	const auth = req.headers['authorization'] || '';
+	const valido = auth === 'Bearer at-' + (estado.ml.refreshes + 1) && !(estado.mlExpirar && estado.ml.refreshes === 0);
+	estado.ml.chamadas.push(url);
+	if (!valido) return json(res, 401, { message: 'invalid access token' });
+	if (url === '/users/me') return json(res, 200, { id: 99, nickname: 'AFILIADO_TESTE' });
+	if (url.startsWith('/users/')) return json(res, 200, { id: 7, nickname: 'LOJA_ML' });
+	if (url === '/items/MLB3846018133') {
+		return json(res, 200, { id: 'MLB3846018133', title: 'Fone Bluetooth ML Pro', price: 200, original_price: null, status: 'active', permalink: 'https://produto.mercadolivre.com.br/MLB-3846018133-fone-bluetooth-ml-pro-_JM', pictures: [{ secure_url: 'https://http2.mlstatic.com/fone.jpg' }], seller_id: 7, official_store_id: 55, category_id: 'MLB3697', shipping: { free_shipping: true } });
+	}
+	if (url.startsWith('/items/MLB3846018133/sale_price')) return json(res, 200, { amount: Number(estado.precoMl || 139.9), regular_amount: 200 });
+	if (url.startsWith('/items/')) return json(res, 404, { message: 'not found' });
+	if (url.startsWith('/products/search')) {
+		const q = new URL('http://x' + url).searchParams.get('q') || '';
+		return json(res, 200, { paging: { total: q ? 1 : 0 }, results: q ? [{ id: 'MLB19615296', name: 'Air Fryer 4L' }] : [] });
+	}
+	if (url === '/products/MLB19615296') {
+		return json(res, 200, { id: 'MLB19615296', name: 'Air Fryer Fritadeira 4L', permalink: 'https://www.mercadolivre.com.br/air-fryer/p/MLB19615296', domain_id: 'MLB-AIR_FRYERS', pictures: [{ url: 'https://http2.mlstatic.com/air.jpg' }], buy_box_winner: { item_id: 'MLB5550001', price: 279.9, original_price: 449.9, seller_id: 7, shipping: { free_shipping: false } } });
+	}
+	return json(res, 404, { message: 'not found ' + url });
+}
+
 export function iniciar() {
 	const srv = http.createServer((req, res) => {
 		let corpo = '';
@@ -122,6 +164,7 @@ export function iniciar() {
 				return json(res, 200, estado);
 			}
 			if (req.url === '/graphql') return shopee(req, res, corpo);
+			if (req.url.startsWith('/ml/')) return mercadoLivre(req, res, corpo);
 			// API do Claude falsa
 			if (req.url === '/v1/messages') {
 				if (req.headers['x-api-key'] !== 'sk-teste') return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });

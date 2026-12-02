@@ -226,12 +226,16 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 	const ofertaId = p.getString('oferta');
 	let oferta = app.findRecordById('ofertas', ofertaId);
 	const fim = u.lerData(oferta, 'oferta_fim');
-	if (fim && fim.getTime() < Date.now()) return { ok: false, motivo: 'A promoção já terminou na Shopee — não enviado.' };
-	if (oferta.getString('plataforma') !== 'shopee' || !cfg.getString('shopee_app_id') || !u.segredo(app, 'shopee_secret')) return { ok: true };
+	if (fim && fim.getTime() < Date.now()) return { ok: false, motivo: 'A promoção já terminou — não enviado.' };
+	const plataforma = oferta.getString('plataforma');
+	const nomePlat = plataforma === 'mercadolivre' ? 'do Mercado Livre' : 'da Shopee';
+	if (plataforma === 'shopee' && (!cfg.getString('shopee_app_id') || !u.segredo(app, 'shopee_secret'))) return { ok: true };
+	if (plataforma === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) return { ok: true };
+	if (plataforma !== 'shopee' && plataforma !== 'mercadolivre') return { ok: true };
 	// referência: o preço que está escrito no post (ou o da oferta, em posts antigos)
 	const precoAntes = p.getFloat('preco_texto') || oferta.getFloat('preco');
 	if (!cache[ofertaId]) {
-		const plat = require(`${__hooks}/lib/plataformas/shopee.js`);
+		const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(plataforma);
 		const dados = plat.produtoOuNulo(app, oferta.getString('item_id'), oferta.getString('shop_id'));
 		if (!dados) cache[ofertaId] = { sumiu: true };
 		else {
@@ -239,7 +243,7 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 			cache[ofertaId] = { ok: true };
 		}
 	}
-	if (cache[ofertaId].sumiu) return { ok: false, motivo: 'O produto saiu da Shopee ou do programa de afiliados — não enviado.' };
+	if (cache[ofertaId].sumiu) return { ok: false, motivo: `O produto saiu ${nomePlat} ou do programa de afiliados — não enviado.` };
 	oferta = app.findRecordById('ofertas', ofertaId);
 	const precoAgora = oferta.getFloat('preco');
 	const tol = cfg.getFloat('envio_tolerancia_pct');

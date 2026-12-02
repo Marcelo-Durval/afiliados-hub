@@ -34,6 +34,8 @@ const pb = spawn(
 			WAHA_API_KEY: 'chave-waha',
 			APP_ORIGIN: 'https://ofertas.exemplo.com.br',
 			IA_API_URL: 'http://127.0.0.1:8787/v1/messages',
+			ML_API_URL: 'http://127.0.0.1:8787/ml',
+			ML_AUTH_URL: 'http://127.0.0.1:8787/mlauth',
 			HUB_ADMIN_EMAIL: 'dono@teste.com',
 			HUB_ADMIN_PASSWORD: 'senha-forte-123'
 		},
@@ -113,7 +115,7 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 	assert.equal(u.status, 200, u.txt);
 	assert.equal((await req('POST', '/api/app/segredos', { shopee_secret: 'segredo' }, dono)).status, 200);
 	const st = await req('GET', '/api/app/segredos', null, dono);
-	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false, ia_key: false });
+	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false, ia_key: false, ml_client_secret: false });
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
 	assert.ok(lista.status === 403 || (lista.json.items || []).length === 0, 'segredos não podem vazar');
 	const t = await req('POST', '/api/app/plataformas/shopee/testar', null, dono);
@@ -697,6 +699,91 @@ await passo('relâmpago: explora com filtros sem gravar e importa só o escolhid
 	const imp = await req('POST', '/api/app/shopee/importar-itens', { itens: [{ item_id: x.json.ofertas[0].item_id, shop_id: x.json.ofertas[0].shop_id }] }, dono);
 	assert.equal(imp.status, 200, imp.txt);
 	assert.equal(imp.json.ids.length, 1);
+});
+
+await passo('Mercado Livre: conecta por OAuth, importa anúncio e catálogo, busca, link com etiqueta e renova o token', async () => {
+	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	assert.equal((await req('GET', '/api/app/ml', null, dono)).json.conectado, false);
+	// sem app configurado não conecta
+	assert.equal((await req('POST', '/api/app/ml/conectar', {}, dono)).status, 400);
+	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ml_client_id: 'app-ml' }, dono);
+	await req('POST', '/api/app/segredos', { ml_client_secret: 'segredo-ml' }, dono);
+	const st = (await req('GET', '/api/app/ml', null, dono)).json;
+	assert.equal(st.tem_secret, true);
+	assert.equal(st.redirect, 'https://ofertas.exemplo.com.br/api/app/ml/callback');
+	const con = await req('POST', '/api/app/ml/conectar', {}, dono);
+	assert.equal(con.status, 200, con.txt);
+	const u = new URL(con.json.url);
+	assert.equal(u.origin + u.pathname, 'http://127.0.0.1:8787/mlauth/authorization');
+	assert.equal(u.searchParams.get('client_id'), 'app-ml');
+	assert.equal(u.searchParams.get('redirect_uri'), 'https://ofertas.exemplo.com.br/api/app/ml/callback');
+	const state = u.searchParams.get('state');
+	assert.equal(u.searchParams.get('code_challenge_method'), 'S256');
+	await ctl({ mlDesafio: u.searchParams.get('code_challenge') });
+	// state errado é recusado
+	let cb = await req('GET', '/api/app/ml/callback?code=code-ok&state=outro');
+	assert.match(cb.headers.get('location'), /ml=erro/);
+	cb = await req('GET', `/api/app/ml/callback?code=code-ok&state=${state}`);
+	assert.equal(cb.status, 302);
+	assert.equal(cb.headers.get('location'), '/configuracoes?ml=ok');
+	const st2 = (await req('GET', '/api/app/ml', null, dono)).json;
+	assert.equal(st2.conectado, true);
+	assert.equal(st2.usuario, 'AFILIADO_TESTE');
+	assert.ok(!JSON.stringify((await req('GET', '/api/collections/segredos/records', null, dono)).json).includes('rt-1'), 'tokens não vazam');
+
+	// etiqueta de afiliado a partir de um link do Gerador
+	assert.equal((await req('POST', '/api/app/ml/etiqueta', { link: 'https://www.mercadolivre.com.br/p/MLB1' }, dono)).status, 400);
+	const et = await req('POST', '/api/app/ml/etiqueta', { link: 'https://www.mercadolivre.com.br/fone/p/MLB19615296?matt_word=minhaetiqueta&matt_tool=12345678&forceInApp=true' }, dono);
+	assert.equal(et.status, 200, et.txt);
+	assert.deepEqual(et.json, { matt_word: 'minhaetiqueta', matt_tool: '12345678' });
+	assert.equal((await req('GET', '/api/app/plataformas', null, dono)).json.find((p) => p.id === 'mercadolivre').configurada, true);
+
+	// anúncio: preço promocional atual (sale_price), loja e frete
+	await ctl({ precoMl: 139.9 });
+	const imp = await req('POST', '/api/app/ofertas/importar', { url: 'https://produto.mercadolivre.com.br/MLB-3846018133-fone-bluetooth-ml-pro-_JM#position=1' }, dono);
+	assert.equal(imp.status, 200, imp.txt);
+	const ofMl = (await req('GET', `/api/collections/ofertas/records/${imp.json.id}`, null, dono)).json;
+	assert.equal(ofMl.plataforma, 'mercadolivre');
+	assert.equal(ofMl.item_id, 'MLB3846018133');
+	assert.equal(ofMl.preco, 139.9);
+	assert.equal(ofMl.preco_de, 200);
+	assert.equal(ofMl.desconto, 30.1);
+	assert.equal(ofMl.loja, 'LOJA_ML');
+	assert.equal(ofMl.loja_oficial, true);
+	assert.equal(ofMl.frete_gratis, true);
+	// produto de catálogo (/p/MLB…)
+	const impP = await req('POST', '/api/app/ofertas/importar', { url: 'https://www.mercadolivre.com.br/air-fryer-fritadeira/p/MLB19615296?pdp_filters=category:MLB1' }, dono);
+	assert.equal(impP.status, 200, impP.txt);
+	const ofP = (await req('GET', `/api/collections/ofertas/records/${impP.json.id}`, null, dono)).json;
+	assert.equal(ofP.shop_id, 'p');
+	assert.equal(ofP.preco, 279.9);
+	assert.equal(ofP.desconto, 37.8);
+	assert.equal((await req('POST', '/api/app/ofertas/importar', { url: 'https://produto.mercadolivre.com.br/MLB-999-sumiu' }, dono)).status, 400);
+
+	// busca no catálogo: comissão mínima não barra (o ML não informa comissão)
+	const bus = await req('POST', '/api/app/ofertas/buscar', { plataforma: 'mercadolivre', palavra: 'air fryer', comissao_min: 5, desconto_min: 10 }, dono);
+	assert.equal(bus.status, 200, bus.txt);
+	assert.equal(bus.json.recebidas, 1);
+	assert.equal(bus.json.ignoradas, 0, bus.txt);
+
+	// link de afiliado com a etiqueta (mantém o anúncio escolhido no catálogo)
+	const ag = await req('POST', '/api/app/posts/agendar', { oferta: imp.json.id, grupos: [grupoVip.id], quando: '2099-03-01T12:00:00Z', forcar: true }, dono);
+	assert.equal(ag.status, 200, ag.txt);
+	const post = ag.json.criados[0];
+	const link = (await req('GET', '/api/collections/links/records?filter=' + encodeURIComponent(`oferta="${imp.json.id}"`), null, dono)).json.items[0];
+	assert.equal(link.destino, 'https://produto.mercadolivre.com.br/MLB-3846018133-fone-bluetooth-ml-pro-_JM?matt_word=minhaetiqueta&matt_tool=12345678');
+	assert.match((await req('GET', `/api/collections/posts/records/${post.id}`, null, dono)).json.texto, /R\$ 139,90/);
+	await req('POST', `/api/app/posts/${post.id}/acao`, { acao: 'cancelar' }, dono);
+
+	// token vencido: renova sozinho e segue
+	await ctl({ mlExpirar: true, precoMl: 129.9 });
+	const at = await req('POST', `/api/app/ofertas/${imp.json.id}/atualizar`, {}, dono);
+	assert.equal(at.status, 200, at.txt);
+	assert.equal((await req('GET', `/api/collections/ofertas/records/${imp.json.id}`, null, dono)).json.preco, 129.9);
+	assert.equal((await (await fetch('http://127.0.0.1:8787/_estado')).json()).ml.refreshes, 1);
+	await ctl({ mlExpirar: false });
+	assert.equal((await req('POST', '/api/app/plataformas/mercadolivre/testar', {}, dono)).json.ok, true);
 });
 
 let suToken = '';

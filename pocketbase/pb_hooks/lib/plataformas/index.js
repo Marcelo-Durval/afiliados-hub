@@ -10,15 +10,14 @@
  *   ehLink(url) → boolean
  *   testar(app) → { ok, exemplo }
  *
- * Hoje: Shopee. Próximas (já previstas no banco — campo ofertas.plataforma):
- * Amazon (Creators API + tag de associado) e Mercado Livre (dados pela API de
- * desenvolvedor, link meli.la colado pelo afiliado).
+ * Hoje: Shopee e Mercado Livre (API oficial + etiqueta matt_word/matt_tool).
+ * Próxima: Amazon (Creators API + tag de associado).
  */
 
 const CATALOGO = [
 	{ id: 'shopee', nome: 'Shopee', disponivel: true },
 	{ id: 'amazon', nome: 'Amazon', disponivel: false },
-	{ id: 'mercadolivre', nome: 'Mercado Livre', disponivel: false }
+	{ id: 'mercadolivre', nome: 'Mercado Livre', disponivel: true }
 ];
 
 function obter(id) {
@@ -27,6 +26,7 @@ function obter(id) {
 		s.ehLink = s.ehLinkShopee;
 		return s;
 	}
+	if (id === 'mercadolivre') return require(`${__hooks}/lib/plataformas/mercadolivre.js`);
 	const item = CATALOGO.find((p) => p.id === id);
 	throw new BadRequestError(`${item ? item.nome : 'Plataforma'} ainda não está disponível — em breve.`);
 }
@@ -36,7 +36,7 @@ function detectar(url) {
 	const u = String(url || '');
 	if (/shopee\.com\.br|shope\.ee|shp\.ee/i.test(u)) return 'shopee';
 	if (/amazon\.com\.br|amzn\.to/i.test(u)) return 'amazon';
-	if (/mercadolivre\.com\.br|mercadolibre\.|meli\.la/i.test(u)) return 'mercadolivre';
+	if (/mercadolivre\.com|mercadolibre\.|meli\.la/i.test(u)) return 'mercadolivre';
 	return '';
 }
 

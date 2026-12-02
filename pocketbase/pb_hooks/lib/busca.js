@@ -35,7 +35,12 @@ function rodar(app, forcar) {
 	}
 	if (!buscas.length) buscas.push({ palavra: '', categoria: '' }); // sem palavra: ofertas em destaque da plataforma
 
-	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter('shopee');
+	const reg = require(`${__hooks}/lib/plataformas/index.js`);
+	// plataformas: Shopee (configurada) + Mercado Livre (se ligado e conectado; só com palavra)
+	const plataformas = [];
+	if (cfg.getString('shopee_app_id') && u.segredo(app, 'shopee_secret')) plataformas.push('shopee');
+	if (cfg.getBool('busca_ml') && require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) plataformas.push('mercadolivre');
+	if (!plataformas.length) plataformas.push('shopee'); // mantém o erro claro de "configure a Shopee"
 	const ofertas = require(`${__hooks}/lib/ofertas.js`);
 	const paginas = Math.min(10, Math.max(1, cfg.getInt('busca_paginas') || 3));
 	const filtros = ofertas.filtrosDaConfig(cfg);
@@ -44,7 +49,11 @@ function rodar(app, forcar) {
 	const motivos = {};
 	const erros = [];
 	const ids = [];
-	for (const b of buscas.slice(0, 40)) {
+	const tarefas = [];
+	for (const pid of plataformas) for (const b of buscas.slice(0, 40)) if (pid !== 'mercadolivre' || b.palavra) tarefas.push({ pid: pid, palavra: b.palavra, categoria: b.categoria });
+	for (const b of tarefas) {
+		const plat = reg.obter(b.pid);
+		const nomeP = b.pid === 'mercadolivre' ? 'ML ' : '';
 		for (let pg = 1; pg <= paginas; pg++) {
 			try {
 				const r = plat.buscarOfertas(app, { palavra: b.palavra, ordem: cfg.getString('busca_ordem'), pagina: pg, limite: 50 });
@@ -56,7 +65,7 @@ function rodar(app, forcar) {
 				sleep(600); // gentil com a API
 				if (!r.temMais) break;
 			} catch (err) {
-				erros.push(`${b.palavra || '(destaques)'}: ${err.message || err}`);
+				erros.push(`${nomeP}${b.palavra || '(destaques)'}: ${err.message || err}`);
 				break;
 			}
 		}

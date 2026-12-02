@@ -165,7 +165,8 @@ function criar(app, cliente, url, precoAlvo) {
 	const ja = app.findRecordsByFilter('alertas', 'cliente = {:c}', '', 200, 0, { c: cliente.id });
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
 	const plat = reg.detectar(url);
-	if (!plat) throw new BadRequestError('Por enquanto só links da Shopee.');
+	if (plat !== 'shopee' && plat !== 'mercadolivre') throw new BadRequestError('Por enquanto: links da Shopee ou do Mercado Livre.');
+	if (plat === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) throw new BadRequestError('Por enquanto só links da Shopee.');
 	const dados = reg.obter(plat).importarPorLink(app, url);
 	for (const a of ja) {
 		if (a.getString('item_id') === String(dados.item_id) && a.getString('plataforma') === dados.plataforma) {
