@@ -24,7 +24,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'afiliados-pb-'));
 const mock = await iniciarMock();
 const pb = spawn(
 	PB_BIN,
-	['serve', '--dev', `--http=127.0.0.1:${PORTA}`, `--dir=${dir}`, `--migrationsDir=${RAIZ}/pocketbase/pb_migrations`, `--hooksDir=${RAIZ}/pocketbase/pb_hooks`],
+	['serve', '--dev', '--automigrate=false', `--http=127.0.0.1:${PORTA}`, `--dir=${dir}`, `--migrationsDir=${RAIZ}/pocketbase/pb_migrations`, `--hooksDir=${RAIZ}/pocketbase/pb_hooks`],
 	{
 		env: {
 			...process.env,
@@ -699,8 +699,11 @@ await passo('relâmpago: explora com filtros sem gravar e importa só o escolhid
 	assert.equal(imp.json.ids.length, 1);
 });
 
+let suToken = '';
+const su0 = () => suToken;
 await passo('alertas da vitrine: cliente do Google confirma o WhatsApp, observa um produto e é avisado quando baixa', async () => {
 	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	suToken = (await req('POST', '/api/collections/_superusers/auth-with-password', { identity: 'su@teste.com', password: 'senha-super-123' })).json.token;
 	const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json.items[0];
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { vitrine_ativa: true, alertas_ativo: true, alerta_queda_min: 10, envio_inicio: '00:00', envio_fim: '23:59' }, dono);
 	// sem Google configurado a vitrine não oferece alertas
@@ -716,6 +719,20 @@ await passo('alertas da vitrine: cliente do Google confirma o WhatsApp, observa 
 	// trocar só o Client ID mantém o secret
 	assert.equal((await req('POST', '/api/app/google', { client_id: 'novo.apps.googleusercontent.com' }, dono)).status, 200);
 	assert.equal((await req('GET', '/api/app/vitrine')).json.alertas, true);
+
+	// cadastro pelo login social de verdade (provedor OIDC falso no lugar do Google)
+	const col = (await req('GET', '/api/collections/clientes', null, su0())).json;
+	const prov = { name: 'oidc', clientId: 'cid', clientSecret: 'csec', authURL: 'http://127.0.0.1:8787/oidc/auth', tokenURL: 'http://127.0.0.1:8787/oidc/token', userInfoURL: 'http://127.0.0.1:8787/oidc/userinfo', displayName: 'Teste', pkce: true };
+	const pc = await req('PATCH', '/api/collections/clientes', { oauth2: { ...col.oauth2, providers: [...col.oauth2.providers, prov] } }, su0());
+	assert.equal(pc.status, 200, pc.txt);
+	const so = await req('POST', '/api/collections/clientes/auth-with-oauth2', { provider: 'oidc', code: 'abc', codeVerifier: 'v'.repeat(43), redirectURL: 'https://ofertas.exemplo.com.br/api/oauth2-redirect' });
+	assert.equal(so.status, 200, 'cadastro pelo login social: ' + so.txt);
+	assert.equal(so.json.record.email, 'cliente.google@gmail.com');
+	assert.equal(so.json.record.name, 'Cliente Google');
+	assert.equal((await req('GET', '/api/app/vitrine/eu', null, so.json.token)).json.nome, 'Cliente Google');
+	// segundo login da mesma pessoa: entra na mesma conta
+	const so2 = await req('POST', '/api/collections/clientes/auth-with-oauth2', { provider: 'oidc', code: 'abc', codeVerifier: 'v'.repeat(43), redirectURL: 'https://ofertas.exemplo.com.br/api/oauth2-redirect' });
+	assert.equal(so2.json.record.id, so.json.record.id);
 
 	// criação direta de cliente é barrada (só Google)
 	assert.equal((await req('POST', '/api/collections/clientes/records', { email: 'x@y.com', password: '12345678', passwordConfirm: '12345678' })).status, 403);

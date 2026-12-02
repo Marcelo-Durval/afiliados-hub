@@ -135,6 +135,11 @@ export function iniciar() {
 				});
 			}
 			// link encurtado falso: 2 redirecionamentos até a página do produto
+			// provedor OAuth2/OIDC falso (faz o papel do Google no teste)
+			if (req.url === '/oidc/token') return json(res, 200, { access_token: 'tok-oidc', token_type: 'Bearer', expires_in: 3600 });
+			if (req.url === '/oidc/userinfo') {
+				return json(res, 200, { sub: 'g-123', email: 'cliente.google@gmail.com', email_verified: true, name: 'Cliente Google', picture: 'https://lh3.googleusercontent.com/a/foto' });
+			}
 			if (req.url === '/curto/abc') {
 				// como o s.shopee.com.br real: para navegador, página genérica sem o produto
 				if (/Mozilla/.test(req.headers['user-agent'] || '')) {

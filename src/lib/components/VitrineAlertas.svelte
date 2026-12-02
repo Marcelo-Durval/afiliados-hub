@@ -50,11 +50,27 @@
 		}
 	}
 
-	const entrar = () =>
+	// abre a janela já no clique (Safari/celular bloqueiam pop-up aberto depois de esperar a rede)
+	function entrar() {
+		const janela = window.open('', 'login-google', 'width=480,height=640');
 		acao(async () => {
-			await pbVitrine.collection('clientes').authWithOAuth2({ provider: 'google' });
+			try {
+				await pbVitrine.collection('clientes').authWithOAuth2({
+					provider: 'google',
+					urlCallback: (url) => {
+						if (janela && !janela.closed) janela.location.href = url;
+						else window.open(url, 'login-google', 'width=480,height=640');
+					}
+				});
+			} catch (e: any) {
+				janela?.close();
+				if (e?.isAbort || /cancel|closed|abort/i.test(String(e?.message || '')))
+					throw new Error('Login cancelado. Tente de novo.');
+				throw e;
+			}
 			await carregar();
 		});
+	}
 
 	function sair() {
 		pbVitrine.authStore.clear();

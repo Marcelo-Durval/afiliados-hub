@@ -909,9 +909,23 @@ routerAdd('POST', '/api/app/alertas/verificar', (e) => {
 	return e.json(200, require(`${__hooks}/lib/alertas.js`).verificar(e.app));
 });
 
-// clientes só nascem pelo Google (a criação direta pela API é barrada)
+// clientes só nascem pelo Google (a criação direta pela API é barrada).
+// O login social avisa antes qual e-mail vai ser cadastrado; a criação só passa para ele.
+onRecordAuthWithOAuth2Request((e) => {
+	try {
+		if (e.isNewRecord && e.oAuth2User && e.oAuth2User.email) {
+			$app.store().set('oauth_novo:' + String(e.oAuth2User.email).toLowerCase(), Date.now());
+		}
+	} catch (_) {}
+	e.next();
+}, 'clientes');
+
 onRecordCreateRequest((e) => {
-	if (!e.hasSuperuserAuth()) throw new ForbiddenError('Entre com o Google.');
+	const chave = 'oauth_novo:' + String(e.record.email() || '').toLowerCase();
+	const quando = $app.store().get(chave);
+	const peloGoogle = quando && Date.now() - quando < 120000;
+	if (peloGoogle) $app.store().remove(chave);
+	if (!peloGoogle && !e.hasSuperuserAuth()) throw new ForbiddenError('Cadastro só pelo botão “Entrar com Google”.');
 	e.next();
 }, 'clientes');
 
