@@ -326,6 +326,18 @@ await passo('categoria decide o canal: agendar sem escolher grupo vai para o can
 	assert.equal(lote.status, 200, lote.txt);
 	assert.equal(lote.json.criados, 0);
 	assert.match(lote.json.avisos[0], /sem categoria/);
+	// a tela recebe cada oferta que ficou de fora, com o motivo
+	assert.equal(lote.json.nao_agendadas.length, 1);
+	assert.equal(lote.json.nao_agendadas[0].oferta, panela.id);
+	assert.equal(lote.json.nao_agendadas[0].parcial, false);
+	assert.match(lote.json.nao_agendadas[0].motivo, /sem categoria/);
+	// seleção grande demais é recusada com explicação (antes cortava em 100 sem avisar)
+	const grande = await req('POST', '/api/app/posts/agendar-lote', { ofertas: Array.from({ length: 301 }, () => panela.id) }, dono);
+	assert.equal(grande.status, 400);
+	assert.match(grande.json.message, /no máximo 300/);
+	// fica no histórico
+	const h = (await req('GET', '/api/collections/auditoria/records?sort=-created&filter=' + encodeURIComponent('acao="post.lote"'), null, dono)).json;
+	assert.ok(h.items[0] && /sem post/.test(h.items[0].descricao), JSON.stringify(h.items[0]));
 });
 
 await passo('analista só lê; editor sem permissão no grupo é barrado', async () => {

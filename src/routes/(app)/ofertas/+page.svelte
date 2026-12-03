@@ -267,23 +267,47 @@
 	let loteQuando = $state<'proximo' | 'horario'>('proximo');
 	let loteHorario = $state('');
 	let loteIa = $state(false);
-	async function agendarLote() {
+	// resultado do último lote: o que não virou post e por quê (fica aberto até a pessoa fechar)
+	let loteResultado = $state<{
+		criados: number;
+		selecionadas: number;
+		empurrados: number;
+		nao: { oferta: string; titulo: string; motivo: string; parcial: boolean }[];
+	} | null>(null);
+	let resultadoAberto = $state(false);
+	async function agendarLote(forcar = false) {
 		agendandoLote = true;
 		try {
 			const r = await api('posts/agendar-lote', {
 				ofertas: marcadas,
+				forcar,
 				a_partir_de:
 					loteQuando === 'horario' && loteHorario ? new Date(loteHorario).toISOString() : '',
 				usar_ia: loteIa
 			});
 			loteAberto = false;
-			if (r.empurrados)
-				toast(`${r.empurrados} post(s) automático(s) foram para depois das suas.`, 'info', 7000);
-			if (r.criados)
-				toast(`${r.criados} post(s) na programação, cada um no canal da sua categoria.`, 'success');
-			for (const a of (r.avisos || []).slice(0, 4)) toast(a, 'warning', 7000);
-			if (!r.criados && !r.avisos?.length) toast('Nada foi agendado.', 'warning');
-			marcadas = [];
+			const nao = r.nao_agendadas || [];
+			if (nao.length) {
+				// mostra todas as que ficaram de fora e deixa só elas marcadas, para corrigir e tentar de novo
+				loteResultado = {
+					criados: r.criados,
+					selecionadas: r.selecionadas,
+					empurrados: r.empurrados,
+					nao
+				};
+				resultadoAberto = true;
+				marcadas = nao.filter((n: any) => !n.parcial).map((n: any) => n.oferta);
+			} else {
+				if (r.empurrados)
+					toast(`${r.empurrados} post(s) automático(s) foram para depois das suas.`, 'info', 7000);
+				toast(
+					r.criados
+						? `${r.criados} post(s) na programação, cada um no canal da sua categoria.`
+						: 'Nada foi agendado.',
+					r.criados ? 'success' : 'warning'
+				);
+				marcadas = [];
+			}
 			atualizarLista();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
@@ -671,15 +695,87 @@
 			</label>
 		{/if}
 	</div>
+	{#if marcadas.length > 300}
+		<p class="mt-3 text-[12.5px] text-red">
+			Máximo de 300 ofertas por vez — desmarque {marcadas.length - 300}.
+		</p>
+	{/if}
 	{#snippet footer()}
 		<button class="btn btn-ghost" onclick={() => (loteAberto = false)}>Cancelar</button>
 		<button
 			class="btn"
-			disabled={agendandoLote || (loteQuando === 'horario' && !loteHorario)}
-			onclick={agendarLote}
+			disabled={agendandoLote ||
+				marcadas.length > 300 ||
+				(loteQuando === 'horario' && !loteHorario)}
+			onclick={() => agendarLote()}
 		>
 			{agendandoLote ? 'Agendando…' : 'Agendar'}
 		</button>
+	{/snippet}
+</Modal>
+
+<Modal
+	bind:open={resultadoAberto}
+	title="Resultado do agendamento"
+	subtitle={loteResultado
+		? `${loteResultado.criados} post(s) criado(s) de ${loteResultado.selecionadas} oferta(s) selecionada(s)`
+		: ''}
+>
+	{#if loteResultado}
+		{@const fora = loteResultado.nao.filter((n) => !n.parcial)}
+		{@const parciais = loteResultado.nao.filter((n) => n.parcial)}
+		{#if loteResultado.empurrados}
+			<p class="mb-3 text-[13px] text-fg-muted">
+				{loteResultado.empurrados} post(s) automático(s) foram para depois das suas.
+			</p>
+		{/if}
+		{#if fora.length}
+			<h3 class="label-caps mb-1.5">
+				{fora.length} oferta(s) NÃO foram agendadas — continuam marcadas na lista
+			</h3>
+			<ul class="mb-4 divide-y divide-[var(--border-soft)] rounded-lg border border-[var(--border-soft)]">
+				{#each fora as n (n.oferta)}
+					<li class="px-3 py-2 text-[13px]">
+						<div class="font-semibold">{n.titulo}</div>
+						<div class="text-[12.5px] text-red">{n.motivo}</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if parciais.length}
+			<h3 class="label-caps mb-1.5">{parciais.length} agendada(s) só em parte dos canais</h3>
+			<ul class="divide-y divide-[var(--border-soft)] rounded-lg border border-[var(--border-soft)]">
+				{#each parciais as n (n.oferta)}
+					<li class="px-3 py-2 text-[13px]">
+						<div class="font-semibold">{n.titulo}</div>
+						<div class="text-[12.5px] text-fg-muted">{n.motivo}</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		<p class="mt-3 text-[12px] text-fg-dim">
+			Repetidas: o app não reagenda a mesma oferta no mesmo canal dentro do intervalo de
+			duplicata (Configurações → Envio). Para mandar assim mesmo, use “Agendar repetidas mesmo
+			assim”.
+		</p>
+	{/if}
+	{#snippet footer()}
+		{#if loteResultado?.nao.some((n) => !n.parcial && /já foi agendada/.test(n.motivo))}
+			<button
+				class="btn btn-ghost"
+				disabled={agendandoLote}
+				onclick={() => {
+					marcadas = loteResultado!.nao
+						.filter((n) => !n.parcial && /já foi agendada/.test(n.motivo))
+						.map((n) => n.oferta);
+					resultadoAberto = false;
+					agendarLote(true);
+				}}
+			>
+				Agendar repetidas mesmo assim
+			</button>
+		{/if}
+		<button class="btn" onclick={() => (resultadoAberto = false)}>Entendi</button>
 	{/snippet}
 </Modal>
 

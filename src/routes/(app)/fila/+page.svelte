@@ -54,7 +54,7 @@
 		['cancelado', 'Cancelados']
 	];
 
-	const POR_PAGINA = 30;
+	const POR_PAGINA = 60;
 	let total = $state(0);
 	let pagina = $state(1);
 
@@ -70,6 +70,34 @@
 		});
 	}
 
+	// total de cada aba (com os filtros de grupo/loja), para nada parecer sumido
+	let contagens = $state<Record<string, number>>({});
+	async function contar() {
+		const extra: string[] = [];
+		if (grupo) extra.push(pb.filter('grupo = {:g}', { g: grupo }));
+		if (loja) extra.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
+		const novo: Record<string, number> = {};
+		await Promise.all(
+			ABAS.map(async ([v]) => {
+				const f = [
+					v === 'agendado'
+						? "(status = 'agendado' || status = 'enviando')"
+						: pb.filter('status = {:s}', { s: v }),
+					...extra
+				];
+				try {
+					const r = await pb
+						.collection('posts')
+						.getList(1, 1, { filter: f.join(' && '), skipTotal: false, requestKey: null });
+					novo[v] = r.totalItems;
+				} catch {
+					/* fica sem número */
+				}
+			})
+		);
+		contagens = novo;
+	}
+
 	/** Primeira página (pg = 1) ou a próxima ("Carregar mais"). */
 	async function carregar(pg = 1) {
 		carregando = true;
@@ -81,6 +109,7 @@
 					: [...posts, ...r.items.filter((x) => !posts.some((p) => p.id === x.id))];
 			total = r.totalItems;
 			pagina = pg;
+			if (pg === 1) contar();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		} finally {
@@ -98,6 +127,7 @@
 			posts = r.items;
 			total = r.totalItems;
 			pagina = Math.max(1, Math.ceil(r.items.length / POR_PAGINA));
+			contar();
 		} catch {
 			/* sem rede: fica como está */
 		} finally {
@@ -263,7 +293,7 @@
 					carregar();
 				}}
 			>
-				{l}
+				{l}{#if contagens[v] !== undefined}<span class="ml-1 opacity-70">{contagens[v]}</span>{/if}
 			</button>
 		{/each}
 	</div>
@@ -283,9 +313,13 @@
 	</div>
 {:else}
 	<div class="space-y-5">
-		{#each dias as [dia, lista] (dia)}
+		{#each dias as [dia, lista], i (dia)}
 			<section>
-				<h2 class="label-caps mb-2 capitalize">{dia} · {lista.length}</h2>
+				<h2 class="label-caps mb-2 capitalize">
+					{dia} · {lista.length}{i === dias.length - 1 && posts.length < total
+						? '+ (carregue mais para ver o resto)'
+						: ''}
+				</h2>
 				<div class="card divide-y divide-[var(--border-soft)]">
 					{#each lista as p (p.id)}
 						<div class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start">
@@ -430,6 +464,9 @@
 	</div>
 	<div class="mt-4 flex flex-col items-center gap-2 text-[12.5px] text-fg-dim">
 		<span>Mostrando {posts.length} de {total}</span>
+		{#if posts.length < total}<span class="text-[12px]"
+				>Há mais {total - posts.length} post(s) depois destes — toque em “Carregar mais”.</span
+			>{/if}
 		{#if posts.length < total}
 			<button class="btn btn-ghost" disabled={carregando} onclick={() => carregar(pagina + 1)}>
 				{carregando

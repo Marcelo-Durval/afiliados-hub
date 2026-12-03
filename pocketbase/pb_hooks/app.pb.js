@@ -211,11 +211,23 @@ routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);
 	const b = u.corpo(e);
-	const ids = (Array.isArray(b.ofertas) ? b.ofertas : []).filter(Boolean).slice(0, 100);
-	if (!ids.length) throw new BadRequestError('Selecione ao menos uma oferta.');
+	const MAX_LOTE = 300;
+	const todas = (Array.isArray(b.ofertas) ? b.ofertas : []).filter(Boolean);
+	if (!todas.length) throw new BadRequestError('Selecione ao menos uma oferta.');
+	if (todas.length > MAX_LOTE) throw new BadRequestError(`Selecione no máximo ${MAX_LOTE} ofertas por vez (você marcou ${todas.length}).`);
+	const ids = todas;
 	const fila = require(`${__hooks}/lib/fila.js`);
 	let criados = 0;
 	const avisos = [];
+	// ofertas que não viraram post (ou só em parte dos canais), com o motivo — a tela mostra todas
+	const naoAgendadas = [];
+	const tituloDe = (id) => {
+		try {
+			return e.app.findRecordById('ofertas', id).getString('titulo');
+		} catch (_) {
+			return 'Oferta';
+		}
+	};
 	// "a partir de": as manuais ocupam os horários a partir daí; as automáticas vão para depois delas
 	let aPartirDe = null;
 	if (b.a_partir_de) {
@@ -225,20 +237,34 @@ routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
 	const gruposTocados = {};
 	for (const id of ids) {
 		try {
-			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo', aPartirDe, gruposTocados, usarIa: !!b.usar_ia });
+			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo', aPartirDe, gruposTocados, usarIa: !!b.usar_ia, forcar: !!b.forcar });
 			criados += r.criados.length;
 			for (const a of r.avisos) avisos.push(a);
+			// aviso de IA (caiu no modelo pronto) não impede o post; os demais são canais que ficaram de fora
+			const motivos = r.avisos.filter((a) => !/^IA indisponível/.test(a));
+			if (motivos.length) naoAgendadas.push({ oferta: id, titulo: tituloDe(id), motivo: motivos.join(' '), parcial: r.criados.length > 0 });
+			else if (!r.criados.length) naoAgendadas.push({ oferta: id, titulo: tituloDe(id), motivo: 'Nenhum canal de destino aceitou esta oferta.', parcial: false });
 		} catch (err) {
-			let titulo = '';
-			try {
-				titulo = e.app.findRecordById('ofertas', id).getString('titulo').slice(0, 50);
-			} catch (_) {}
-			avisos.push(`${titulo || 'Oferta'}: ${err.message || err}`);
+			const titulo = tituloDe(id);
+			const motivo = String((err && err.message) || err);
+			avisos.push(`${titulo.slice(0, 50)}: ${motivo}`);
+			naoAgendadas.push({ oferta: id, titulo, motivo, parcial: false });
 		}
 	}
 	let empurrados = 0;
 	if (aPartirDe) for (const g of Object.keys(gruposTocados)) empurrados += fila.empurrarAutomaticos(e.app, g, aPartirDe);
-	return e.json(200, { criados, avisos, empurrados });
+	const fora = naoAgendadas.filter((n) => !n.parcial).length;
+	u.auditar(
+		e.app,
+		user.id,
+		'post.lote',
+		`${ids.length} oferta(s) selecionada(s): ${criados} post(s) criado(s)` +
+			(fora ? `, ${fora} oferta(s) sem post` : '') +
+			(empurrados ? `, ${empurrados} automático(s) remarcado(s)` : '') +
+			(naoAgendadas.length ? ' — ' + naoAgendadas.slice(0, 10).map((n) => `${n.titulo.slice(0, 40)}: ${n.motivo}`).join(' | ') : ''),
+		''
+	);
+	return e.json(200, { criados, avisos, empurrados, nao_agendadas: naoAgendadas, selecionadas: ids.length });
 });
 
 /** Gera (ou reaproveita) o texto com IA de uma oferta. Devolve o texto-base e a prévia. */
@@ -281,6 +307,24 @@ onRecordUpdate((e) => {
 			caminho: '/fila?aba=cancelado'
 		});
 	}
+}, 'posts');
+
+/**
+ * Post ainda na fila que some do banco (apagado junto com a oferta ou o grupo,
+ * ou direto no painel do PocketBase): fica no Histórico e avisa no ntfy.
+ */
+onRecordAfterDeleteSuccess((e) => {
+	const st = e.record.getString('status');
+	if (st === 'agendado' || st === 'enviando' || st === 'erro') {
+		const u = require(`${__hooks}/lib/util.js`);
+		u.auditar(e.app, '', 'post.apagado', `Post "${st}" para ${e.record.getString('agendado_para').slice(0, 16)} apagado do banco (oferta ou grupo removido, ou painel do PocketBase).`, e.record.id);
+		require(`${__hooks}/lib/ntfy.js`).enviar(e.app, 'erros', 'Post da fila apagado', 'Um post agendado foi apagado do banco, sem passar pela Programação.', {
+			prioridade: 4,
+			tags: ['warning'],
+			caminho: '/historico'
+		});
+	}
+	e.next();
 }, 'posts');
 
 /** Editar texto/horário, cancelar, reenviar ou mandar agora. */
