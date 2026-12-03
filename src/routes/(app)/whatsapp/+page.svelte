@@ -9,6 +9,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
+	import ParearWhatsapp from '$lib/components/ParearWhatsapp.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import FontesOfertas from '$lib/components/FontesOfertas.svelte';
 
@@ -259,7 +260,8 @@
 					Conectado como <b class="text-fg">{wa.conta?.nome || ''}</b>
 					{wa.conta?.id ? `(${String(wa.conta.id).split('@')[0]})` : ''}
 				{:else if wa?.status === 'SCAN_QR_CODE'}
-					Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho, e leia o QR code.
+					Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho, e leia o QR code —
+					ou conecte digitando um código.
 				{:else if wa?.status === 'OFFLINE'}
 					O serviço WAHA não respondeu. {wa.erro || ''}
 				{:else}
@@ -284,11 +286,8 @@
 			</div>
 		{/if}
 	</div>
-	{#if qr}
-		<div class="mt-4 flex flex-col items-center gap-2">
-			<img src={qr} alt="QR code do WhatsApp" class="h-64 w-64 rounded-xl bg-white p-2" />
-			<p class="text-[12px] text-fg-dim">O QR code se renova sozinho a cada poucos segundos.</p>
-		</div>
+	{#if ehDono() && wa?.status === 'SCAN_QR_CODE'}
+		<ParearWhatsapp {qr} />
 	{:else if wa?.status === 'STARTING'}
 		<p class="mt-4 text-center text-[13px] text-fg-dim">
 			Iniciando… o QR code aparece em instantes.
@@ -340,11 +339,8 @@
 				{/if}
 			</div>
 		</div>
-		{#if qrR}
-			<div class="mt-4 flex flex-col items-center gap-2">
-				<img src={qrR} alt="QR code do número reserva" class="h-56 w-56 rounded-xl bg-white p-2" />
-				<p class="text-[12px] text-fg-dim">Leia com o celular do número reserva.</p>
-			</div>
+		{#if reservaLigada && waR?.status === 'SCAN_QR_CODE'}
+			<ParearWhatsapp qr={qrR} reserva tamanho="h-56 w-56" />
 		{/if}
 	</section>
 {/if}

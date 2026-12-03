@@ -87,6 +87,24 @@ function qr(app, nomeSessao) {
 	return { mimetype: r.json.mimetype || 'image/png', data: r.json.data || '' };
 }
 
+/**
+ * Código de pareamento (alternativa ao QR): o WhatsApp do celular pede um
+ * código de 8 caracteres em "Conectar com número de telefone". Só funciona
+ * com a sessão aguardando pareamento (SCAN_QR_CODE).
+ */
+function codigoPareamento(app, nomeSessao, telefone) {
+	const s = nomeSessao || sessao(app);
+	let fone = String(telefone || '').replace(/\D/g, '');
+	if (fone.length === 10 || fone.length === 11) fone = '55' + fone; // número brasileiro sem o 55
+	if (fone.length < 12 || fone.length > 15) throw new BadRequestError('Informe o número com DDD (ex.: 11 91234-5678).');
+	const r = chamar('POST', `/api/${encodeURIComponent(s)}/auth/request-code`, { phoneNumber: fone });
+	if (r.status === 422) throw new BadRequestError('Clique em “Conectar WhatsApp” e aguarde aparecer o QR code antes de pedir o código.');
+	if (r.status >= 400) throw falhou(r, 'Não consegui gerar o código');
+	const bruto = String((r.json && r.json.code) || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+	if (!bruto) throw new BadRequestError('O WhatsApp não devolveu o código — tente de novo em alguns segundos.');
+	return { codigo: bruto.length === 8 ? bruto.slice(0, 4) + '-' + bruto.slice(4) : bruto, telefone: fone };
+}
+
 function sair(app, nomeSessao) {
 	const s = nomeSessao || sessao(app);
 	const r = chamar('POST', `/api/sessions/${encodeURIComponent(s)}/logout`);
@@ -280,4 +298,4 @@ function sessaoReserva(app) {
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

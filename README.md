@@ -186,7 +186,7 @@ Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS
 
 1. **Configurações → Shopee:** App ID e Secret (painel de afiliados da Shopee → Open API) → _Salvar e testar_.
 2. **Configurações → Endereço dos links curtos:** o domínio público do painel (já vem de `APP_ORIGIN`).
-3. **WhatsApp e grupos → Conectar:** leia o QR code com um **número dedicado** (nunca o pessoal) e torne esse número **admin do canal** (no canal: ⋮ → Informações do canal → Convidar admins) → cole o **link do canal** em _Adicionar canal_. Grupos: _Buscar grupos_ → ative os que recebem ofertas.
+3. **WhatsApp e grupos → Conectar:** leia o QR code — ou use **Código no celular** (digita o número, o painel mostra um código de 8 letras e no WhatsApp: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone) — com um **número dedicado** (nunca o pessoal) e torne esse número **admin do canal** (no canal: ⋮ → Informações do canal → Convidar admins) → cole o **link do canal** em _Adicionar canal_. Grupos: _Buscar grupos_ → ative os que recebem ofertas.
 4. **Categorias e canais:** escolha o canal de cada categoria (e ajuste as palavras de classificação).
 5. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
 

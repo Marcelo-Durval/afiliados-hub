@@ -139,6 +139,7 @@ function waha(metodo, caminho) {
 			]
 		};
 	}
+	if (/\/auth\/request-code$/.test(caminho)) return { status: 200, json: { code: 'DEMO1234' } };
 	if (/check-exists/.test(caminho)) {
 		const tel = (/phone=(\d+)/.exec(caminho) || [])[1] || '5511999999999';
 		return { status: 200, json: { numberExists: true, chatId: tel + '@c.us' } };

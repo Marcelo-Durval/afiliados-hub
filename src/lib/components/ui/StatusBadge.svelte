@@ -15,7 +15,7 @@
 		cancelado: ['Cancelado', 'muted'],
 		// whatsapp
 		WORKING: ['Conectado', 'teal'],
-		SCAN_QR_CODE: ['Aguardando QR', 'yellow'],
+		SCAN_QR_CODE: ['Aguardando conexão', 'yellow'],
 		STARTING: ['Iniciando', 'blue'],
 		STOPPED: ['Parado', 'muted'],
 		FAILED: ['Falhou', 'red'],

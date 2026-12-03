@@ -120,6 +120,12 @@ function waha(req, res, corpo) {
 		estado.enviados.push(b);
 		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_MSG' + estado.enviados.length } });
 	}
+	if (url === '/api/default/auth/request-code' && req.method === 'POST') {
+		if (estado.sessao !== 'SCAN_QR_CODE') return json(res, 422, { statusCode: 422, message: `Can request code only in SCAN_QR_CODE status. The current status is ${estado.sessao}` });
+		const b = JSON.parse(corpo || '{}');
+		estado.pareamento = b.phoneNumber;
+		return json(res, 201, { code: 'ABCD1234' });
+	}
 	if (url.startsWith('/api/default/auth/qr')) return json(res, 200, { mimetype: 'image/png', data: 'iVBORw0KGgo=' });
 	return json(res, 404, { message: 'not found ' + url });
 }

@@ -329,6 +329,15 @@ routerAdd('GET', '/api/app/whatsapp/qr', (e) => {
 	return e.json(200, require(`${__hooks}/lib/waha.js`).qr(e.app, require(`${__hooks}/lib/util.js`).sessaoPedida(e)));
 });
 
+/** Código de pareamento: conecta digitando um código no celular, sem ler o QR. */
+routerAdd('POST', '/api/app/whatsapp/codigo', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const r = require(`${__hooks}/lib/waha.js`).codigoPareamento(e.app, u.sessaoPedida(e), u.corpo(e).telefone);
+	u.auditar(e.app, user.id, 'whatsapp.codigo', 'Código de pareamento pedido para +' + r.telefone.slice(0, 4) + '…' + r.telefone.slice(-2), '');
+	return e.json(200, r);
+});
+
 routerAdd('POST', '/api/app/whatsapp/sair', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);

@@ -162,6 +162,21 @@ await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async ()
 	assert.match(outra.json.message, /em breve/);
 });
 
+await passo('conecta o WhatsApp por código de pareamento (sem QR)', async () => {
+	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	const conectado = await req('POST', '/api/app/whatsapp/codigo', { telefone: '(11) 91234-5678' }, dono);
+	assert.equal(conectado.status, 400, 'sessão já conectada não pede código');
+	assert.match(conectado.json.message, /Conectar WhatsApp/);
+	await ctl({ sessao: 'SCAN_QR_CODE' });
+	assert.equal((await req('POST', '/api/app/whatsapp/codigo', { telefone: '1234' }, dono)).status, 400, 'número curto');
+	const r = await req('POST', '/api/app/whatsapp/codigo', { telefone: '(11) 91234-5678' }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.codigo, 'ABCD-1234');
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.equal(est.pareamento, '5511912345678', 'número com 55 na frente, só dígitos');
+	await ctl({ sessao: 'WORKING' });
+});
+
 await passo('sincroniza grupos e canais do WhatsApp (novos nascem desativados)', async () => {
 	const r = await req('POST', '/api/app/whatsapp/sincronizar', null, dono);
 	assert.equal(r.status, 200, r.txt);
