@@ -136,6 +136,22 @@ await passo('busca grava só ofertas acima do desconto mínimo', async () => {
 	ofertaId = of.id;
 });
 
+await passo('busca por categoria da Shopee junta pelo menos 50 ofertas (várias páginas)', async () => {
+	const cats = await req('GET', '/api/app/shopee/categorias', null, dono);
+	assert.equal(cats.status, 200, cats.txt);
+	const cel = cats.json.find((c) => c.nome === 'Celulares e Dispositivos');
+	assert.ok(cel && cel.sub.length, 'lista de categorias da Shopee');
+	const r = await req('POST', '/api/app/ofertas/buscar', { palavra: 'lote', shopee_cat: String(cel.id), minimo: 50, desconto_min: 0 }, dono);
+	assert.equal(r.status, 200, r.txt);
+	assert.equal(r.json.paginas, 2, 'parou ao passar de 50');
+	assert.equal(r.json.novas, 60);
+	assert.equal(r.json.categoria_nome, 'Celulares e Dispositivos');
+	const lista = (await req('GET', '/api/collections/ofertas/records?perPage=200&filter=' + encodeURIComponent('titulo~"Produto lote"'), null, dono)).json.items;
+	assert.ok(lista.every((o) => (o.shopee_cats || []).includes(String(cel.id))), 'todas da categoria escolhida');
+	// limpa para não atrapalhar os próximos passos
+	for (const o of lista) await req('DELETE', `/api/collections/ofertas/records/${o.id}`, null, dono);
+});
+
 await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async () => {
 	const r = await req('POST', '/api/app/ofertas/importar', { url: 'https://shopee.com.br/Panela-de-Pressao-i.333444.99887766554?sp_atk=x' }, dono);
 	assert.equal(r.status, 200, r.txt);

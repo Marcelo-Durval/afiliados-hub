@@ -46,6 +46,18 @@ function shopee(req, res, corpo) {
 			: [];
 		return json(res, 200, { data: { conversionReport: { nodes, pageInfo: { hasNextPage: false, scrollId: '' } } } });
 	}
+	if (query.includes('productOfferV2') && query.includes('keyword: "lote"')) {
+		// catálogo grande: 30 por página, 4 páginas; respeita productCatId
+		const pg = Number((/page: (\d+)/.exec(query) || [])[1] || 1);
+		const cat = (/productCatId: (\d+)/.exec(query) || [])[1];
+		const nodes = [];
+		for (let i = 0; i < 30; i++) {
+			const n = pg * 1000 + i;
+			const c = cat ? Number(cat) : i % 2 ? 11059988 : 11059974;
+			nodes.push({ ...produtos[0], itemId: 5000000 + n, shopId: 777, productName: `Produto lote ${n}`, productCatIds: [c, c + 1], productLink: `https://shopee.com.br/product/777/${5000000 + n}` });
+		}
+		return json(res, 200, { data: { productOfferV2: { nodes, pageInfo: { page: pg, limit: 30, hasNextPage: pg < 4 } } } });
+	}
 	if (query.includes('productOfferV2')) {
 		const item = /itemId: (\d+)/.exec(query);
 		produtos[0].priceMin = estado.precoFone;

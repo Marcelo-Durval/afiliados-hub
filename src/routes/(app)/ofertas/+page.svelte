@@ -31,7 +31,26 @@
 	let importando = $state(false);
 
 	let buscaAberta = $state(false);
-	let busca = $state({ palavra: '', ordem: 'mais_vendidos', desconto_min: 20, comissao_min: 0 });
+	let busca = $state({
+		palavra: '',
+		ordem: 'mais_vendidos',
+		desconto_min: 20,
+		comissao_min: 0,
+		shopee_cat: '',
+		minimo: 50
+	});
+	let catsShopee = $state<{ id: number; nome: string; sub: { id: number; nome: string }[] }[]>([]);
+
+	async function abrirBusca() {
+		buscaAberta = true;
+		if (!catsShopee.length) {
+			try {
+				catsShopee = await api('shopee/categorias');
+			} catch (_) {
+				/* sem lista: busca sem categoria */
+			}
+		}
+	}
 	let plataformaBusca = $state('shopee');
 	let mlPronto = $state(false);
 	let buscando = $state(false);
@@ -130,9 +149,18 @@
 	async function buscar() {
 		buscando = true;
 		try {
-			const r = await api('ofertas/buscar', { ...busca, plataforma: plataformaBusca });
+			const r = await api('ofertas/buscar', {
+				...busca,
+				shopee_cat: plataformaBusca === 'shopee' ? busca.shopee_cat : '',
+				plataforma: plataformaBusca
+			});
+			const achadas = r.novas + r.atualizadas;
 			toast(
-				`${r.novas} nova(s), ${r.atualizadas} atualizada(s) de ${r.recebidas} encontradas.` +
+				(r.categoria_nome ? `${r.categoria_nome}: ` : '') +
+					`${r.novas} nova(s), ${r.atualizadas} atualizada(s) de ${r.recebidas} encontradas em ${r.paginas} página(s).` +
+					(achadas < r.minimo && !r.temMais
+						? ` A Shopee não tinha mais ofertas que passassem nos filtros.`
+						: '') +
 					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : ''),
 				'success',
 				9000
@@ -254,7 +282,7 @@
 >
 	{#snippet actions()}
 		{#if podeEditar()}
-			<button class="btn" onclick={() => (buscaAberta = true)}>
+			<button class="btn" onclick={abrirBusca}>
 				<Icon nome="search" size={15} />
 				{mlPronto ? 'Buscar ofertas' : 'Buscar na Shopee'}
 			</button>
@@ -633,6 +661,21 @@
 		>
 			<input class="input" bind:value={busca.palavra} placeholder="Ex.: fone bluetooth" />
 		</Field>
+		{#if plataformaBusca === 'shopee'}
+			<Field label="Categoria" hint="Traz só produtos desta categoria da Shopee.">
+				<select class="input" bind:value={busca.shopee_cat}>
+					<option value="">Todas as categorias</option>
+					{#each catsShopee as c (c.id)}
+						<optgroup label={c.nome}>
+							<option value={String(c.id)}>{c.nome} (tudo)</option>
+							{#each c.sub as s (s.id)}
+								<option value={String(s.id)}>{s.nome}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</select>
+			</Field>
+		{/if}
 		<Field label="Ordenar por">
 			<select class="input" bind:value={busca.ordem}>
 				<option value="mais_vendidos">Mais vendidos</option>
@@ -656,6 +699,12 @@
 				/>
 			</Field>
 		</div>
+		<Field
+			label="Trazer pelo menos"
+			hint="Continua buscando página por página até juntar essa quantidade de ofertas que passam nos filtros (ou acabarem as ofertas)."
+		>
+			<input class="input" type="number" min="1" max="200" step="10" bind:value={busca.minimo} />
+		</Field>
 	</div>
 	{#snippet footer()}
 		<button class="btn btn-ghost" onclick={() => (buscaAberta = false)}>Cancelar</button>

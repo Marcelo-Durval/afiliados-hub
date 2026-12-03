@@ -29,27 +29,54 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);
 	const b = u.corpo(e);
-	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(b.plataforma || 'shopee');
-	// várias páginas por busca (mais ofertas por clique)
-	const paginas = Math.min(5, Math.max(1, Number(b.paginas || 2)));
-	const r = { ofertas: [], temMais: false };
-	for (let pg = Number(b.pagina || 1); pg < Number(b.pagina || 1) + paginas; pg++) {
-		const parte = plat.buscarOfertas(e.app, { palavra: b.palavra, ordem: b.ordem, pagina: pg, limite: b.limite || 50 });
-		for (const o of parte.ofertas) r.ofertas.push(o);
-		r.temMais = parte.temMais;
-		if (!parte.temMais) break;
+	const ofertas = require(`${__hooks}/lib/ofertas.js`);
+	const pid = b.plataforma || 'shopee';
+	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(pid);
+	const filtros = ofertas.filtrosDaConfig(u.config(e.app), {
+		descontoMin: b.desconto_min != null ? b.desconto_min : null,
+		comissaoMin: b.comissao_min != null ? b.comissao_min : null
+	});
+	const catShopee = pid === 'shopee' && /^\d+$/.test(String(b.shopee_cat || '')) ? String(b.shopee_cat) : '';
+	// meta: busca página após página até juntar `minimo` ofertas que passam nos filtros
+	const minimo = Math.min(200, Math.max(1, Number(b.minimo || 50)));
+	const maxPaginas = pid === 'mercadolivre' ? 10 : 20;
+	const extra = { origem: 'busca', palavra: b.palavra || '', usuario: user.id, categoria: b.categoria || '' };
+	const total = { novas: 0, atualizadas: 0, ignoradas: 0, motivos: {}, ids: [] };
+	let recebidas = 0;
+	let temMais = false;
+	let paginas = 0;
+	for (let pg = Math.max(1, Number(b.pagina || 1)); paginas < maxPaginas; pg++) {
+		const parte = plat.buscarOfertas(e.app, { palavra: b.palavra, ordem: b.ordem, pagina: pg, limite: 50, categoria: catShopee });
+		paginas++;
+		recebidas += parte.ofertas.length;
+		const g = ofertas.gravarBusca(e.app, parte.ofertas, filtros, extra);
+		total.novas += g.novas;
+		total.atualizadas += g.atualizadas;
+		total.ignoradas += g.ignoradas;
+		for (const k of Object.keys(g.motivos)) total.motivos[k] = (total.motivos[k] || 0) + g.motivos[k];
+		for (const id of g.ids) total.ids.push(id);
+		temMais = parte.temMais;
+		if (!temMais || total.novas + total.atualizadas >= minimo) break;
+		sleep(300); // gentil com a API
 	}
-	const gravado = require(`${__hooks}/lib/ofertas.js`).gravarBusca(
-		e.app,
-		r.ofertas,
-		require(`${__hooks}/lib/ofertas.js`).filtrosDaConfig(require(`${__hooks}/lib/util.js`).config(e.app), {
-			descontoMin: b.desconto_min != null ? b.desconto_min : null,
-			comissaoMin: b.comissao_min != null ? b.comissao_min : null
-		}),
-		{ origem: 'busca', palavra: b.palavra || '', usuario: user.id, categoria: b.categoria || '' }
+	let nomeCat = '';
+	if (catShopee) {
+		for (const c of plat.categorias()) {
+			if (String(c.id) === catShopee) nomeCat = c.nome;
+			for (const s of c.sub || []) if (String(s.id) === catShopee) nomeCat = `${c.nome} › ${s.nome}`;
+		}
+	}
+	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}"${nomeCat ? ' em ' + nomeCat : ''}: ${total.novas} novas, ${total.atualizadas} atualizadas`, '');
+	return e.json(
+		200,
+		Object.assign({ temMais, recebidas, paginas, minimo, categoria_nome: nomeCat, motivos_texto: ofertas.resumoMotivos(total.motivos) }, total)
 	);
-	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}": ${gravado.novas} novas, ${gravado.atualizadas} atualizadas`, '');
-	return e.json(200, Object.assign({ temMais: r.temMais, recebidas: r.ofertas.length, motivos_texto: require(`${__hooks}/lib/ofertas.js`).resumoMotivos(gravado.motivos) }, gravado));
+});
+
+/** Categorias da Shopee para o filtro da busca. */
+routerAdd('GET', '/api/app/shopee/categorias', (e) => {
+	require(`${__hooks}/lib/util.js`).exigir(e, ['dono', 'editor']);
+	return e.json(200, require(`${__hooks}/lib/plataformas/shopee.js`).categorias());
 });
 
 /** Cola um link de produto → consulta a plataforma e grava a oferta. */

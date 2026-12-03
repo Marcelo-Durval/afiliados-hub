@@ -141,14 +141,44 @@ function buscarOfertas(app, opcoes) {
 	const ordem = ORDEM[opcoes.ordem] || ORDEM.relevancia;
 	const pagina = Math.max(1, Number(opcoes.pagina || 1));
 	const limite = Math.min(50, Math.max(1, Number(opcoes.limite || 20)));
+	const cat = /^\d+$/.test(String(opcoes.categoria || '')) ? String(opcoes.categoria) : '';
 	const args = [`sortType: ${ordem}`, `page: ${pagina}`, `limit: ${limite}`];
 	if (palavra) args.push(`keyword: ${JSON.stringify(palavra)}`);
-	const data = consultarOfertas(app, (campos) => `{ productOfferV2(${args.join(', ')}) { nodes { ${campos} } pageInfo { page limit hasNextPage } } }`);
+	let semFiltroNaApi = false;
+	try {
+		if ($app.store().get('shopee_sem_cat')) semFiltroNaApi = true;
+	} catch (_) {}
+	const consultar = (comCat) => {
+		const a = comCat && cat ? args.concat([`productCatId: ${cat}`]) : args;
+		return consultarOfertas(app, (campos) => `{ productOfferV2(${a.join(', ')}) { nodes { ${campos} } pageInfo { page limit hasNextPage } } }`);
+	};
+	let data;
+	if (cat && !semFiltroNaApi) {
+		try {
+			data = consultar(true);
+		} catch (err) {
+			const msg = String((err && err.message) || err);
+			if (!/productCatId|Unknown argument|unknown field/i.test(msg)) throw err;
+			try {
+				$app.store().set('shopee_sem_cat', true);
+			} catch (_) {}
+			console.log('[shopee] filtro de categoria recusado pela API, filtrando aqui:', msg);
+			data = consultar(false);
+		}
+	} else data = consultar(false);
 	const conn = data.productOfferV2 || {};
+	let ofertas = (conn.nodes || []).map(normalizar);
+	// confere a categoria aqui também (vale quando a API ignora o filtro)
+	if (cat) ofertas = ofertas.filter((o) => !o.shopee_cats.length || o.shopee_cats.indexOf(cat) >= 0);
 	return {
-		ofertas: (conn.nodes || []).map(normalizar),
+		ofertas,
 		temMais: !!(conn.pageInfo && conn.pageInfo.hasNextPage)
 	};
+}
+
+/** Categorias da Shopee para o filtro da busca. */
+function categorias() {
+	return require(`${__hooks}/lib/plataformas/shopee_categorias.js`);
 }
 
 /** Consulta um item específico (itemId + shopId). */
@@ -310,6 +340,7 @@ function testar(app) {
 }
 
 module.exports = {
+	categorias,
 	id: 'shopee',
 	nome: 'Shopee',
 	assinatura,
