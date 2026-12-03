@@ -636,6 +636,20 @@ await passo('parcelamento automático, intervalo aleatório, bloco manual com ho
 	assert.ok(primeiroAuto > ultimoManual, 'automáticos depois das manuais');
 	for (const p of todos) await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
 
+	// segundo bloco "a partir de": usa o buraco livre, não vai para depois de um post marcado lá na frente
+	const longe = new Date(Date.now() + 3 * 86400000);
+	longe.setHours(15, 0, 0, 0);
+	const fixo = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: longe.toISOString(), forcar: true }, dono);
+	assert.equal(fixo.status, 200, fixo.txt);
+	const lote2 = await req('POST', '/api/app/posts/agendar-lote', { ofertas: [ofertaId, panela.id], a_partir_de: new Date().toISOString() }, dono);
+	assert.equal(lote2.json.criados, 2, lote2.txt);
+	const doLote = (await req('GET', '/api/collections/posts/records?sort=agendado_para&filter=' + encodeURIComponent(`grupo="${grupoCasa.id}" && status="agendado" && id!="${fixo.json.criados[0].id}"`), null, dono)).json.items;
+	assert.equal(doLote.length, 2);
+	for (const p of doLote) assert.ok(new Date(p.agendado_para.replace(' ', 'T')).getTime() < longe.getTime() - 3600000, 'bloco preencheu o buraco antes do post fixo: ' + p.agendado_para);
+	const [t1, t2] = doLote.map((p) => new Date(p.agendado_para.replace(' ', 'T')).getTime());
+	assert.ok(t2 - t1 >= 19 * 60000, 'respeita o intervalo entre os dois');
+	for (const p of [...doLote, fixo.json.criados[0]]) await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+
 	// foto grande: imagem com o texto na legenda
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_formato: 'imagem', envio_intervalo_min: 20, envio_intervalo_max: 20, duplicata_horas: 24 }, dono);
 	const f = (await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true }, dono)).json.criados[0];

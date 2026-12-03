@@ -10,7 +10,8 @@
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 
 	/**
-	 * Destino do "Compartilhar" do celular (PWA share target): no app da Shopee,
+	 * Destino do "Compartilhar" do celular (PWA share target): no app da Shopee
+	 * ou do Mercado Livre,
 	 * Compartilhar → Afiliados Hub abre esta tela com o link do produto, que já
 	 * vira oferta — e dá para agendar no canal da categoria com um toque.
 	 */
@@ -25,7 +26,8 @@
 	function acharLink(...partes: (string | null)[]): string {
 		for (const p of partes) {
 			const m = /https?:\/\/[^\s]+/i.exec(p || '');
-			if (m && /shopee\.com\.br|shope\.ee/i.test(m[0])) return m[0].replace(/[.,;)]+$/, '');
+			if (m && /shopee\.com\.br|shope\.ee|mercadoli[bv]re\.|meli\.la/i.test(m[0]))
+				return m[0].replace(/[.,;)]+$/, '');
 		}
 		return '';
 	}
@@ -90,17 +92,17 @@
 	}
 </script>
 
-<PageHeader title="Produto compartilhado" subtitle="Do app da Shopee direto para a programação" />
+<PageHeader title="Produto compartilhado" subtitle="Do app da loja direto para a programação" />
 
 <div class="mx-auto max-w-lg">
 	{#if estado === 'lendo'}
-		<div class="card card-pad text-center text-[13.5px] text-fg-dim">
-			Lendo o produto na Shopee…
-		</div>
+		<div class="card card-pad text-center text-[13.5px] text-fg-dim">Lendo o produto na loja…</div>
 	{:else if estado === 'sem-link' || estado === 'erro'}
 		<div class="card card-pad space-y-3">
 			<p class="text-[13.5px]">
-				{estado === 'erro' ? mensagem : 'Não encontrei um link da Shopee no que foi compartilhado.'}
+				{estado === 'erro'
+					? mensagem
+					: 'Não encontrei um link da Shopee ou do Mercado Livre no que foi compartilhado.'}
 			</p>
 			<form
 				class="flex gap-2"
@@ -180,7 +182,8 @@
 			{/if}
 		</article>
 		<p class="mt-3 text-center text-[12px] text-fg-dim">
-			Dica: no app da Shopee, toque em Compartilhar → <b>Ofertas</b> (com o painel instalado no celular).
+			Dica: no app da Shopee ou do Mercado Livre, toque em Compartilhar → <b>Ofertas</b> (com o painel
+			instalado no celular).
 		</p>
 	{/if}
 </div>

@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { podeEditar, appState } from '$lib/state.svelte';
+	import { podeEditar, appState, variasLojas } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { brl, erroMsg, relativo, paraInputLocal } from '$lib/format';
+	import { nomePlataforma as nomeLoja } from '$lib/plataformas';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -12,6 +13,8 @@
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import AgendarModal from '$lib/components/AgendarModal.svelte';
+	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
+	import FiltroPlataforma from '$lib/components/FiltroPlataforma.svelte';
 
 	const POR_PAGINA = 24;
 	let ofertas = $state<any[]>([]);
@@ -26,6 +29,14 @@
 	let ordem = $state('-created');
 	let soQuedas = $state(false);
 	let soFontes = $state(false);
+	let loja = $state('');
+	let lojaAntes = '';
+	$effect(() => {
+		if (loja !== lojaAntes) {
+			lojaAntes = loja;
+			carregar(1);
+		}
+	});
 
 	let link = $state('');
 	let importando = $state(false);
@@ -42,6 +53,7 @@
 	let catsShopee = $state<{ id: number; nome: string; sub: { id: number; nome: string }[] }[]>([]);
 
 	async function abrirBusca() {
+		if (!shopeePronta && mlPronto) plataformaBusca = 'mercadolivre';
 		buscaAberta = true;
 		if (!catsShopee.length) {
 			try {
@@ -52,7 +64,10 @@
 		}
 	}
 	let plataformaBusca = $state('shopee');
-	let mlPronto = $state(false);
+	const mlPronto = $derived(
+		!!appState.plataformas.find((p) => p.id === 'mercadolivre')?.configurada
+	);
+	const shopeePronta = $derived(!!appState.plataformas.find((p) => p.id === 'shopee')?.configurada);
 	let buscando = $state(false);
 
 	let agendarAberto = $state(false);
@@ -70,6 +85,7 @@
 		if (status) f.push(pb.filter('status = {:s}', { s: status }));
 		if (soQuedas) f.push('queda_pct > 0');
 		if (soFontes) f.push("origem = 'fonte'");
+		if (loja) f.push(pb.filter('plataforma = {:p}', { p: loja }));
 		if (categoria === '_sem') f.push("categoria = ''");
 		else if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));
 		if (texto.trim()) f.push(pb.filter('(titulo ~ {:t} || loja ~ {:t})', { t: texto.trim() }));
@@ -93,9 +109,6 @@
 	}
 
 	onMount(() => {
-		api('plataformas')
-			.then((l: any[]) => (mlPronto = !!l.find((p) => p.id === 'mercadolivre')?.configurada))
-			.catch(() => {});
 		if (new URLSearchParams(location.search).get('sem_categoria')) categoria = '_sem';
 		// vindo de "Editar texto" (produto compartilhado): abre o agendamento direto
 		const abrir = new URLSearchParams(location.search).get('abrir');
@@ -151,6 +164,7 @@
 		try {
 			const r = await api('ofertas/buscar', {
 				...busca,
+				comissao_min: plataformaBusca === 'shopee' ? busca.comissao_min : 0,
 				shopee_cat: plataformaBusca === 'shopee' ? busca.shopee_cat : '',
 				plataforma: plataformaBusca
 			});
@@ -159,7 +173,7 @@
 				(r.categoria_nome ? `${r.categoria_nome}: ` : '') +
 					`${r.novas} nova(s), ${r.atualizadas} atualizada(s) de ${r.recebidas} encontradas em ${r.paginas} página(s).` +
 					(achadas < r.minimo && !r.temMais
-						? ` A Shopee não tinha mais ofertas que passassem nos filtros.`
+						? ` A loja não tinha mais ofertas que passassem nos filtros.`
 						: '') +
 					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : ''),
 				'success',
@@ -284,7 +298,11 @@
 		{#if podeEditar()}
 			<button class="btn" onclick={abrirBusca}>
 				<Icon nome="search" size={15} />
-				{mlPronto ? 'Buscar ofertas' : 'Buscar na Shopee'}
+				{mlPronto && shopeePronta
+					? 'Buscar ofertas'
+					: mlPronto
+						? 'Buscar no Mercado Livre'
+						: 'Buscar na Shopee'}
 			</button>
 		{/if}
 	{/snippet}
@@ -314,6 +332,9 @@
 	</form>
 {/if}
 
+{#if variasLojas()}
+	<div class="mb-2"><FiltroPlataforma bind:valor={loja} /></div>
+{/if}
 <div class="mb-4 flex flex-col gap-2 lg:flex-row lg:items-center">
 	<div
 		class="-mx-4 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
@@ -367,7 +388,7 @@
 			<option value="-score">Melhores (nota)</option>
 			<option value="-desconto">Maior desconto</option>
 			<option value="-queda_pct">Maior queda de preço</option>
-			<option value="-comissao_taxa">Maior comissão</option>
+			<option value="-comissao_taxa">Maior comissão{mlPronto ? ' (Shopee)' : ''}</option>
 			<option value="-vendas">Mais vendidas</option>
 			<option value="preco">Menor preço</option>
 		</select>
@@ -379,7 +400,9 @@
 		<EmptyState
 			icon="ofertas"
 			title="Nenhuma oferta aqui"
-			text="Busque na Shopee, cole um link, ou ligue a busca automática em Configurações."
+			text={mlPronto
+				? 'Busque ofertas na Shopee ou no Mercado Livre, cole um link, ou ligue a busca automática em Configurações.'
+				: 'Busque na Shopee, cole um link, ou ligue a busca automática em Configurações.'}
 		/>
 	</div>
 {:else}
@@ -414,21 +437,21 @@
 									-{Math.round(o.desconto)}%
 								</span>{/if}
 						</div>
-						<div class="mt-1 truncate text-[11.5px] text-fg-dim">
-							{#if o.expand?.fonte}<span
-									class="text-blue"
-									title="Veio da fonte {o.expand.fonte.nome}"
-								>
-									📡 {o.expand.fonte.nome} ·
-								</span>{/if}{#if o.plataforma === 'mercadolivre'}<span
-									class="font-semibold text-yellow"
-								>
-									ML
-								</span>
-								· {o.loja ||
-									'Mercado Livre'}{#if o.frete_gratis}{' · frete grátis'}{/if}{:else}{o.loja ||
-									'Shopee'} · {o.vendas || 0} vendidos{/if}{#if o.avaliacao}
-								· ★ {o.avaliacao.toFixed(1)}{/if}
+						<div class="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px] text-fg-dim">
+							{#if variasLojas()}<PlataformaBadge id={o.plataforma} curto />{/if}
+							<span class="truncate">
+								{#if o.expand?.fonte}<span
+										class="text-blue"
+										title="Veio da fonte {o.expand.fonte.nome}"
+									>
+										📡 {o.expand.fonte.nome} ·
+									</span>{/if}{o.loja ||
+									nomeLoja(
+										o.plataforma
+									)}{#if o.plataforma === 'mercadolivre'}{#if o.frete_gratis}{' · frete grátis'}{/if}{:else}
+									· {o.vendas || 0} vendidos{/if}{#if o.avaliacao}
+									· ★ {o.avaliacao.toFixed(1)}{/if}
+							</span>
 						</div>
 						<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
 							{#if o.score}
@@ -444,8 +467,7 @@
 									Loja oficial
 								</span>{/if}
 							{#if o.plataforma !== 'mercadolivre'}<span class="text-accent">
-									comissão {o.comissao_taxa}%{#if o.comissao_valor}
-										({brl(o.comissao_valor)}){/if}
+									comissão {o.comissao_taxa}%{#if o.comissao_valor}{` (${brl(o.comissao_valor)})`}{/if}
 								</span>{/if}
 							{#if o.queda_pct > 0}
 								<span class="font-semibold text-teal-text" title={`Antes ${brl(o.preco_anterior)}`}>
@@ -491,7 +513,10 @@
 					class="mt-auto flex items-center gap-1.5 border-t border-line-soft px-3 py-2.5 [&_.btn-icon]:shrink-0"
 				>
 					<StatusBadge status={o.status} />
-					<span class="hidden text-[11px] text-fg-dim sm:inline" title="Atualizada">
+					<span
+						class="hidden text-[11px] whitespace-nowrap text-fg-dim xl:inline"
+						title="Atualizada"
+					>
 						{relativo(o.updated)}
 					</span>
 					<span class="flex-1"></span>
@@ -630,39 +655,41 @@
 
 <Modal
 	bind:open={buscaAberta}
-	title={plataformaBusca === 'mercadolivre'
-		? 'Buscar no Mercado Livre'
-		: 'Buscar ofertas na Shopee'}
+	title={mlPronto && shopeePronta
+		? 'Buscar ofertas'
+		: `Buscar ofertas — ${nomeLoja(plataformaBusca)}`}
 	subtitle="As que passarem nos filtros entram como “Novas”."
 	size="sm"
 >
 	<div class="space-y-3">
-		{#if mlPronto}
-			<div class="flex gap-1.5">
-				<button
-					class="chip {plataformaBusca === 'shopee' ? 'on' : ''}"
-					onclick={() => (plataformaBusca = 'shopee')}
-				>
-					Shopee
-				</button>
-				<button
-					class="chip {plataformaBusca === 'mercadolivre' ? 'on' : ''}"
-					onclick={() => (plataformaBusca = 'mercadolivre')}
-				>
-					Mercado Livre
-				</button>
-			</div>
+		{#if mlPronto && shopeePronta}
+			<Field label="Onde buscar">
+				<div class="grid grid-cols-2 gap-1.5">
+					{#each ['shopee', 'mercadolivre'] as id (id)}
+						<button
+							class="flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[13px] font-semibold {plataformaBusca ===
+							id
+								? 'border-accent bg-accent-soft text-accent'
+								: 'border-line text-fg-muted'}"
+							onclick={() => (plataformaBusca = id)}
+						>
+							<PlataformaBadge {id} curto />
+							{nomeLoja(id)}
+						</button>
+					{/each}
+				</div>
+			</Field>
 		{/if}
 		<Field
-			label="Palavra-chave"
+			label={plataformaBusca === 'mercadolivre' ? 'Palavra-chave (obrigatória)' : 'Palavra-chave'}
 			hint={plataformaBusca === 'mercadolivre'
-				? 'Obrigatória no Mercado Livre (busca no catálogo; até 20 por página). O ML não informa comissão nem vendas.'
+				? 'O Mercado Livre só busca com palavra (catálogo de produtos, até 20 por página).'
 				: 'Vazio = ofertas em destaque da Shopee.'}
 		>
 			<input class="input" bind:value={busca.palavra} placeholder="Ex.: fone bluetooth" />
 		</Field>
 		{#if plataformaBusca === 'shopee'}
-			<Field label="Categoria" hint="Traz só produtos desta categoria da Shopee.">
+			<Field label="Categoria da Shopee" hint="Traz só produtos desta categoria.">
 				<select class="input" bind:value={busca.shopee_cat}>
 					<option value="">Todas as categorias</option>
 					{#each catsShopee as c (c.id)}
@@ -675,40 +702,63 @@
 					{/each}
 				</select>
 			</Field>
+			<Field label="Ordenar por">
+				<select class="input" bind:value={busca.ordem}>
+					<option value="mais_vendidos">Mais vendidos</option>
+					<option value="maior_comissao">Maior comissão</option>
+					<option value="relevancia">Relevância</option>
+					<option value="menor_preco">Menor preço</option>
+				</select>
+			</Field>
 		{/if}
-		<Field label="Ordenar por">
-			<select class="input" bind:value={busca.ordem}>
-				<option value="mais_vendidos">Mais vendidos</option>
-				<option value="maior_comissao">Maior comissão</option>
-				<option value="relevancia">Relevância</option>
-				<option value="menor_preco">Menor preço</option>
-			</select>
-		</Field>
 		<div class="grid grid-cols-2 gap-3">
 			<Field label="Desconto mínimo (%)">
 				<input class="input" type="number" min="0" max="99" bind:value={busca.desconto_min} />
 			</Field>
-			<Field label="Comissão mínima (%)">
-				<input
-					class="input"
-					type="number"
-					min="0"
-					max="99"
-					step="0.5"
-					bind:value={busca.comissao_min}
-				/>
-			</Field>
+			{#if plataformaBusca === 'shopee'}
+				<Field label="Comissão mínima (%)">
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="99"
+						step="0.5"
+						bind:value={busca.comissao_min}
+					/>
+				</Field>
+			{:else}
+				<Field label="Trazer pelo menos">
+					<input
+						class="input"
+						type="number"
+						min="1"
+						max="200"
+						step="10"
+						bind:value={busca.minimo}
+					/>
+				</Field>
+			{/if}
 		</div>
-		<Field
-			label="Trazer pelo menos"
-			hint="Continua buscando página por página até juntar essa quantidade de ofertas que passam nos filtros (ou acabarem as ofertas)."
-		>
-			<input class="input" type="number" min="1" max="200" step="10" bind:value={busca.minimo} />
-		</Field>
+		{#if plataformaBusca === 'shopee'}
+			<Field
+				label="Trazer pelo menos"
+				hint="Continua buscando página por página até juntar essa quantidade de ofertas que passam nos filtros (ou acabarem as ofertas)."
+			>
+				<input class="input" type="number" min="1" max="200" step="10" bind:value={busca.minimo} />
+			</Field>
+		{:else}
+			<p class="text-[12px] text-fg-dim">
+				O Mercado Livre não informa comissão, vendas nem nota — esses filtros não valem aqui.
+			</p>
+		{/if}
 	</div>
 	{#snippet footer()}
 		<button class="btn btn-ghost" onclick={() => (buscaAberta = false)}>Cancelar</button>
-		<button class="btn" disabled={buscando} onclick={buscar}>
+		<button
+			class="btn"
+			disabled={buscando || (plataformaBusca === 'mercadolivre' && !busca.palavra.trim())}
+			onclick={buscar}
+		>
 			<Icon nome="search" size={15} />
 			{buscando ? 'Buscando…' : 'Buscar'}
 		</button>

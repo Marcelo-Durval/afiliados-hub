@@ -8,6 +8,7 @@ type AppState = {
 	demo: boolean;
 	ia: boolean;
 	plano: Record<string, any> | null;
+	plataformas: { id: string; nome: string; configurada: boolean; disponivel: boolean }[];
 	marca: { nome: string; cor: string; logo: string; vitrine: boolean } | null;
 	loading: boolean;
 	loadingText: string;
@@ -20,6 +21,7 @@ export const appState = $state<AppState>({
 	demo: false,
 	ia: false,
 	plano: null,
+	plataformas: [],
 	marca: null,
 	loading: false,
 	loadingText: '',
@@ -34,3 +36,16 @@ export const ehDono = () => papel() === 'dono';
 export const noPlano = (
 	recurso: 'automatico' | 'vendas' | 'reserva' | 'fontes' | 'ia' | 'alertas'
 ) => appState.plano?.[recurso] !== false;
+
+/** Mais de uma loja ligada (Shopee + Mercado Livre…): telas mostram selo e filtro de loja. */
+export const variasLojas = () => appState.plataformas.filter((p) => p.configurada).length > 1;
+
+/** Recarrega as lojas ligadas (após conectar/desconectar em Configurações). */
+export async function carregarPlataformas() {
+	const { api } = await import('$lib/pocketbase');
+	try {
+		appState.plataformas = await api('plataformas');
+	} catch (_) {
+		/* mantém o que tinha */
+	}
+}

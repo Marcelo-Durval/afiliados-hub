@@ -3,7 +3,8 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { pb } from '$lib/pocketbase';
-	import { appState, ehDono } from '$lib/state.svelte';
+	import { appState, ehDono, carregarPlataformas, variasLojas } from '$lib/state.svelte';
+	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import { iniciais } from '$lib/format';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
@@ -14,11 +15,11 @@
 	let pronto = $state(false);
 	let menuAberto = $state(false);
 
-	type Item = { href: string; label: string; icon: string; dono?: boolean };
+	type Item = { href: string; label: string; icon: string; dono?: boolean; loja?: string };
 	const NAV: Item[] = [
 		{ href: '/', label: 'Painel', icon: 'painel' },
 		{ href: '/ofertas', label: 'Ofertas', icon: 'ofertas' },
-		{ href: '/relampago', label: 'Relâmpago', icon: 'raio' },
+		{ href: '/relampago', label: 'Relâmpago', icon: 'raio', loja: 'shopee' },
 		{ href: '/categorias', label: 'Categorias e canais', icon: 'tag' },
 		{ href: '/fila', label: 'Programação', icon: 'fila' },
 		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos' },
@@ -31,7 +32,16 @@
 	];
 	const BOTTOM = ['/', '/ofertas', '/fila', '/relatorios'];
 
-	const itens = $derived(NAV.filter((i) => !i.dono || ehDono()));
+	const itens = $derived(
+		NAV.filter(
+			(i) =>
+				(!i.dono || ehDono()) &&
+				// tela de uma loja só some quando a loja não está ligada (e outra está)
+				(!i.loja ||
+					!appState.plataformas.some((p) => p.configurada) ||
+					appState.plataformas.some((p) => p.id === i.loja && p.configurada))
+		)
+	);
 	const ativo = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
 
@@ -56,6 +66,7 @@
 				if (e?.status === 401 || e?.status === 403) pb.authStore.clear();
 			});
 		carregarMarca();
+		carregarPlataformas();
 		pb.send('/api/app/info', {})
 			.then((i) => {
 				appState.demo = !!i.demo;
@@ -165,6 +176,9 @@
 					>
 						<Icon nome={i.icon} size={17} />
 						{i.label}
+						{#if i.loja && variasLojas()}<span class="ml-auto">
+								<PlataformaBadge id={i.loja} curto />
+							</span>{/if}
 					</a>
 				{/each}
 			</nav>
@@ -174,7 +188,7 @@
 						<Icon nome="sacola" size={15} /> Instalar no celular
 					</button>
 					<p class="mt-1 px-1 text-[11px] text-fg-dim">
-						Vira um app e aparece em “Compartilhar” no app da Shopee.
+						Vira um app e aparece em “Compartilhar” nos apps da Shopee e do Mercado Livre.
 					</p>
 				</div>
 			{/if}
@@ -221,7 +235,7 @@
 					class="border-b border-line-soft px-4 py-2 text-center text-[12.5px] font-semibold"
 					style="background: var(--yellow-soft); color: var(--yellow)"
 				>
-					Modo demonstração — Shopee e WhatsApp simulados, nada é enviado de verdade.
+					Modo demonstração — lojas e WhatsApp simulados, nada é enviado de verdade.
 				</div>
 			{/if}
 			<main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pt-8 lg:pb-10">

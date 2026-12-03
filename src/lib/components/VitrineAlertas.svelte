@@ -244,7 +244,7 @@
 			</div>
 		{:else}
 			<p class="mt-2 text-[12px] text-fg-dim">
-				Nenhum produto ainda. No app da Shopee: produto → Compartilhar → Copiar link.
+				Nenhum produto ainda. No app da loja: produto → Compartilhar → Copiar link.
 			</p>
 		{/if}
 	{/if}

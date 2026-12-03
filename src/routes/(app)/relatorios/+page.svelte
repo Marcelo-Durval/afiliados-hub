@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/pocketbase';
-	import { podeEditar, noPlano, ehDono, appState } from '$lib/state.svelte';
+	import { podeEditar, noPlano, ehDono, appState, variasLojas } from '$lib/state.svelte';
+	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
+	import { nomePlataforma } from '$lib/plataformas';
 	import { pb } from '$lib/pocketbase';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg, baixarCsv, brl, dataHoraBR } from '$lib/format';
@@ -97,7 +99,12 @@
 	}
 </script>
 
-<PageHeader title="Relatórios" subtitle="Cliques nos links enviados e compras fechadas pela Shopee">
+<PageHeader
+	title="Relatórios"
+	subtitle={variasLojas()
+		? 'Cliques nos links enviados (todas as lojas) e compras fechadas pela Shopee'
+		: 'Cliques nos links enviados e compras fechadas pela Shopee'}
+>
 	{#snippet actions()}
 		<div class="flex flex-wrap items-center gap-1.5">
 			{#each [7, 30, 90] as d (d)}
@@ -158,6 +165,49 @@
 			“Atualizar vendas”. Depois atualizam sozinhas a cada 2 horas.{/if}
 		A Shopee confirma a comissão só depois da entrega; até lá o valor é estimado.
 	</p>
+
+	{#if variasLojas()}
+		<section class="card mt-4 min-w-0">
+			<div class="border-b border-line-soft px-5 py-3.5">
+				<h2 class="section-title">Por loja</h2>
+			</div>
+			<div class="overflow-x-auto">
+				<table class="table text-[13px]">
+					<thead>
+						<tr>
+							<th>Loja</th>
+							<th class="text-right">Posts</th>
+							<th class="text-right">Cliques</th>
+							<th class="text-right">Compras</th>
+							<th class="text-right">Comissão</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each appState.plataformas.filter((p) => p.configurada) as l (l.id)}
+							{@const st = r.por_plataforma?.find((x: any) => x.plataforma === l.id)}
+							<tr>
+								<td>
+									<span class="inline-flex items-center gap-2">
+										<PlataformaBadge id={l.id} curto />{nomePlataforma(l.id)}
+									</span>
+								</td>
+								<td class="num text-right">{st?.posts || 0}</td>
+								<td class="num text-right">{st?.cliques || 0}</td>
+								{#if l.id === 'shopee'}
+									<td class="num text-right">{r.vendas.qtd}</td>
+									<td class="num text-right">{brl(r.vendas.comissao)}</td>
+								{:else}
+									<td colspan="2" class="text-right text-[12px] text-fg-dim">
+										no portal de afiliados do {nomePlataforma(l.id)}
+									</td>
+								{/if}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	{/if}
 
 	<section class="card card-pad mt-4">
 		<h2 class="section-title mb-3">Cliques por dia</h2>
@@ -259,6 +309,7 @@
 						<li class="flex items-center gap-3 px-5 py-2.5">
 							<span class="num w-5 text-[12px] text-fg-dim">{i + 1}</span>
 							<Thumb src={o.imagem_url} class="h-9 w-9 shrink-0 rounded-lg object-cover" />
+							{#if variasLojas()}<PlataformaBadge id={o.plataforma} curto />{/if}
 							<span class="min-w-0 flex-1 truncate text-[13px]">{o.titulo}</span>
 							<span class="num text-[13px] font-semibold">{o.total}</span>
 						</li>

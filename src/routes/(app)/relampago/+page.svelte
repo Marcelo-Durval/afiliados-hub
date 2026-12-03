@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { podeEditar } from '$lib/state.svelte';
+	import { podeEditar, variasLojas } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { brl, erroMsg, paraInputLocal } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -114,7 +114,7 @@
 </script>
 
 <PageHeader
-	title="Relâmpago"
+	title={variasLojas() ? 'Relâmpago da Shopee' : 'Relâmpago'}
 	subtitle="Garimpe as melhores ofertas da Shopee com filtros, escolha e agende"
 >
 	{#snippet actions()}

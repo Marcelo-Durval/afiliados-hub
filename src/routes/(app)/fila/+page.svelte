@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { appState, podeEditar, ehDono } from '$lib/state.svelte';
+	import { appState, podeEditar, ehDono, variasLojas } from '$lib/state.svelte';
+	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
+	import FiltroPlataforma from '$lib/components/FiltroPlataforma.svelte';
 	import { toast } from '$lib/services/toast';
 	import { dataHoraBR, quando, erroMsg, paraInputLocal, deInputLocal } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
@@ -16,6 +18,14 @@
 	let grupos = $state<any[]>([]);
 	let aba = $state('agendado');
 	let grupo = $state('');
+	let loja = $state('');
+	let lojaAntes = '';
+	$effect(() => {
+		if (loja !== lojaAntes) {
+			lojaAntes = loja;
+			carregar();
+		}
+	});
 	let carregando = $state(true);
 
 	let editando = $state<any>(null);
@@ -36,6 +46,7 @@
 			const f = [pb.filter('status = {:s}', { s: aba })];
 			if (aba === 'agendado') f[0] = "(status = 'agendado' || status = 'enviando')";
 			if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
+			if (loja) f.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
 			const r = await pb.collection('posts').getList(1, 200, {
 				filter: f.join(' && '),
 				sort: aba === 'agendado' ? 'agendado_para' : '-agendado_para',
@@ -153,6 +164,9 @@
 	</p>
 {/if}
 
+{#if variasLojas()}
+	<div class="mb-2"><FiltroPlataforma bind:valor={loja} /></div>
+{/if}
 <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
 	<div
 		class="-mx-4 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
@@ -210,6 +224,10 @@
 								<div class="min-w-0 flex-1">
 									<div class="truncate text-[13.5px] font-semibold">{p.expand?.oferta?.titulo}</div>
 									<div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-fg-dim">
+										{#if variasLojas()}<PlataformaBadge
+												id={p.expand?.oferta?.plataforma}
+												curto
+											/>{/if}
 										<span class="inline-flex items-center gap-1">
 											<Icon
 												nome={p.expand?.grupo?.tipo === 'canal' ? 'canal' : 'whatsapp'}

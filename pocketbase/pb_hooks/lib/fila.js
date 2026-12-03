@@ -100,6 +100,57 @@ function proximoHorario(app, grupo, cfg, minimo, ignorar) {
 	return ajustarJanela(candidato, u.minutosDe(cfg.getString('envio_inicio'), 8 * 60), u.minutosDe(cfg.getString('envio_fim'), 22 * 60));
 }
 
+/**
+ * Bloco manual "a partir de": o primeiro horário livre depois de `desde`,
+ * aproveitando os buracos da programação (sem esperar o último post do canal).
+ * Respeita o intervalo do canal antes e depois, a janela de envio e os horários
+ * de pico. `ignorar`: automáticos que vão ser empurrados para depois do bloco.
+ */
+function primeiroBuraco(app, grupo, cfg, desde, ignorar) {
+	const u = util();
+	const intervalo = intervaloMinutos(grupo, cfg) * 60000;
+	const inicio = u.minutosDe(cfg.getString('envio_inicio'), 8 * 60);
+	const fim = u.minutosDe(cfg.getString('envio_fim'), 22 * 60);
+	const ign = {};
+	for (const id of ignorar || []) ign[id] = true;
+	const base = new Date(Math.max(desde.getTime(), Date.now()));
+	const tempos = app
+		.findRecordsByFilter(
+			'posts',
+			"grupo = {:g} && (status = 'agendado' || status = 'enviando' || status = 'enviado') && agendado_para >= {:d}",
+			'agendado_para',
+			2000,
+			0,
+			{ g: grupo.id, d: u.dataPB(new Date(base.getTime() - 24 * 3600000)) }
+		)
+		.filter((p) => !ign[p.id])
+		.map((p) => u.lerData(p, 'agendado_para').getTime());
+	const livre = (t, folga) => !tempos.some((x) => Math.abs(x - t) < folga);
+
+	const horarios = lerHorarios(grupo.getString('horarios') || cfg.getString('envio_horarios'));
+	if (horarios.length) {
+		for (let d = 0; d < 60; d++) {
+			const dia = new Date(base.getTime());
+			dia.setDate(dia.getDate() + d);
+			for (const h of horarios) {
+				const t = new Date(dia.getTime());
+				t.setHours(Math.floor(h / 60), h % 60, 0, 0);
+				if (t.getTime() >= base.getTime() - 60000 && livre(t.getTime(), 60000)) return t;
+			}
+		}
+	}
+
+	let c = new Date(Math.ceil(base.getTime() / 60000) * 60000);
+	for (let tentativa = 0; tentativa < 500; tentativa++) {
+		c = ajustarJanela(c, inicio, fim);
+		// o post que colide (antes ou depois, a menos de um intervalo) empurra o candidato para depois dele
+		const choque = tempos.filter((x) => Math.abs(x - c.getTime()) < intervalo).sort((a, b) => b - a)[0];
+		if (choque == null) return c;
+		c = new Date(Math.ceil((choque + intervalo) / 60000) * 60000); // minuto cheio, para cima
+	}
+	return proximoHorario(app, grupo, cfg, desde, ignorar);
+}
+
 /** Escolhe o modelo: o pedido → o do grupo → o da categoria → o padrão → qualquer um. */
 function escolherModelo(app, modeloId, grupo, oferta) {
 	const modelo = require(`${__hooks}/lib/modelo.js`);
@@ -384,7 +435,7 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		else if (quando) horario = quando;
 		else if (opcoes.aPartirDe) {
 			// bloco manual a partir de um horário: os automáticos daí em diante não contam (serão empurrados depois)
-			horario = proximoHorario(app, grupo, cfg, opcoes.aPartirDe, automaticosDesde(app, grupo.id, opcoes.aPartirDe));
+			horario = primeiroBuraco(app, grupo, cfg, opcoes.aPartirDe, automaticosDesde(app, grupo.id, opcoes.aPartirDe));
 			if (opcoes.gruposTocados) opcoes.gruposTocados[grupo.id] = true;
 		} else horario = proximoHorario(app, grupo, cfg);
 

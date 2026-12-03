@@ -753,11 +753,11 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		.bind({ d: desde })
 		.all(porDia);
 
-	const topOfertas = arrayOf(new DynamicModel({ id: '', titulo: '', imagem_url: '', total: 0 }));
+	const topOfertas = arrayOf(new DynamicModel({ id: '', titulo: '', imagem_url: '', plataforma: '', total: 0 }));
 	e.app
 		.db()
 		.newQuery(
-			'SELECT o.id AS id, o.titulo AS titulo, o.imagem_url AS imagem_url, COUNT(c.id) AS total FROM cliques c JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} GROUP BY o.id ORDER BY total DESC LIMIT 10'
+			'SELECT o.id AS id, o.titulo AS titulo, o.imagem_url AS imagem_url, o.plataforma AS plataforma, COUNT(c.id) AS total FROM cliques c JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} GROUP BY o.id ORDER BY total DESC LIMIT 10'
 		)
 		.bind({ d: desde })
 		.all(topOfertas);
@@ -778,6 +778,24 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		.bind({ d: desde })
 		.one(totVendas);
 
+	// por plataforma: posts enviados e cliques (vendas: só a Shopee informa)
+	const porPlat = {};
+	const plat = (p) => (porPlat[p || 'shopee'] = porPlat[p || 'shopee'] || { plataforma: p || 'shopee', posts: 0, cliques: 0 });
+	const pp = arrayOf(new DynamicModel({ plataforma: '', total: 0 }));
+	e.app
+		.db()
+		.newQuery("SELECT COALESCE(o.plataforma, '') AS plataforma, COUNT(*) AS total FROM posts p LEFT JOIN ofertas o ON o.id = p.oferta WHERE p.status = 'enviado' AND p.enviado_em >= {:d} GROUP BY 1")
+		.bind({ d: desde })
+		.all(pp);
+	for (const x of pp) plat(x.plataforma).posts += x.total;
+	const pc = arrayOf(new DynamicModel({ plataforma: '', total: 0 }));
+	e.app
+		.db()
+		.newQuery("SELECT COALESCE(o.plataforma, '') AS plataforma, COUNT(*) AS total FROM cliques c LEFT JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} GROUP BY 1")
+		.bind({ d: desde })
+		.all(pc);
+	for (const x of pc) plat(x.plataforma).cliques += x.total;
+
 	const topVendas = arrayOf(new DynamicModel({ nome: '', imagem_url: '', vendas: 0, comissao: 0 }));
 	e.app
 		.db()
@@ -797,6 +815,7 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		cliques_periodo: cont('cliques', 'created >= {:d}', { d: desde }),
 		cliques_por_dia: porDia,
 		top_ofertas: topOfertas,
+		por_plataforma: Object.keys(porPlat).map((k) => porPlat[k]),
 		// somas em centavos no SQL (o DynamicModel lê inteiro); aqui voltam para reais
 		por_grupo: porGrupo.map((g) => ({ id: g.id, nome: g.nome, cliques: g.cliques, posts: g.posts, vendas: g.vendas, comissao: g.comissao / 100 })),
 		vendas: { qtd: totVendas.qtd, valor: totVendas.valor / 100, comissao: totVendas.comissao / 100 },

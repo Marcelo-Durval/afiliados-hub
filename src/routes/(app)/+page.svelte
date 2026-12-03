@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { appState, ehDono, podeEditar } from '$lib/state.svelte';
+	import { appState, ehDono, podeEditar, variasLojas } from '$lib/state.svelte';
+	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import { goto } from '$app/navigation';
 	import { toast } from '$lib/services/toast';
 	import { dataHoraBR, quando, erroMsg, brl } from '$lib/format';
@@ -42,8 +43,6 @@
 		}
 	});
 
-	const shopee = $derived(plataformas.find((p) => p.id === 'shopee'));
-
 	// atalho: lê o link copiado (ex.: “Copiar link” no app da Shopee) e abre o produto
 	async function colarLink() {
 		try {
@@ -51,7 +50,7 @@
 			const m = /https?:\/\/\S+/.exec(txt || '');
 			if (!m)
 				return toast(
-					'Nenhum link copiado. Copie o link do produto na Shopee e tente de novo.',
+					'Nenhum link copiado. Copie o link do produto na loja e tente de novo.',
 					'warning'
 				);
 			goto(`/compartilhar?url=${encodeURIComponent(m[0])}`);
@@ -76,10 +75,10 @@
 			appState.config || (await pb.collection('configuracoes').getFirstListItem(''));
 		passos = [
 			{
-				titulo: 'Conectar a Shopee',
-				feito: !!shopee?.configurada,
-				href: '/configuracoes',
-				dica: 'App ID e Secret da Open API de afiliados'
+				titulo: 'Conectar uma loja',
+				feito: plataformas.some((p) => p.configurada),
+				href: '/configuracoes?aba=lojas',
+				dica: 'Shopee (Open API de afiliados) e/ou Mercado Livre'
 			},
 			{
 				titulo: 'Endereço dos links curtos',
@@ -198,7 +197,7 @@
 
 {#if erro}<p class="mb-4 text-red">{erro}</p>{/if}
 
-{#if shopee && !shopee.configurada}
+{#if plataformas.length && !plataformas.some((p) => p.configurada)}
 	<a
 		href={ehDono() ? '/configuracoes' : undefined}
 		class="card mb-4 flex items-center gap-3 px-4 py-3"
@@ -206,10 +205,10 @@
 	>
 		<span class="text-yellow"><Icon nome="alert" /></span>
 		<span class="text-[13.5px] text-fg-muted">
-			<b class="text-fg">Shopee ainda não configurada.</b>
+			<b class="text-fg">Nenhuma loja configurada.</b>
 			{ehDono()
-				? 'Informe o App ID e o Secret da Open API em Configurações.'
-				: 'Peça ao dono para informar as credenciais da Shopee.'}
+				? 'Conecte a Shopee ou o Mercado Livre em Configurações → Lojas.'
+				: 'Peça ao dono para conectar a Shopee ou o Mercado Livre.'}
 		</span>
 	</a>
 {/if}
@@ -286,7 +285,10 @@
 						{/if}
 						<div class="min-w-0 flex-1">
 							<div class="truncate text-[13.5px] font-semibold">{p.expand?.oferta?.titulo}</div>
-							<div class="truncate text-[12px] text-fg-dim">{p.expand?.grupo?.nome}</div>
+							<div class="flex min-w-0 items-center gap-1.5 text-[12px] text-fg-dim">
+								{#if variasLojas()}<PlataformaBadge id={p.expand?.oferta?.plataforma} curto />{/if}
+								<span class="truncate">{p.expand?.grupo?.nome}</span>
+							</div>
 						</div>
 						<div class="text-right">
 							<div class="mono text-[12.5px] font-semibold">{dataHoraBR(p.agendado_para)}</div>
@@ -316,6 +318,7 @@
 								src={o.imagem_url}
 								class="h-9 w-9 shrink-0 rounded-lg object-cover"
 							/>{/if}
+						{#if variasLojas()}<PlataformaBadge id={o.plataforma} curto />{/if}
 						<span class="min-w-0 flex-1 truncate text-[13px]">{o.titulo}</span>
 						<span class="mono text-[13px] font-bold">{o.total}</span>
 					</li>
@@ -326,15 +329,30 @@
 </div>
 
 <section class="card mt-4 px-5 py-4">
-	<h2 class="section-title mb-3">Plataformas</h2>
-	<div class="flex flex-wrap gap-2">
-		{#each plataformas as p (p.id)}
-			<span class="chip" style="cursor: default; {p.disponivel ? '' : 'opacity:.6'}">
-				{p.nome}
-				{#if !p.disponivel}<span class="text-[11px] text-fg-dim">· em breve</span>
-				{:else if p.configurada}<span class="text-teal"><Icon nome="check" size={13} /></span>
-				{:else}<span class="text-[11px] text-yellow">· configurar</span>{/if}
-			</span>
+	<div class="mb-3 flex items-center justify-between gap-2">
+		<h2 class="section-title">Lojas</h2>
+		{#if ehDono()}<a
+				class="text-[12.5px] font-semibold text-accent"
+				href="/configuracoes?aba=lojas"
+			>
+				Gerenciar →
+			</a>{/if}
+	</div>
+	<div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+		{#each plataformas.filter((p) => p.disponivel) as p (p.id)}
+			{@const st = resumo?.por_plataforma?.find((x: any) => x.plataforma === p.id)}
+			<div class="flex items-center gap-3 rounded-xl border border-line-soft px-3 py-2.5">
+				<PlataformaBadge id={p.id} curto />
+				<div class="min-w-0 flex-1">
+					<div class="truncate text-[13px] font-semibold">{p.nome}</div>
+					<div class="text-[11.5px] text-fg-dim">
+						{#if p.configurada}{st?.posts || 0} post(s) · {st?.cliques || 0} clique(s) em 7 dias{:else}Não
+							conectada{/if}
+					</div>
+				</div>
+				{#if p.configurada}<span class="text-teal"><Icon nome="check" size={15} /></span>
+				{:else}<span class="text-[11.5px] font-semibold text-yellow">configurar</span>{/if}
+			</div>
 		{/each}
 	</div>
 	{#if appState.config?.busca_ultima_msg}
