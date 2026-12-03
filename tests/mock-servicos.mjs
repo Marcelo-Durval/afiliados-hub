@@ -95,6 +95,23 @@ function waha(req, res, corpo) {
 		if (String(b.chatId).endsWith('@newsletter')) estado.digitandoEmCanal = true;
 		return json(res, 200, {});
 	}
+	// sessão FAILED: /start não faz nada (como no WAHA); /restart volta a funcionar se o login ainda vale; /logout limpa e gera QR
+	if (url === '/api/sessions/default/start' && req.method === 'POST') {
+		estado.chamadasSessao = (estado.chamadasSessao || []).concat('start');
+		if (estado.sessao === 'STOPPED') estado.sessao = 'SCAN_QR_CODE';
+		return json(res, 201, { name: 'default', status: estado.sessao });
+	}
+	if (url === '/api/sessions/default/restart' && req.method === 'POST') {
+		estado.chamadasSessao = (estado.chamadasSessao || []).concat('restart');
+		estado.sessao = estado.loginInvalido ? 'FAILED' : 'WORKING';
+		return json(res, 201, { name: 'default', status: estado.sessao });
+	}
+	if (url === '/api/sessions/default/logout' && req.method === 'POST') {
+		estado.chamadasSessao = (estado.chamadasSessao || []).concat('logout');
+		estado.loginInvalido = false;
+		estado.sessao = 'SCAN_QR_CODE';
+		return json(res, 201, { name: 'default', status: estado.sessao });
+	}
 	if (url.startsWith('/api/contacts/check-exists')) {
 		const tel = new URL('http://x' + url).searchParams.get('phone') || '';
 		if (tel.endsWith('0000')) return json(res, 200, { numberExists: false });

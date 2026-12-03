@@ -121,6 +121,12 @@
 		ocupado = true;
 		try {
 			waR = await api('whatsapp/iniciar?reserva=1', {});
+			if (waR.relogin)
+				toast(
+					'O login antigo do número reserva não valia mais. Conecte de novo pelo QR code ou pelo código.',
+					'warning',
+					9000
+				);
 			if (pollR) clearInterval(pollR);
 			pollR = setInterval(statusReserva, 5000);
 			setTimeout(statusReserva, 2500);
@@ -142,7 +148,15 @@
 	async function conectar() {
 		ocupado = true;
 		try {
+			const eraFalha = wa?.status === 'FAILED';
 			wa = await api('whatsapp/iniciar', {});
+			if (wa.relogin)
+				toast(
+					'O login antigo não valia mais (o aparelho foi desconectado pelo celular). Conecte de novo pelo QR code ou pelo código.',
+					'warning',
+					9000
+				);
+			else if (eraFalha && wa.status === 'WORKING') toast('WhatsApp reconectado!', 'success');
 			acompanhar();
 			setTimeout(status, 2500);
 		} catch (e) {
@@ -262,6 +276,10 @@
 				{:else if wa?.status === 'SCAN_QR_CODE'}
 					Abra o WhatsApp no celular → Aparelhos conectados → Conectar aparelho, e leia o QR code —
 					ou conecte digitando um código.
+				{:else if wa?.status === 'FAILED'}
+					A sessão do WhatsApp caiu (o aparelho pode ter sido desconectado pelo celular, ou o
+					WhatsApp derrubou a conexão). Clique em <b class="text-fg">Reconectar</b>: o sistema tenta
+					voltar sozinho e, se não der, mostra um QR code novo.
 				{:else if wa?.status === 'OFFLINE'}
 					O serviço WAHA não respondeu. {wa.erro || ''}
 				{:else}
@@ -280,7 +298,8 @@
 					</button>
 				{:else if wa?.status !== 'SCAN_QR_CODE' && wa?.status !== 'STARTING'}
 					<button class="btn" disabled={ocupado || wa?.status === 'OFFLINE'} onclick={conectar}>
-						<Icon nome="qr" size={15} /> Conectar WhatsApp
+						<Icon nome={wa?.status === 'FAILED' ? 'refresh' : 'qr'} size={15} />
+						{ocupado ? 'Conectando…' : wa?.status === 'FAILED' ? 'Reconectar' : 'Conectar WhatsApp'}
 					</button>
 				{/if}
 			</div>
@@ -330,7 +349,8 @@
 							disabled={ocupado || waR?.status === 'OFFLINE'}
 							onclick={conectarReserva}
 						>
-							<Icon nome="qr" size={15} /> Conectar reserva
+							<Icon nome={waR?.status === 'FAILED' ? 'refresh' : 'qr'} size={15} />
+							{waR?.status === 'FAILED' ? 'Reconectar reserva' : 'Conectar reserva'}
 						</button>
 					{/if}
 					<button class="btn btn-ghost" disabled={ocupado} onclick={() => ligarReserva(false)}>

@@ -65,16 +65,51 @@ function status(app, nomeSessao) {
 	};
 }
 
-/** Cria (se preciso) e inicia a sessão. */
+/** Espera a sessão sair de STARTING (até `segundos`). */
+function aguardar(app, s, segundos) {
+	let st = status(app, s);
+	for (let i = 0; i < segundos && st.status === 'STARTING'; i++) {
+		sleep(1000);
+		st = status(app, s);
+	}
+	return st;
+}
+
+/**
+ * Cria (se preciso) e inicia a sessão.
+ * Sessão em FAILED continua carregada no WAHA — ali o /start não faz nada
+ * ("already running"). Então: reinicia; se continuar falhando (ex.: o
+ * aparelho foi desconectado pelo celular e o login salvo não vale mais),
+ * apaga o login antigo e reinicia, o que gera um QR novo.
+ */
 function iniciar(app, nomeSessao) {
 	const s = nomeSessao || sessao(app);
 	const atual = status(app, s);
+	const sid = encodeURIComponent(s);
 	if (atual.status === 'INEXISTENTE') {
 		const r = chamar('POST', '/api/sessions', { name: s, start: true });
 		if (r.status >= 400) throw falhou(r, 'Não consegui criar a sessão do WhatsApp');
-	} else if (atual.status === 'STOPPED' || atual.status === 'FAILED') {
-		const r = chamar('POST', `/api/sessions/${encodeURIComponent(s)}/start`);
+	} else if (atual.status === 'STOPPED') {
+		const r = chamar('POST', `/api/sessions/${sid}/start`);
 		if (r.status >= 400) throw falhou(r, 'Não consegui iniciar a sessão do WhatsApp');
+	} else if (atual.status === 'FAILED') {
+		const r = chamar('POST', `/api/sessions/${sid}/restart`);
+		if (r.status >= 400) throw falhou(r, 'Não consegui reiniciar a sessão do WhatsApp');
+		let st = aguardar(app, s, 8);
+		if (st.status !== 'FAILED') return st;
+		const l = chamar('POST', `/api/sessions/${sid}/logout`);
+		if (l.status >= 400) throw falhou(l, 'Não consegui limpar o login antigo do WhatsApp');
+		st = status(app, s);
+		if (st.status === 'STOPPED' || st.status === 'FAILED')
+			chamar('POST', `/api/sessions/${sid}/start`);
+		st = aguardar(app, s, 8);
+		if (st.status === 'FAILED') {
+			throw new BadRequestError(
+				'O WhatsApp continua falhando mesmo com um login novo. Confira no servidor se o WAHA está atualizado (WhatsApp desatualizado também causa isso) e se o número não foi bloqueado.'
+			);
+		}
+		st.relogin = true; // o login antigo foi apagado: precisa ler o QR (ou digitar o código) de novo
+		return st;
 	}
 	return status(app, s);
 }

@@ -162,6 +162,23 @@ await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async ()
 	assert.match(outra.json.message, /em breve/);
 });
 
+await passo('WhatsApp em "Falhou": reinicia; se o login não vale mais, limpa e mostra QR novo', async () => {
+	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+	await ctl({ sessao: 'FAILED', loginInvalido: false, chamadasSessao: [] });
+	const r1 = await req('POST', '/api/app/whatsapp/iniciar', {}, dono);
+	assert.equal(r1.status, 200, r1.txt);
+	assert.equal(r1.json.status, 'WORKING', 'queda passageira: reiniciar resolve sem perder o login');
+	assert.ok(!r1.json.relogin);
+	await ctl({ sessao: 'FAILED', loginInvalido: true, chamadasSessao: [] });
+	const r2 = await req('POST', '/api/app/whatsapp/iniciar', {}, dono);
+	assert.equal(r2.status, 200, r2.txt);
+	assert.equal(r2.json.status, 'SCAN_QR_CODE');
+	assert.equal(r2.json.relogin, true);
+	const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.deepEqual(est.chamadasSessao, ['restart', 'logout'], 'não usa /start (no WAHA ele não faz nada em sessão FAILED)');
+	await ctl({ sessao: 'WORKING' });
+});
+
 await passo('conecta o WhatsApp por código de pareamento (sem QR)', async () => {
 	const ctl = (b) => fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
 	const conectado = await req('POST', '/api/app/whatsapp/codigo', { telefone: '(11) 91234-5678' }, dono);
