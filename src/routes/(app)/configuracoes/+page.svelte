@@ -15,6 +15,28 @@
 	let temToken = $state(false);
 	let temChaveIa = $state(false);
 	let novaChaveIa = $state('');
+	let temChaveGemini = $state(false);
+	let novaChaveGemini = $state('');
+	let modelosGemini = $state<{ id: string; nome: string; descricao: string }[]>([]);
+	let carregandoModelos = $state(false);
+	async function carregarModelosGemini() {
+		carregandoModelos = true;
+		try {
+			if (novaChaveGemini.trim()) {
+				await api('segredos', { gemini_key: novaChaveGemini.trim() });
+				novaChaveGemini = '';
+				temChaveGemini = true;
+			}
+			modelosGemini = await api('ia/modelos-gemini');
+			if (!modelosGemini.length)
+				toast('A chave não tem modelos de texto do Gemini liberados.', 'warning');
+			else toast(`${modelosGemini.length} modelo(s) do Gemini disponíveis.`, 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			carregandoModelos = false;
+		}
+	}
 	let novoToken = $state('');
 	let testandoNtfy = $state(false);
 	let salvando = $state(false);
@@ -58,6 +80,7 @@
 		temSecret = seg.shopee_secret;
 		temToken = seg.ntfy_token;
 		temChaveIa = seg.ia_key;
+		temChaveGemini = seg.gemini_key;
 		carregarGoogle();
 		carregarMl();
 		// volta da autorização do Mercado Livre
@@ -217,6 +240,8 @@
 				'envio_formato',
 				'ia_ativa',
 				'ia_modelo',
+				'ia_provedor',
+				'ia_modelo_gemini',
 				'ia_tom',
 				'ia_limite_mes',
 				'cor_marca',
@@ -239,6 +264,11 @@
 				dados.envio_pausa_max_seg = dados.envio_pausa_min_seg;
 			cfg = await pb.collection('configuracoes').update(cfg.id, dados);
 			appState.config = cfg;
+			if (novaChaveGemini.trim()) {
+				await api('segredos', { gemini_key: novaChaveGemini.trim() });
+				novaChaveGemini = '';
+				temChaveGemini = true;
+			}
 			if (novaChaveIa.trim()) {
 				await api('segredos', { ia_key: novaChaveIa.trim() });
 				novaChaveIa = '';
@@ -923,28 +953,94 @@
 					{'{cupom}'}, {'{link}'}…): preço, cupom e link são sempre preenchidos pelo sistema. O
 					texto gerado fica guardado na oferta e é reaproveitado.
 				</p>
-				<Field
-					label="Chave da API do Claude"
-					hint={temChaveIa
-						? 'Já configurada — preencha só para trocar.'
-						: 'Crie em console.anthropic.com → API Keys. Fica guardada só no servidor.'}
-				>
-					<input
-						class="input mono"
-						type="password"
-						bind:value={novaChaveIa}
-						autocomplete="new-password"
-						placeholder={temChaveIa ? '••••••••••••' : 'sk-ant-...'}
-					/>
+				<Field label="IA usada">
+					<div class="grid grid-cols-2 gap-1.5">
+						{#each [['claude', 'Claude', 'Anthropic'], ['gemini', 'Gemini', 'Google']] as [id, nome, empresa] (id)}
+							<button
+								class="rounded-lg border px-3 py-2 text-left {(cfg.ia_provedor || 'claude') === id
+									? 'border-accent bg-accent-soft text-accent'
+									: 'border-line text-fg-muted'}"
+								onclick={() => (cfg.ia_provedor = id)}
+							>
+								<div class="text-[13.5px] font-semibold">{nome}</div>
+								<div class="text-[11.5px] opacity-80">{empresa}</div>
+							</button>
+						{/each}
+					</div>
 				</Field>
-				<div class="grid gap-3 sm:grid-cols-2">
-					<Field label="Modelo">
-						<select class="input" bind:value={cfg.ia_modelo}>
-							<option value="claude-opus-5-5">Claude Opus 5.5 — melhor texto (padrão)</option>
-							<option value="claude-sonnet-5-5">Claude Sonnet 5.5 — equilibrado</option>
-							<option value="claude-haiku-5-5">Claude Haiku 5.5 — mais barato e rápido</option>
-						</select>
+				{#if (cfg.ia_provedor || 'claude') === 'gemini'}
+					<Field
+						label="Chave da API do Gemini"
+						hint={temChaveGemini
+							? 'Já configurada — preencha só para trocar.'
+							: 'Crie em aistudio.google.com → Get API key. Fica guardada só no servidor.'}
+					>
+						<input
+							class="input mono"
+							type="password"
+							bind:value={novaChaveGemini}
+							autocomplete="new-password"
+							placeholder={temChaveGemini ? '••••••••••••' : 'AIza...'}
+						/>
 					</Field>
+				{:else}
+					<Field
+						label="Chave da API do Claude"
+						hint={temChaveIa
+							? 'Já configurada — preencha só para trocar.'
+							: 'Crie em console.anthropic.com → API Keys. Fica guardada só no servidor.'}
+					>
+						<input
+							class="input mono"
+							type="password"
+							bind:value={novaChaveIa}
+							autocomplete="new-password"
+							placeholder={temChaveIa ? '••••••••••••' : 'sk-ant-...'}
+						/>
+					</Field>
+				{/if}
+				<div class="grid gap-3 sm:grid-cols-2">
+					{#if (cfg.ia_provedor || 'claude') === 'gemini'}
+						<Field
+							label="Modelo"
+							hint={modelosGemini.length
+								? 'Modelos liberados para a sua chave.'
+								: 'Padrão: gemini-flash-latest (sempre o Flash mais novo).'}
+						>
+							{#if modelosGemini.length}
+								<select class="input" bind:value={cfg.ia_modelo_gemini}>
+									{#if cfg.ia_modelo_gemini && !modelosGemini.some((m) => m.id === cfg.ia_modelo_gemini)}
+										<option value={cfg.ia_modelo_gemini}>{cfg.ia_modelo_gemini}</option>
+									{/if}
+									{#each modelosGemini as m (m.id)}
+										<option value={m.id} title={m.descricao}>{m.nome} ({m.id})</option>
+									{/each}
+								</select>
+							{:else}
+								<input
+									class="input mono"
+									bind:value={cfg.ia_modelo_gemini}
+									placeholder="gemini-flash-latest"
+								/>
+							{/if}
+							<button
+								class="btn btn-ghost btn-sm mt-1.5"
+								disabled={carregandoModelos || (!temChaveGemini && !novaChaveGemini.trim())}
+								onclick={carregarModelosGemini}
+							>
+								<Icon nome="refresh" size={13} />
+								{carregandoModelos ? 'Carregando…' : 'Carregar modelos da conta'}
+							</button>
+						</Field>
+					{:else}
+						<Field label="Modelo">
+							<select class="input" bind:value={cfg.ia_modelo}>
+								<option value="claude-opus-5-5">Claude Opus 5.5 — melhor texto (padrão)</option>
+								<option value="claude-sonnet-5-5">Claude Sonnet 5.5 — equilibrado</option>
+								<option value="claude-haiku-5-5">Claude Haiku 5.5 — mais barato e rápido</option>
+							</select>
+						</Field>
+					{/if}
 					<Field
 						label="Limite de textos por mês"
 						hint={`Usados este mês: ${cfg.ia_mes === new Date().toISOString().slice(0, 7) ? cfg.ia_uso_mes || 0 : 0}. 0 = sem limite.`}

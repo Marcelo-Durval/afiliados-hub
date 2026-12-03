@@ -189,6 +189,30 @@ export function iniciar() {
 					usage: { input_tokens: 500, output_tokens: 80 }
 				});
 			}
+			// Google Gemini falso (generateContent + lista de modelos)
+			if (req.url.startsWith('/gemini/v1beta/models')) {
+				if (req.headers['x-goog-api-key'] !== 'AIza-teste') return json(res, 400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } });
+				if (req.method === 'GET') {
+					return json(res, 200, {
+						models: [
+							{ name: 'models/gemini-flash-latest', displayName: 'Gemini Flash Latest', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+							{ name: 'models/gemini-pro-latest', displayName: 'Gemini Pro Latest', supportedGenerationMethods: ['generateContent'] },
+							{ name: 'models/gemini-embedding-001', displayName: 'Embedding', supportedGenerationMethods: ['embedContent'] },
+							{ name: 'models/gemini-flash-image', displayName: 'Image', supportedGenerationMethods: ['generateContent'] }
+						]
+					});
+				}
+				const m = /^\/gemini\/v1beta\/models\/([\w.\-]+):generateContent$/.exec(req.url);
+				if (!m) return json(res, 404, { error: { code: 404, message: 'not found' } });
+				if (m[1] === 'gemini-sumiu') return json(res, 404, { error: { code: 404, message: 'models/gemini-sumiu is not found' } });
+				const b = JSON.parse(corpo);
+				estado.gemini = estado.gemini || [];
+				estado.gemini.push({ modelo: m[1], body: b });
+				return json(res, 200, {
+					candidates: [{ content: { role: 'model', parts: [{ text: 'pensando…', thought: true }, { text: '💎 *{titulo}* só *{preco}*\n{link}\n_Preço pode mudar._' }] }, finishReason: 'STOP' }],
+					usageMetadata: { promptTokenCount: 400, candidatesTokenCount: 60 }
+				});
+			}
 			// link encurtado falso: 2 redirecionamentos até a página do produto
 			// provedor OAuth2/OIDC falso (faz o papel do Google no teste)
 			if (req.url === '/oidc/token') return json(res, 200, { access_token: 'tok-oidc', token_type: 'Bearer', expires_in: 3600 });

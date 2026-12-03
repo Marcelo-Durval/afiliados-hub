@@ -1,7 +1,8 @@
 /// <reference path="../../pb_data/types.d.ts" />
 
 /**
- * Texto do post com IA (Claude, API de Mensagens via HTTP — o runtime dos hooks
+ * Texto do post com IA — Claude (API de Mensagens) ou Google Gemini
+ * (generateContent), via HTTP — o runtime dos hooks
  * do PocketBase não é Node, então o SDK oficial não roda aqui).
  *
  * A IA escreve com os campos {titulo} {preco} {preco_de} {cupom} {parcelamento}
@@ -12,6 +13,15 @@
  */
 
 const URL_API = () => $os.getenv('IA_API_URL') || 'https://api.anthropic.com/v1/messages';
+const URL_GEMINI = () => ($os.getenv('GEMINI_API_URL') || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+
+/** Provedor escolhido e a chave dele. */
+function provedor(cfg) {
+	return cfg.getString('ia_provedor') === 'gemini' ? 'gemini' : 'claude';
+}
+function chaveDo(app, prov) {
+	return require(`${__hooks}/lib/util.js`).segredo(app, prov === 'gemini' ? 'gemini_key' : 'ia_key');
+}
 
 const SISTEMA = [
 	'Você escreve posts curtos de ofertas para canais de WhatsApp de achadinhos, em português do Brasil.',
@@ -35,7 +45,7 @@ function disponivel(app) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const cfg = u.config(app);
 	if (!cfg.getBool('ia_ativa')) return false;
-	return require(`${__hooks}/lib/demo.js`).ativo() || !!u.segredo(app, 'ia_key');
+	return require(`${__hooks}/lib/demo.js`).ativo() || !!chaveDo(app, provedor(cfg));
 }
 
 function dadosDoProduto(o) {
@@ -73,7 +83,7 @@ function exemplos(app) {
 function chamarClaude(app, cfg, prompt) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const chave = u.segredo(app, 'ia_key');
-	if (!chave) throw new BadRequestError('Informe a chave da API do Claude em Configurações → Texto com IA.');
+	if (!chave) throw new BadRequestError('Informe a chave da API do Claude em Configurações → Textos e IA.');
 	const modeloId = cfg.getString('ia_modelo') || 'claude-opus-5-5';
 	const corpo = {
 		model: modeloId,
@@ -119,6 +129,92 @@ function chamarClaude(app, cfg, prompt) {
 	return texto;
 }
 
+function lerJson(res) {
+	if (res.json) return res.json;
+	try {
+		return JSON.parse(toString(res.body));
+	} catch (_) {
+		return {};
+	}
+}
+
+function chamarGemini(app, cfg, prompt) {
+	const chave = chaveDo(app, 'gemini');
+	if (!chave) throw new BadRequestError('Informe a chave da API do Gemini em Configurações → Textos e IA.');
+	const modeloId = (cfg.getString('ia_modelo_gemini') || 'gemini-flash-latest').replace(/^models\//, '').trim();
+	if (!/^[\w.\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo do Gemini inválido.');
+	const corpo = {
+		systemInstruction: { parts: [{ text: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : '') }] },
+		contents: [{ role: 'user', parts: [{ text: prompt }] }],
+		// folga para o "raciocínio" dos modelos que pensam antes de responder (conta nos tokens de saída)
+		generationConfig: { maxOutputTokens: 8192, temperature: 0.9 }
+	};
+	let res;
+	try {
+		res = $http.send({
+			url: `${URL_GEMINI()}/models/${modeloId}:generateContent`,
+			method: 'POST',
+			body: JSON.stringify(corpo),
+			headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
+			timeout: 90
+		});
+	} catch (err) {
+		throw new BadRequestError('Não consegui falar com a API do Gemini (rede).');
+	}
+	const j = lerJson(res);
+	const msg = (j.error && j.error.message) || 'HTTP ' + res.statusCode;
+	if (res.statusCode === 400 && /api key/i.test(msg)) throw new BadRequestError('Chave da API do Gemini inválida.');
+	if (res.statusCode === 401 || res.statusCode === 403) throw new BadRequestError('Chave da API do Gemini inválida ou sem acesso a este modelo.');
+	if (res.statusCode === 404) throw new BadRequestError(`O Gemini não encontrou o modelo "${modeloId}". Use "Carregar modelos" em Configurações.`);
+	if (res.statusCode === 429) throw new BadRequestError('Limite de uso da API do Gemini atingido — tente em instantes.');
+	if (res.statusCode >= 400) throw new BadRequestError(`API do Gemini: ${msg}`);
+	if (j.promptFeedback && j.promptFeedback.blockReason) throw new BadRequestError('O Gemini bloqueou este pedido. Use um modelo pronto.');
+	const cand = (j.candidates || [])[0] || {};
+	const texto = ((cand.content && cand.content.parts) || [])
+		.filter((p) => p.text && !p.thought)
+		.map((p) => p.text)
+		.join('')
+		.trim();
+	if (!texto) {
+		if (cand.finishReason === 'SAFETY' || cand.finishReason === 'PROHIBITED_CONTENT') throw new BadRequestError('O Gemini recusou escrever este post. Use um modelo pronto.');
+		if (cand.finishReason === 'MAX_TOKENS') throw new BadRequestError('O Gemini não terminou o texto (limite de tamanho). Tente outro modelo.');
+		throw new BadRequestError('A IA não devolveu texto.');
+	}
+	return texto;
+}
+
+/** Modelos do Gemini que a chave pode usar para gerar texto. */
+function modelosGemini(app) {
+	const chave = chaveDo(app, 'gemini');
+	if (!chave) throw new BadRequestError('Salve a chave da API do Gemini primeiro.');
+	const lista = [];
+	let pagina = '';
+	for (let i = 0; i < 5; i++) {
+		let res;
+		try {
+			res = $http.send({
+				url: `${URL_GEMINI()}/models?pageSize=200${pagina ? '&pageToken=' + encodeURIComponent(pagina) : ''}`,
+				method: 'GET',
+				headers: { 'x-goog-api-key': chave },
+				timeout: 30
+			});
+		} catch (err) {
+			throw new BadRequestError('Não consegui falar com a API do Gemini (rede).');
+		}
+		const j = lerJson(res);
+		if (res.statusCode >= 400) throw new BadRequestError(res.statusCode === 400 || res.statusCode === 403 ? 'Chave da API do Gemini inválida.' : `API do Gemini: ${(j.error && j.error.message) || 'HTTP ' + res.statusCode}`);
+		for (const m of j.models || []) {
+			const id = String(m.name || '').replace(/^models\//, '');
+			if (!/^gemini/i.test(id) || (m.supportedGenerationMethods || []).indexOf('generateContent') < 0) continue;
+			if (/embedding|image|tts|audio|live|robotics|computer-use/i.test(id)) continue;
+			lista.push({ id: id, nome: m.displayName || id, descricao: String(m.description || '').slice(0, 200) });
+		}
+		pagina = j.nextPageToken || '';
+		if (!pagina) break;
+	}
+	return lista;
+}
+
 /** Texto falso para o modo demonstração (sem chamar a API). */
 function textoDemo(d) {
 	return [
@@ -155,7 +251,8 @@ function textoPara(app, oferta, opcoes) {
 
 	const d = dadosDoProduto(oferta);
 	let texto;
-	if (require(`${__hooks}/lib/demo.js`).ativo() && !u.segredo(app, 'ia_key')) {
+	const prov = provedor(cfg);
+	if (require(`${__hooks}/lib/demo.js`).ativo() && !chaveDo(app, prov)) {
 		texto = textoDemo(d);
 	} else {
 		const ex = exemplos(app);
@@ -163,7 +260,7 @@ function textoPara(app, oferta, opcoes) {
 			`Informações do produto:\n${JSON.stringify(d, null, 2)}\n\n` +
 			(ex.length ? `Exemplos do estilo do canal (só como referência de tom e estrutura, não copie):\n\n${ex.join('\n\n---\n\n')}\n\n` : '') +
 			'Escreva um post novo para este produto.';
-		texto = chamarClaude(app, cfg, prompt);
+		texto = prov === 'gemini' ? chamarGemini(app, cfg, prompt) : chamarClaude(app, cfg, prompt);
 	}
 	if (texto.indexOf('{link}') < 0) texto = `${texto}\n\n👉 {link}`;
 
@@ -177,4 +274,4 @@ function textoPara(app, oferta, opcoes) {
 	return { texto, reaproveitado: false };
 }
 
-module.exports = { disponivel, textoPara, SISTEMA };
+module.exports = { disponivel, textoPara, modelosGemini, provedor, SISTEMA };

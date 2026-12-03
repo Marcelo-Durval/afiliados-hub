@@ -34,6 +34,7 @@ const pb = spawn(
 			WAHA_API_KEY: 'chave-waha',
 			APP_ORIGIN: 'https://ofertas.exemplo.com.br',
 			IA_API_URL: 'http://127.0.0.1:8787/v1/messages',
+			GEMINI_API_URL: 'http://127.0.0.1:8787/gemini/v1beta',
 			ML_API_URL: 'http://127.0.0.1:8787/ml',
 			ML_AUTH_URL: 'http://127.0.0.1:8787/mlauth',
 			HUB_ADMIN_EMAIL: 'dono@teste.com',
@@ -115,7 +116,7 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 	assert.equal(u.status, 200, u.txt);
 	assert.equal((await req('POST', '/api/app/segredos', { shopee_secret: 'segredo' }, dono)).status, 200);
 	const st = await req('GET', '/api/app/segredos', null, dono);
-	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false, ia_key: false, ml_client_secret: false });
+	assert.deepEqual(st.json, { shopee_secret: true, ntfy_token: false, ia_key: false, gemini_key: false, ml_client_secret: false });
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
 	assert.ok(lista.status === 403 || (lista.json.items || []).length === 0, 'segredos não podem vazar');
 	const t = await req('POST', '/api/app/plataformas/shopee/testar', null, dono);
@@ -714,7 +715,34 @@ await passo('texto com IA (manual): gera com campos, reaproveita, respeita o tet
 	const posts = (await req('GET', '/api/collections/posts/records?sort=-created&perPage=5', null, dono)).json.items;
 	assert.ok(posts.some((p) => p.texto.startsWith('🤖')), 'fone usou o texto da IA (reaproveitado): ' + JSON.stringify(lote.json));
 	for (const p of posts) if (p.status === 'agendado') await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
-	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_ativa: false, duplicata_horas: 24 }, dono);
+
+	// Gemini: troca o provedor, lista os modelos da chave e gera com ele
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_provedor: 'gemini', ia_limite_mes: 0 }, dono);
+	const semChave = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
+	assert.equal(semChave.status, 400);
+	assert.match(semChave.json.message, /chave da API do Gemini/);
+	await req('POST', '/api/app/segredos', { gemini_key: 'AIza-errada' }, dono);
+	const ruim = await req('GET', '/api/app/ia/modelos-gemini', null, dono);
+	assert.equal(ruim.status, 400);
+	assert.match(ruim.json.message, /inválida/);
+	await req('POST', '/api/app/segredos', { gemini_key: 'AIza-teste' }, dono);
+	assert.equal((await req('GET', '/api/app/segredos', null, dono)).json.gemini_key, true);
+	const mods = await req('GET', '/api/app/ia/modelos-gemini', null, dono);
+	assert.deepEqual(mods.json.map((m) => m.id), ['gemini-flash-latest', 'gemini-pro-latest'], 'só modelos de texto');
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_modelo_gemini: 'gemini-pro-latest' }, dono);
+	const gg = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
+	assert.equal(gg.status, 200, gg.txt);
+	assert.match(gg.json.texto, /^💎/, 'texto do Gemini, sem a parte de "pensamento"');
+	assert.doesNotMatch(gg.json.previa, /\{/);
+	const estG = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	const cg = estG.gemini[estG.gemini.length - 1];
+	assert.equal(cg.modelo, 'gemini-pro-latest');
+	assert.match(cg.body.systemInstruction.parts[0].text, /WhatsApp/);
+	assert.match(cg.body.contents[0].parts[0].text, /Informações do produto/);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_modelo_gemini: 'gemini-sumiu' }, dono);
+	const sumiu = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
+	assert.match(sumiu.json.message, /Carregar modelos/);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { ia_ativa: false, ia_provedor: 'claude', ia_modelo_gemini: 'gemini-flash-latest', duplicata_horas: 24 }, dono);
 });
 
 await passo('relâmpago: explora com filtros sem gravar e importa só o escolhido', async () => {
