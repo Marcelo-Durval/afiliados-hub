@@ -8,6 +8,8 @@
 	import { dataHoraBR, quando, erroMsg, paraInputLocal, deInputLocal } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import { page } from '$app/state';
 	import Field from '$lib/components/ui/Field.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
@@ -33,6 +35,18 @@
 	let editTexto = $state('');
 	let editData = $state('');
 
+	let cancelando = $state<any>(null);
+	let cancelarAberto = $state(false);
+	let motivoCancelar = $state('');
+	let situacao = $state<{ atrasados: number; causa: string; motivo: string } | null>(null);
+	async function carregarSituacao() {
+		try {
+			situacao = await api('fila/situacao', undefined, 'GET');
+		} catch {
+			situacao = null;
+		}
+	}
+
 	const ABAS = [
 		['agendado', 'Agendados'],
 		['enviado', 'Enviados'],
@@ -52,7 +66,7 @@
 		return pb.collection('posts').getList(pg, n, {
 			filter: f.join(' && '),
 			sort: aba === 'agendado' ? 'agendado_para,id' : '-agendado_para,id',
-			expand: 'oferta,grupo,criado_por,link'
+			expand: 'oferta,grupo,criado_por,link,cancelado_por'
 		});
 	}
 
@@ -92,6 +106,10 @@
 	}
 
 	onMount(() => {
+		const a = page.url.searchParams.get('aba');
+		if (a && ABAS.some(([v]) => v === a)) aba = a;
+		carregarSituacao();
+		const relogio = setInterval(carregarSituacao, 60000);
 		pb.collection('grupos')
 			.getFullList({ sort: 'nome' })
 			.then((g) => (grupos = g));
@@ -101,7 +119,10 @@
 			clearTimeout(t);
 			t = setTimeout(atualizarLista, 600);
 		});
-		return () => pb.collection('posts').unsubscribe('*');
+		return () => {
+			clearInterval(relogio);
+			pb.collection('posts').unsubscribe('*');
+		};
 	});
 
 	// agrupa por dia
@@ -133,9 +154,28 @@
 				'success'
 			);
 			atualizarLista();
+			carregarSituacao();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		}
+	}
+
+	function pedirCancelamento(p: any) {
+		cancelando = p;
+		motivoCancelar = '';
+		cancelarAberto = true;
+	}
+
+	async function confirmarCancelamento() {
+		await acao(cancelando, 'cancelar', { motivo: motivoCancelar });
+		cancelarAberto = false;
+	}
+
+	function atrasado(p: any) {
+		return (
+			p.status === 'agendado' &&
+			Date.now() - new Date(p.agendado_para.replace(' ', 'T')).getTime() > 10 * 60000
+		);
 	}
 
 	function abrirEdicao(p: any) {
@@ -192,6 +232,19 @@
 		style="border-color: rgba(var(--yellow-rgb), .4); color: var(--yellow)"
 	>
 		Envios pausados — nada sai até retomar.
+	</p>
+{/if}
+
+{#if situacao?.atrasados && !appState.config?.envio_pausado}
+	<p
+		class="card mb-4 px-4 py-3 text-[13.5px]"
+		style="border-color: rgba(var(--red-rgb), .4); color: var(--red)"
+	>
+		<strong>{situacao.atrasados} post(s) passaram do horário e ainda não saíram.</strong>
+		{situacao.motivo ||
+			'O envio segue a fila com uma pausa entre posts; se continuar assim, confira a tela WhatsApp.'}
+		{#if situacao.causa === 'whatsapp'}<a href="/whatsapp" class="ml-1 underline">Abrir WhatsApp</a
+			>{/if}
 	</p>
 {/if}
 
@@ -270,6 +323,25 @@
 											</span>{/if}
 										{#if p.enviado_em}<span>· saiu {dataHoraBR(p.enviado_em)}</span>{/if}
 									</div>
+									{#if p.status === 'cancelado'}
+										<p class="mt-1 text-[12px] text-fg-muted">
+											{#if p.cancelado_em}
+												Cancelado por {p.expand?.cancelado_por?.name ||
+													p.expand?.cancelado_por?.email ||
+													'um usuário'} em {dataHoraBR(p.cancelado_em)}{p.motivo_cancelamento
+													? ` — ${p.motivo_cancelamento}`
+													: '.'}
+											{:else}
+												Cancelado manualmente na Programação (antes do registro de quem
+												cancelou — veja em Histórico).
+											{/if}
+										</p>
+									{/if}
+									{#if atrasado(p)}
+										<p class="mt-1 text-[12px] text-red">
+											Atrasado — {situacao?.motivo || 'aguardando a vez na fila de envio.'}
+										</p>
+									{/if}
 									{#if p.erro}<p class="mt-1 text-[12px] text-red">{p.erro}</p>{/if}
 									{#if p.expand?.link}
 										<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
@@ -333,8 +405,8 @@
 										</button>
 										<button
 											class="btn btn-ghost btn-icon"
-											title="Cancelar"
-											onclick={() => acao(p, 'cancelar')}
+											title="Cancelar este post"
+											onclick={() => pedirCancelamento(p)}
 										>
 											<Icon nome="ban" size={15} />
 										</button>
@@ -366,6 +438,26 @@
 		{/if}
 	</div>
 {/if}
+
+<ConfirmDialog
+	bind:open={cancelarAberto}
+	title="Cancelar este post?"
+	text={`"${cancelando?.expand?.oferta?.titulo || ''}" não será enviado em ${cancelando?.expand?.grupo?.nome || 'o grupo'}. Fica registrado quem cancelou.`}
+	confirmLabel="Cancelar post"
+	danger
+	onconfirm={confirmarCancelamento}
+>
+	<div class="mt-3">
+		<Field label="Motivo (opcional)">
+			<input
+				class="input"
+				maxlength="300"
+				placeholder="Ex.: produto esgotou, preço subiu…"
+				bind:value={motivoCancelar}
+			/>
+		</Field>
+	</div>
+</ConfirmDialog>
 
 <Modal bind:open={editAberto} title="Editar post" subtitle={editando?.expand?.grupo?.nome}>
 	<div class="space-y-3">

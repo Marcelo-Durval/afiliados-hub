@@ -297,7 +297,19 @@ await passo('categoria decide o canal: agendar sem escolher grupo vai para o can
 	assert.equal(r.status, 200, r.txt);
 	assert.equal(r.json.criados.length, 1);
 	assert.equal(r.json.criados[0].grupo, 'Achadinhos Oficial');
-	await req('POST', `/api/app/posts/${r.json.criados[0].id}/acao`, { acao: 'cancelar' }, dono);
+	const canc = await req('POST', `/api/app/posts/${r.json.criados[0].id}/acao`, { acao: 'cancelar', motivo: 'preço subiu' }, dono);
+	assert.equal(canc.status, 200, canc.txt);
+	{
+		// cancelamento fica registrado: quem, quando e por quê
+		const pc = (await req('GET', `/api/collections/posts/records/${r.json.criados[0].id}?expand=cancelado_por`, null, dono)).json;
+		assert.equal(pc.status, 'cancelado');
+		assert.equal(pc.motivo_cancelamento, 'preço subiu');
+		assert.ok(pc.cancelado_em, 'sem data de cancelamento');
+		assert.ok(pc.expand?.cancelado_por?.id, 'sem autor do cancelamento');
+		const sit = await req('GET', '/api/app/fila/situacao', null, dono);
+		assert.equal(sit.status, 200, sit.txt);
+		assert.equal(typeof sit.json.atrasados, 'number');
+	}
 	// oferta sem categoria → pede para classificar; lote junta tudo e explica o que não deu
 	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
 	await req('PATCH', `/api/collections/ofertas/records/${panela.id}`, { categoria: '' }, dono);

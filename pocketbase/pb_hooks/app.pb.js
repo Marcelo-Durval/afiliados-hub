@@ -292,6 +292,24 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 		case 'cancelar':
 			if (st !== 'agendado' && st !== 'erro') throw new BadRequestError('Este post não pode mais ser cancelado.');
 			p.set('status', 'cancelado');
+			p.set('cancelado_por', user.id);
+			p.set('cancelado_em', u.dataPB(new Date()));
+			p.set('motivo_cancelamento', String(b.motivo || '').trim().slice(0, 300));
+			if (user.getString('role') !== 'dono') {
+				// alguém da equipe cancelou: o dono fica sabendo
+				let titulo = '';
+				try {
+					titulo = e.app.findRecordById('ofertas', p.getString('oferta')).getString('titulo');
+				} catch (_) {}
+				const motivo = p.getString('motivo_cancelamento');
+				require(`${__hooks}/lib/ntfy.js`).enviar(
+					e.app,
+					'erros',
+					'Post cancelado',
+					`${user.getString('name') || user.getString('email')} cancelou em ${grupo.getString('nome')}: ${titulo.slice(0, 80)}${motivo ? ' — ' + motivo : ''}`,
+					{ prioridade: 3, tags: ['no_entry'], caminho: '/fila?aba=cancelado' }
+				);
+			}
 			break;
 		case 'agora':
 			if (st !== 'agendado' && st !== 'erro' && st !== 'cancelado') throw new BadRequestError('Este post já foi enviado.');
@@ -299,6 +317,9 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 			p.set('tentativas', 0);
 			p.set('erro', '');
 			p.set('agendado_para', u.dataPB(new Date()));
+			p.set('cancelado_por', '');
+			p.set('cancelado_em', '');
+			p.set('motivo_cancelamento', '');
 			break;
 		case 'reenviar':
 			if (st !== 'enviado') throw new BadRequestError('Só posts já enviados podem ser reenviados.');
@@ -317,8 +338,40 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 			throw new BadRequestError('Ação inválida.');
 	}
 	e.app.save(p);
-	u.auditar(e.app, user.id, 'post.' + b.acao, grupo.getString('nome'), p.id);
+	let desc = grupo.getString('nome');
+	try {
+		desc += ' · ' + e.app.findRecordById('ofertas', p.getString('oferta')).getString('titulo').slice(0, 120);
+	} catch (_) {}
+	if (b.acao === 'cancelar' && p.getString('motivo_cancelamento')) desc += ' — motivo: ' + p.getString('motivo_cancelamento');
+	u.auditar(e.app, user.id, 'post.' + b.acao, desc, p.id);
 	return e.json(200, { ok: true });
+});
+
+/**
+ * Situação da fila: quantos posts passaram do horário sem sair e por quê
+ * (envio pausado, WhatsApp fora, limite do dia). Mostrado na Programação.
+ */
+routerAdd('GET', '/api/app/fila/situacao', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	const cfg = u.config(e.app);
+	const atrasados = e.app.countRecords('posts', $dbx.exp("status = 'agendado' AND agendado_para <= {:d}", { d: u.dataPB(Date.now() - 10 * 60000) }));
+	let motivo = '';
+	let causa = '';
+	if (cfg.getBool('envio_pausado')) {
+		causa = 'pausado';
+		motivo = 'Os envios estão pausados — nada sai até retomar.';
+	} else {
+		let st = 'OFFLINE';
+		try {
+			st = require(`${__hooks}/lib/waha.js`).status(e.app).status;
+		} catch (_) {}
+		if (st !== 'WORKING') {
+			causa = 'whatsapp';
+			motivo = 'O WhatsApp não está conectado. Posts atrasados mais de 3 horas viram "Com erro".';
+		}
+	}
+	return e.json(200, { atrasados, causa, motivo });
 });
 
 // ---------------------------------------------------------------- whatsapp
