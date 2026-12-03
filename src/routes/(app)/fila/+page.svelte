@@ -40,23 +40,54 @@
 		['cancelado', 'Cancelados']
 	];
 
-	async function carregar() {
+	const POR_PAGINA = 30;
+	let total = $state(0);
+	let pagina = $state(1);
+
+	function consulta(pg: number, n: number) {
+		const f = [pb.filter('status = {:s}', { s: aba })];
+		if (aba === 'agendado') f[0] = "(status = 'agendado' || status = 'enviando')";
+		if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
+		if (loja) f.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
+		return pb.collection('posts').getList(pg, n, {
+			filter: f.join(' && '),
+			sort: aba === 'agendado' ? 'agendado_para,id' : '-agendado_para,id',
+			expand: 'oferta,grupo,criado_por,link'
+		});
+	}
+
+	/** Primeira página (pg = 1) ou a próxima ("Carregar mais"). */
+	async function carregar(pg = 1) {
 		carregando = true;
 		try {
-			const f = [pb.filter('status = {:s}', { s: aba })];
-			if (aba === 'agendado') f[0] = "(status = 'agendado' || status = 'enviando')";
-			if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
-			if (loja) f.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
-			const r = await pb.collection('posts').getList(1, 200, {
-				filter: f.join(' && '),
-				sort: aba === 'agendado' ? 'agendado_para' : '-agendado_para',
-				expand: 'oferta,grupo,criado_por,link'
-			});
-			posts = r.items;
+			const r = await consulta(pg, POR_PAGINA);
+			posts =
+				pg === 1
+					? r.items
+					: [...posts, ...r.items.filter((x) => !posts.some((p) => p.id === x.id))];
+			total = r.totalItems;
+			pagina = pg;
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		} finally {
 			carregando = false;
+		}
+	}
+
+	/** Atualiza o que já está na tela (mesma quantidade), sem voltar ao topo. */
+	let atualizando = false;
+	async function atualizarLista() {
+		if (atualizando || carregando) return;
+		atualizando = true;
+		try {
+			const r = await consulta(1, Math.min(1000, Math.max(POR_PAGINA, posts.length)));
+			posts = r.items;
+			total = r.totalItems;
+			pagina = Math.max(1, Math.ceil(r.items.length / POR_PAGINA));
+		} catch {
+			/* sem rede: fica como está */
+		} finally {
+			atualizando = false;
 		}
 	}
 
@@ -68,7 +99,7 @@
 		let t: ReturnType<typeof setTimeout>;
 		pb.collection('posts').subscribe('*', () => {
 			clearTimeout(t);
-			t = setTimeout(carregar, 600);
+			t = setTimeout(atualizarLista, 600);
 		});
 		return () => pb.collection('posts').unsubscribe('*');
 	});
@@ -101,7 +132,7 @@
 				}[a] || 'Feito.',
 				'success'
 			);
-			carregar();
+			atualizarLista();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		}
@@ -183,7 +214,7 @@
 			</button>
 		{/each}
 	</div>
-	<select class="input sm:ml-auto sm:max-w-60" bind:value={grupo} onchange={carregar}>
+	<select class="input sm:ml-auto sm:max-w-60" bind:value={grupo} onchange={() => carregar()}>
 		<option value="">Todos os grupos</option>
 		{#each grupos as g (g.id)}<option value={g.id}>{g.nome}</option>{/each}
 	</select>
@@ -323,6 +354,16 @@
 				</div>
 			</section>
 		{/each}
+	</div>
+	<div class="mt-4 flex flex-col items-center gap-2 text-[12.5px] text-fg-dim">
+		<span>Mostrando {posts.length} de {total}</span>
+		{#if posts.length < total}
+			<button class="btn btn-ghost" disabled={carregando} onclick={() => carregar(pagina + 1)}>
+				{carregando
+					? 'Carregando…'
+					: `Carregar mais (${Math.min(POR_PAGINA, total - posts.length)})`}
+			</button>
+		{/if}
 	</div>
 {/if}
 
