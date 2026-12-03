@@ -331,9 +331,10 @@
 													'um usuário'} em {dataHoraBR(p.cancelado_em)}{p.motivo_cancelamento
 													? ` — ${p.motivo_cancelamento}`
 													: '.'}
+											{:else if p.motivo_cancelamento}
+												{p.motivo_cancelamento}
 											{:else}
-												Cancelado manualmente na Programação (antes do registro de quem
-												cancelou — veja em Histórico).
+												Cancelado — veja quem foi em Histórico.
 											{/if}
 										</p>
 									{/if}

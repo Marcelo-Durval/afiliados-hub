@@ -306,6 +306,15 @@ await passo('categoria decide o canal: agendar sem escolher grupo vai para o can
 		assert.equal(pc.motivo_cancelamento, 'preço subiu');
 		assert.ok(pc.cancelado_em, 'sem data de cancelamento');
 		assert.ok(pc.expand?.cancelado_por?.id, 'sem autor do cancelamento');
+		// cancelado fora do app (superusuário direto na API): fica marcado e vai para o histórico
+		const su = (await req('POST', '/api/collections/_superusers/auth-with-password', { identity: 'su@teste.com', password: 'senha-super-123' })).json.token;
+		const r2 = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, forcar: true, quando: '2099-01-02T12:00:00Z' }, dono);
+		const ext = await req('PATCH', `/api/collections/posts/records/${r2.json.criados[0].id}`, { status: 'cancelado' }, su);
+		assert.equal(ext.status, 200, ext.txt);
+		assert.match(ext.json.motivo_cancelamento, /fora do app/);
+		assert.ok(ext.json.cancelado_em);
+		const aud = (await req('GET', '/api/collections/auditoria/records?filter=' + encodeURIComponent(`acao="post.cancelado_externo" && alvo="${ext.json.id}"`), null, dono)).json;
+		assert.equal(aud.totalItems, 1);
 		const sit = await req('GET', '/api/app/fila/situacao', null, dono);
 		assert.equal(sit.status, 200, sit.txt);
 		assert.equal(typeof sit.json.atrasados, 'number');

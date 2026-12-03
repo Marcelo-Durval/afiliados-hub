@@ -256,6 +256,33 @@ routerAdd('POST', '/api/app/ia/gerar', (e) => {
 	return e.json(200, { texto: r.texto, previa, reaproveitado: r.reaproveitado, uso: cfg.getInt('ia_uso_mes'), limite: cfg.getInt('ia_limite_mes') });
 });
 
+/**
+ * Rastreia cancelamentos que não vieram do botão Cancelar (rota acima grava
+ * cancelado_por): painel do PocketBase, API de superusuário, script etc.
+ */
+onRecordUpdate((e) => {
+	const antes = e.record.original().getString('status');
+	const depois = e.record.getString('status');
+	const externo = depois === 'cancelado' && antes !== 'cancelado' && !e.record.getString('cancelado_por');
+	if (externo) {
+		const u = require(`${__hooks}/lib/util.js`);
+		e.record.set('cancelado_em', u.dataPB(new Date()));
+		if (!e.record.getString('motivo_cancelamento')) {
+			e.record.set('motivo_cancelamento', 'Cancelado fora do app (painel ou API do PocketBase), sem usuário do app.');
+		}
+	}
+	e.next();
+	if (externo) {
+		const u = require(`${__hooks}/lib/util.js`);
+		u.auditar(e.app, '', 'post.cancelado_externo', `Status "${antes}" → "cancelado" fora do app`, e.record.id);
+		require(`${__hooks}/lib/ntfy.js`).enviar(e.app, 'erros', 'Post cancelado fora do app', 'Um post foi cancelado direto no banco/painel, sem usar a Programação.', {
+			prioridade: 4,
+			tags: ['warning'],
+			caminho: '/fila?aba=cancelado'
+		});
+	}
+}, 'posts');
+
 /** Editar texto/horário, cancelar, reenviar ou mandar agora. */
 routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);

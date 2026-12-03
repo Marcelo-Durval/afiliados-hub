@@ -12,6 +12,7 @@
 		'vendas.sincronizar': 'Atualizou vendas',
 		'post.editar': 'Editou post',
 		'post.cancelar': 'Cancelou post',
+		'post.cancelado_externo': 'Post cancelado fora do app',
 		'post.agora': 'Mandou enviar agora',
 		'post.reenviar': 'Reenviou',
 		'oferta.buscar': 'Buscou ofertas',
