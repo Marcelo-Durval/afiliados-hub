@@ -143,42 +143,53 @@ function buscarOfertas(app, opcoes) {
 	const limite = Math.min(50, Math.max(1, Number(opcoes.limite || 20)));
 	const cat = /^\d+$/.test(String(opcoes.categoria || '')) ? String(opcoes.categoria) : '';
 	const args = [`sortType: ${ordem}`, `page: ${pagina}`, `limit: ${limite}`];
-	if (palavra) args.push(`keyword: ${JSON.stringify(palavra)}`);
-	let semFiltroNaApi = false;
-	try {
-		if ($app.store().get('shopee_sem_cat')) semFiltroNaApi = true;
-	} catch (_) {}
-	const consultar = (comCat) => {
-		const a = comCat && cat ? args.concat([`productCatId: ${cat}`]) : args;
+	const consultar = (extra) => {
+		const a = args.concat(extra);
 		return consultarOfertas(app, (campos) => `{ productOfferV2(${a.join(', ')}) { nodes { ${campos} } pageInfo { page limit hasNextPage } } }`);
 	};
-	let data;
-	if (cat && !semFiltroNaApi) {
-		try {
-			data = consultar(true);
-		} catch (err) {
-			const msg = String((err && err.message) || err);
-			if (!/productCatId|Unknown argument|unknown field/i.test(msg)) throw err;
-			try {
-				$app.store().set('shopee_sem_cat', true);
-			} catch (_) {}
-			console.log('[shopee] filtro de categoria recusado pela API, filtrando aqui:', msg);
-			data = consultar(false);
-		}
-	} else data = consultar(false);
-	const conn = data.productOfferV2 || {};
-	let ofertas = (conn.nodes || []).map(normalizar);
-	// confere a categoria aqui também (vale quando a API ignora o filtro)
-	if (cat) ofertas = ofertas.filter((o) => !o.shopee_cats.length || o.shopee_cats.indexOf(cat) >= 0);
-	return {
-		ofertas,
-		temMais: !!(conn.pageInfo && conn.pageInfo.hasNextPage)
+	const montar = (data, filtroPorNome) => {
+		const conn = data.productOfferV2 || {};
+		let ofertas = (conn.nodes || []).map(normalizar);
+		// busca pelo nome: só filtra pelo número da categoria se a Shopee usar a mesma numeração nos produtos
+		if (cat && filtroPorNome && ofertas.some((o) => o.shopee_cats.indexOf(cat) >= 0)) ofertas = ofertas.filter((o) => o.shopee_cats.indexOf(cat) >= 0);
+		return { ofertas, temMais: !!(conn.pageInfo && conn.pageInfo.hasNextPage), filtroPorNome: !!filtroPorNome };
 	};
+	const comPalavra = (p) => (p ? [`keyword: ${JSON.stringify(p)}`] : []);
+
+	// 1) filtro de categoria da própria API (productCatId)
+	let recusado = false;
+	try {
+		const quando = $app.store().get('shopee_sem_cat');
+		recusado = !!quando && Date.now() - Number(quando) < 6 * 3600000; // tenta o filtro da API de novo a cada 6 h
+	} catch (_) {}
+	if (cat && !recusado) {
+		try {
+			return montar(consultar(comPalavra(palavra).concat([`productCatId: ${cat}`])), false);
+		} catch (err) {
+			// a API de afiliados devolve "System Error [10000]" (ou "Unknown argument") para categorias que ela não aceita
+			console.log('[shopee] filtro de categoria recusado pela API, buscando pelo nome da categoria:', String((err && err.message) || err));
+			try {
+				$app.store().set('shopee_sem_cat', Date.now());
+			} catch (_) {}
+		}
+	}
+	// 2) sem o filtro da API: busca pela palavra (ou pelo nome da categoria)
+	if (cat) return montar(consultar(comPalavra(palavra || String(opcoes.nomeCategoria || '').trim())), true);
+	return montar(consultar(comPalavra(palavra)), false);
 }
 
 /** Categorias da Shopee para o filtro da busca. */
 function categorias() {
 	return require(`${__hooks}/lib/plataformas/shopee_categorias.js`);
+}
+
+/** Nome da categoria e das subcategorias (para buscar pelo nome quando a API não aceita o filtro). */
+function infoCategoria(id) {
+	for (const c of categorias()) {
+		if (String(c.id) === String(id)) return { nome: c.nome, titulo: c.nome, subs: (c.sub || []).map((x) => x.nome) };
+		for (const x of c.sub || []) if (String(x.id) === String(id)) return { nome: x.nome, titulo: `${c.nome} › ${x.nome}`, subs: [] };
+	}
+	return null;
 }
 
 /** Consulta um item específico (itemId + shopId). */
@@ -341,6 +352,7 @@ function testar(app) {
 
 module.exports = {
 	categorias,
+	infoCategoria,
 	id: 'shopee',
 	nome: 'Shopee',
 	assinatura,

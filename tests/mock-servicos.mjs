@@ -46,6 +46,10 @@ function shopee(req, res, corpo) {
 			: [];
 		return json(res, 200, { data: { conversionReport: { nodes, pageInfo: { hasNextPage: false, scrollId: '' } } } });
 	}
+	// como a API real com uma categoria que ela não aceita
+	if (query.includes('productOfferV2') && /productCatId: \d/.test(query) && estado.catErro) {
+		return json(res, 200, { errors: [{ message: 'error [10000]: System Error', extensions: { code: 10000, message: 'System Error' } }] });
+	}
 	if (query.includes('productOfferV2') && query.includes('keyword: "lote"')) {
 		// catálogo grande: 30 por página, 4 páginas; respeita productCatId
 		const pg = Number((/page: (\d+)/.exec(query) || [])[1] || 1);

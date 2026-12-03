@@ -151,6 +151,21 @@ await passo('busca por categoria da Shopee junta pelo menos 50 ofertas (várias 
 	assert.ok(lista.every((o) => (o.shopee_cats || []).includes(String(cel.id))), 'todas da categoria escolhida');
 	// limpa para não atrapalhar os próximos passos
 	for (const o of lista) await req('DELETE', `/api/collections/ofertas/records/${o.id}`, null, dono);
+
+	// API recusa a categoria (System Error 10000): busca pela palavra e filtra pelo número da categoria nos produtos
+	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ catErro: true }) });
+	const r2 = await req('POST', '/api/app/ofertas/buscar', { palavra: 'lote', shopee_cat: String(cel.id), minimo: 50, desconto_min: 0 }, dono);
+	assert.equal(r2.status, 200, r2.txt);
+	assert.equal(r2.json.categoria_por_nome, true);
+	assert.equal(r2.json.novas, 60, 'metade de cada página é da categoria: 4 páginas × 15');
+	const lista2 = (await req('GET', '/api/collections/ofertas/records?perPage=200&filter=' + encodeURIComponent('titulo~"Produto lote"'), null, dono)).json.items;
+	assert.ok(lista2.every((o) => (o.shopee_cats || []).includes(String(cel.id))));
+	for (const o of lista2) await req('DELETE', `/api/collections/ofertas/records/${o.id}`, null, dono);
+	// sem palavra: busca pelo nome da categoria e das subcategorias, sem erro
+	const r3 = await req('POST', '/api/app/ofertas/buscar', { shopee_cat: String(cel.id), minimo: 50, desconto_min: 99 }, dono);
+	assert.equal(r3.status, 200, r3.txt);
+	assert.ok(r3.json.paginas >= 2, 'percorreu as subcategorias: ' + r3.json.paginas);
+	await fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify({ catErro: false }) });
 });
 
 await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async () => {

@@ -42,12 +42,27 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	const maxPaginas = pid === 'mercadolivre' ? 10 : 20;
 	const extra = { origem: 'busca', palavra: b.palavra || '', usuario: user.id, categoria: b.categoria || '' };
 	const total = { novas: 0, atualizadas: 0, ignoradas: 0, motivos: {}, ids: [] };
+	const info = catShopee ? plat.infoCategoria(catShopee) : null;
 	let recebidas = 0;
 	let temMais = false;
 	let paginas = 0;
-	for (let pg = Math.max(1, Number(b.pagina || 1)); paginas < maxPaginas; pg++) {
-		const parte = plat.buscarOfertas(e.app, { palavra: b.palavra, ordem: b.ordem, pagina: pg, limite: 50, categoria: catShopee });
+	let porNome = false;
+	// termos: a palavra digitada; se a Shopee não aceitar o filtro de categoria e não houver palavra,
+	// busca pelo nome de cada subcategoria (categoria inteira) ou da própria subcategoria
+	let termos = [String(b.palavra || '')];
+	let idx = 0;
+	let pg = Math.max(1, Number(b.pagina || 1));
+	let limitePaginas = maxPaginas;
+	while (paginas < limitePaginas) {
+		const parte = plat.buscarOfertas(e.app, { palavra: termos[idx], ordem: b.ordem, pagina: pg, limite: 50, categoria: catShopee, nomeCategoria: info ? info.nome : '' });
 		paginas++;
+		if (parte.filtroPorNome && !porNome) {
+			porNome = true;
+			if (!b.palavra && info && info.subs.length) {
+				termos = [info.nome].concat(info.subs);
+				limitePaginas = maxPaginas + 10;
+			}
+		}
 		recebidas += parte.ofertas.length;
 		const g = ofertas.gravarBusca(e.app, parte.ofertas, filtros, extra);
 		total.novas += g.novas;
@@ -56,20 +71,23 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 		for (const k of Object.keys(g.motivos)) total.motivos[k] = (total.motivos[k] || 0) + g.motivos[k];
 		for (const id of g.ids) total.ids.push(id);
 		temMais = parte.temMais;
-		if (!temMais || total.novas + total.atualizadas >= minimo) break;
+		if (total.novas + total.atualizadas >= minimo) break;
+		if (!temMais) {
+			if (idx < termos.length - 1) {
+				idx++;
+				pg = 1;
+				continue;
+			}
+			break;
+		}
+		pg++;
 		sleep(300); // gentil com a API
 	}
-	let nomeCat = '';
-	if (catShopee) {
-		for (const c of plat.categorias()) {
-			if (String(c.id) === catShopee) nomeCat = c.nome;
-			for (const s of c.sub || []) if (String(s.id) === catShopee) nomeCat = `${c.nome} › ${s.nome}`;
-		}
-	}
+	const nomeCat = info ? info.titulo : '';
 	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}"${nomeCat ? ' em ' + nomeCat : ''}: ${total.novas} novas, ${total.atualizadas} atualizadas`, '');
 	return e.json(
 		200,
-		Object.assign({ temMais, recebidas, paginas, minimo, categoria_nome: nomeCat, motivos_texto: ofertas.resumoMotivos(total.motivos) }, total)
+		Object.assign({ temMais, recebidas, paginas, minimo, categoria_nome: nomeCat, categoria_por_nome: porNome, motivos_texto: ofertas.resumoMotivos(total.motivos) }, total)
 	);
 });
 

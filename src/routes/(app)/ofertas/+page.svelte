@@ -202,7 +202,10 @@
 					(achadas < r.minimo && !r.temMais
 						? ` A loja não tinha mais ofertas que passassem nos filtros.`
 						: '') +
-					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : ''),
+					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : '') +
+					(r.categoria_por_nome
+						? ' (A Shopee não aceitou o filtro de categoria; a busca foi feita pelo nome da categoria.)'
+						: ''),
 				'success',
 				9000
 			);
