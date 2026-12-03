@@ -98,13 +98,40 @@
 			const r = await pb
 				.collection('ofertas')
 				.getList(pg, POR_PAGINA, { filter: filtro(), sort: ordem, expand: 'categoria,fonte' });
-			ofertas = pg === 1 ? r.items : [...ofertas, ...r.items];
+			ofertas =
+				pg === 1
+					? r.items
+					: [...ofertas, ...r.items.filter((x) => !ofertas.some((o) => o.id === x.id))];
 			total = r.totalItems;
 			pagina = pg;
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		} finally {
 			carregando = false;
+		}
+	}
+
+	/**
+	 * Atualiza o que já está na tela sem voltar ao topo: busca de novo as
+	 * mesmas N ofertas já carregadas (todas as páginas abertas) e troca no lugar.
+	 */
+	let atualizando = false;
+	async function atualizarLista() {
+		if (atualizando || carregando) return;
+		atualizando = true;
+		try {
+			const n = Math.min(1000, Math.max(POR_PAGINA, ofertas.length));
+			const r = await pb
+				.collection('ofertas')
+				.getList(1, n, { filter: filtro(), sort: ordem, expand: 'categoria,fonte' });
+			ofertas = r.items;
+			total = r.totalItems;
+			pagina = Math.max(1, Math.ceil(r.items.length / POR_PAGINA));
+			marcadas = marcadas.filter((id) => r.items.some((o) => o.id === id));
+		} catch {
+			/* sem rede: fica como está */
+		} finally {
+			atualizando = false;
 		}
 	}
 
@@ -129,7 +156,7 @@
 		let t: ReturnType<typeof setTimeout>;
 		pb.collection('ofertas').subscribe('*', () => {
 			clearTimeout(t);
-			t = setTimeout(() => carregar(1), 800);
+			t = setTimeout(atualizarLista, 800);
 		});
 		return () => pb.collection('ofertas').unsubscribe('*');
 	});
@@ -151,7 +178,7 @@
 			const o = await pb.collection('ofertas').getOne(r.id, { expand: 'categoria' });
 			selecionada = o;
 			agendarAberto = true;
-			carregar(1);
+			atualizarLista();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		} finally {
@@ -254,7 +281,7 @@
 			for (const a of (r.avisos || []).slice(0, 4)) toast(a, 'warning', 7000);
 			if (!r.criados && !r.avisos?.length) toast('Nada foi agendado.', 'warning');
 			marcadas = [];
-			carregar(1);
+			atualizarLista();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		} finally {
@@ -770,6 +797,6 @@
 		bind:open={agendarAberto}
 		oferta={selecionada}
 		{categorias}
-		onagendado={() => carregar(1)}
+		onagendado={atualizarLista}
 	/>
 {/if}
