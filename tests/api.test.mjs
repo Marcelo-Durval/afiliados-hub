@@ -530,6 +530,15 @@ await passo('proteção do número: limite diário remarca para amanhã; número
 	assert.ok(enviado, 'um saiu');
 	assert.ok(adiado && /Limite de \d+ posts\/dia/.test(adiado.erro), 'o outro foi remarcado: ' + JSON.stringify(ps.map((p) => [p.status, p.erro])));
 	assert.ok(new Date(adiado.agendado_para.replace(' ', 'T')) > new Date(), 'para amanhã');
+	// linha do tempo mostra a remarcação com o motivo
+	assert.ok(adiado.eventos.some((ev) => ev.horario_antes && /Limite/.test(ev.nota || '')), 'evento de remarcação: ' + JSON.stringify(adiado.eventos));
+	assert.ok(enviado.eventos.some((ev) => ev.para === 'enviado'), 'evento de envio');
+	// aviso no ntfy (uma vez por dia) e faixa na Programação
+	const estLim = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+	assert.ok(estLim.ntfy.some((n) => /Limite diário/.test(n.title)), 'aviso de limite no ntfy: ' + JSON.stringify(estLim.ntfy.map((n) => n.title)));
+	const sit = (await req('GET', '/api/app/fila/situacao', null, dono)).json;
+	assert.equal(sit.causa, 'limite', JSON.stringify(sit));
+	assert.ok(sit.remarcados >= 1);
 	await req('POST', `/api/app/posts/${adiado.id}/acao`, { acao: 'cancelar' }, dono);
 
 	// número reserva

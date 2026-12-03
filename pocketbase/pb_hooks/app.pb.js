@@ -286,9 +286,38 @@ routerAdd('POST', '/api/app/ia/gerar', (e) => {
  * Rastreia cancelamentos que não vieram do botão Cancelar (rota acima grava
  * cancelado_por): painel do PocketBase, API de superusuário, script etc.
  */
+/** Linha do tempo: nasce agendado. */
+onRecordCreate((e) => {
+	e.record.set('eventos', [{ em: new Date().toISOString(), para: e.record.getString('status'), horario: e.record.getString('agendado_para') }]);
+	e.next();
+}, 'posts');
+
 onRecordUpdate((e) => {
 	const antes = e.record.original().getString('status');
 	const depois = e.record.getString('status');
+	// linha do tempo: status ou horário mudou → registra (com o motivo, se houver)
+	const hAntes = e.record.original().getString('agendado_para');
+	const hDepois = e.record.getString('agendado_para');
+	if (antes !== depois || hAntes !== hDepois) {
+		const ev = { em: new Date().toISOString() };
+		if (antes !== depois) {
+			ev.de = antes;
+			ev.para = depois;
+		}
+		if (hAntes !== hDepois) {
+			ev.horario_antes = hAntes;
+			ev.horario = hDepois;
+		}
+		const nota = depois === 'cancelado' ? e.record.getString('motivo_cancelamento') : e.record.getString('erro');
+		if (nota && nota !== e.record.original().getString('erro')) ev.nota = nota.slice(0, 300);
+		let lista = [];
+		try {
+			const v = JSON.parse(e.record.getString('eventos') || '[]');
+			if (Array.isArray(v)) lista = v;
+		} catch (_) {}
+		lista.push(ev);
+		e.record.set('eventos', lista.slice(-40));
+	}
 	const externo = depois === 'cancelado' && antes !== 'cancelado' && !e.record.getString('cancelado_por');
 	if (externo) {
 		const u = require(`${__hooks}/lib/util.js`);
@@ -442,7 +471,22 @@ routerAdd('GET', '/api/app/fila/situacao', (e) => {
 			motivo = 'O WhatsApp não está conectado. Posts atrasados mais de 3 horas viram "Com erro".';
 		}
 	}
-	return e.json(200, { atrasados, causa, motivo });
+	// limite do dia (configuração, plano ou aquecimento de número novo)
+	const fila = require(`${__hooks}/lib/fila.js`);
+	const limite = fila.limiteDiario(cfg, false);
+	const amanha = new Date();
+	amanha.setHours(24, 0, 0, 0);
+	const remarcados = e.app.countRecords('posts', $dbx.exp("status = 'agendado' AND agendado_para >= {:a} AND erro LIKE {:t}", { a: u.dataPB(amanha), t: '%remarcado para amanhã%' }));
+	let enviadosHoje = 0;
+	try {
+		enviadosHoje = fila.enviadosHoje(e.app);
+	} catch (_) {}
+	const aquecendo = cfg.getBool('aquecimento_ativo') && !!cfg.getString('aquecimento_inicio') && limite < (cfg.getInt('envio_max_dia') || 1e9);
+	if (!causa && limite > 0 && enviadosHoje >= limite) {
+		causa = 'limite';
+		motivo = `Limite de ${limite} posts por dia atingido${aquecendo ? ' (aquecimento do número novo — sobe a cada dia)' : ''}. Os que faltavam foram para amanhã.`;
+	}
+	return e.json(200, { atrasados, causa, motivo, limite, enviados_hoje: enviadosHoje, remarcados, aquecendo });
 });
 
 // ---------------------------------------------------------------- whatsapp

@@ -678,9 +678,32 @@ function enviadosHojePor(app, sessao) {
 	);
 }
 
+/** Total enviado hoje por todos os números (para a tela). */
+function enviadosHoje(app) {
+	const u = util();
+	const hoje = new Date();
+	hoje.setHours(0, 0, 0, 0);
+	return app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:d}", { d: u.dataPB(hoje) }));
+}
+
 /** Passa posts para o próximo dia (início da janela), mantendo o ritmo de cada grupo. */
 function adiarParaAmanha(app, cfg, posts, motivo) {
 	const u = util();
+	if (posts.length) {
+		// avisa uma vez por dia: sem isso os posts "sumiam" do dia sem ninguém saber
+		const hojeStr = new Date().toISOString().slice(0, 10);
+		const c = u.config(app);
+		if (c.getString('limite_avisado_em') !== hojeStr) {
+			c.set('limite_avisado_em', hojeStr);
+			app.save(c);
+			require(`${__hooks}/lib/ntfy.js`).enviar(app, 'erros', 'Limite diário de posts atingido', `${motivo}. Os posts que faltavam hoje foram remarcados para amanhã. Ajuste em Configurações → Envio.`, {
+				prioridade: 4,
+				tags: ['hourglass'],
+				caminho: '/fila'
+			});
+			u.auditar(app, '', 'fila.limite', `${motivo} — posts restantes remarcados para amanhã`, '');
+		}
+	}
 	const amanha = new Date();
 	amanha.setDate(amanha.getDate() + 1);
 	amanha.setHours(Math.floor(u.minutosDe(cfg.getString('envio_inicio'), 480) / 60), u.minutosDe(cfg.getString('envio_inicio'), 480) % 60, 0, 0);
@@ -708,4 +731,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

@@ -11,6 +11,7 @@
 		'post.agendar_auto': 'Modo automático agendou',
 		'post.lote': 'Agendou em lote',
 		'post.apagado': 'Post da fila apagado',
+		'fila.limite': 'Limite diário atingido',
 		'vendas.sincronizar': 'Atualizou vendas',
 		'post.editar': 'Editou post',
 		'post.cancelar': 'Cancelou post',

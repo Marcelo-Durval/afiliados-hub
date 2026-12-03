@@ -38,7 +38,33 @@
 	let cancelando = $state<any>(null);
 	let cancelarAberto = $state(false);
 	let motivoCancelar = $state('');
-	let situacao = $state<{ atrasados: number; causa: string; motivo: string } | null>(null);
+	let situacao = $state<{
+		atrasados: number;
+		causa: string;
+		motivo: string;
+		limite?: number;
+		enviados_hoje?: number;
+		remarcados?: number;
+		aquecendo?: boolean;
+	} | null>(null);
+
+	const NOMES_STATUS: Record<string, string> = {
+		agendado: 'agendado',
+		enviando: 'enviando',
+		enviado: 'enviado',
+		erro: 'com erro',
+		cancelado: 'cancelado'
+	};
+	function horaCurta(s?: string) {
+		return s ? dataHoraBR(s) : '';
+	}
+	function descreverEvento(ev: any) {
+		const partes: string[] = [];
+		if (ev.para && !ev.de) partes.push(`Criado como ${NOMES_STATUS[ev.para] || ev.para} para ${horaCurta(ev.horario)}`);
+		else if (ev.para) partes.push(`${NOMES_STATUS[ev.de] || ev.de} → ${NOMES_STATUS[ev.para] || ev.para}`);
+		if (ev.horario_antes) partes.push(`horário ${horaCurta(ev.horario_antes)} → ${horaCurta(ev.horario)}`);
+		return partes.join(' · ') + (ev.nota ? ` — ${ev.nota}` : '');
+	}
 	async function carregarSituacao() {
 		try {
 			situacao = await api('fila/situacao', undefined, 'GET');
@@ -278,6 +304,21 @@
 	</p>
 {/if}
 
+{#if situacao?.causa === 'limite' || situacao?.remarcados}
+	<p
+		class="card mb-4 px-4 py-3 text-[13.5px]"
+		style="border-color: rgba(var(--yellow-rgb), .45); color: var(--yellow)"
+	>
+		{#if situacao.causa === 'limite'}<strong>{situacao.motivo}</strong>{/if}
+		{#if situacao.remarcados}
+			{situacao.remarcados} post(s) foram remarcados para amanhã por causa do limite diário — estão na
+			aba Agendados, no dia seguinte.
+		{/if}
+		Hoje: {situacao.enviados_hoje ?? 0} de {situacao.limite || 'sem limite'} enviados.
+		{#if ehDono()}<a href="/configuracoes?aba=envio" class="ml-1 underline">Ajustar limite</a>{/if}
+	</p>
+{/if}
+
 {#if variasLojas()}
 	<div class="mb-2"><FiltroPlataforma bind:valor={loja} /></div>
 {/if}
@@ -377,7 +418,11 @@
 											Atrasado — {situacao?.motivo || 'aguardando a vez na fila de envio.'}
 										</p>
 									{/if}
-									{#if p.erro}<p class="mt-1 text-[12px] text-red">{p.erro}</p>{/if}
+									{#if p.erro}<p
+											class="mt-1 text-[12px] {p.status === 'agendado' ? 'text-yellow' : 'text-red'}"
+										>
+											{p.erro}
+										</p>{/if}
 									{#if p.expand?.link}
 										<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
 											<a
@@ -412,6 +457,21 @@
 												<Icon nome="clique" size={12} />{p.expand.link.cliques || 0}
 											</span>
 										</div>
+									{/if}
+									{#if Array.isArray(p.eventos) && p.eventos.length > 1}
+										<details class="mt-1">
+											<summary class="cursor-pointer text-[12px] text-fg-dim">
+												Linha do tempo ({p.eventos.length})
+											</summary>
+											<ul class="mt-1 space-y-0.5 text-[12px] text-fg-muted">
+												{#each p.eventos as ev, k (k)}
+													<li>
+														<span class="mono text-fg-dim">{dataHoraBR(ev.em)}</span>
+														{descreverEvento(ev)}
+													</li>
+												{/each}
+											</ul>
+										</details>
 									{/if}
 									<details class="mt-1">
 										<summary class="cursor-pointer text-[12px] text-fg-dim">Ver texto</summary>
