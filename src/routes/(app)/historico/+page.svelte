@@ -37,6 +37,7 @@
 		'configuracoes.editar': 'Alterou configurações',
 		'usuario.criar': 'Criou acesso',
 		'usuario.alterar': 'Alterou acesso',
+		'usuario.senha': 'Trocou a senha',
 		'usuario.remover': 'Removeu acesso',
 		'grupos.editar': 'Ajustou grupo',
 		'grupos.remover': 'Removeu grupo',

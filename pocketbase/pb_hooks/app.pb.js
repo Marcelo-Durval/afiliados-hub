@@ -1618,7 +1618,19 @@ onRecordUpdateRequest((e) => {
 		const outros = e.app.countRecords('users', $dbx.exp("role = 'dono' AND ativo = 1 AND id != {:id}", { id: e.record.id }));
 		if (outros === 0) throw new BadRequestError('É preciso ter ao menos um dono ativo.');
 	}
+	let corpo = {};
+	try {
+		corpo = e.requestInfo().body || {};
+	} catch (_) {}
+	const trocouSenha = !!corpo.password;
+	// trocar a PRÓPRIA senha sempre pede a atual (o PocketBase dispensa para quem gerencia contas, como o dono)
+	if (trocouSenha && e.auth && e.auth.id === e.record.id && !antes.validatePassword(String(corpo.oldPassword || ''))) {
+		throw new BadRequestError('Senha atual incorreta.', { oldPassword: new ValidationError('validation_invalid_old_password', 'Senha atual incorreta.') });
+	}
 	e.next();
+	if (e.auth && e.auth.id === e.record.id && trocouSenha) {
+		require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, 'usuario.senha', 'Trocou a própria senha', e.record.id);
+	}
 	if (e.auth && e.auth.id !== e.record.id) {
 		require(`${__hooks}/lib/util.js`).auditar(e.app, e.auth.id, 'usuario.alterar', `${e.record.getString('email')} → ${e.record.getString('role')}${e.record.getBool('ativo') ? '' : ' (desativado)'}`, e.record.id);
 	}

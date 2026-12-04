@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LimiteDialog from '$lib/components/LimiteDialog.svelte';
+	import MinhaConta from '$lib/components/MinhaConta.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -124,6 +125,7 @@
 	function sair() {
 		pb.authStore.clear();
 	}
+	let contaAberta = $state(false);
 </script>
 
 {#if pronto && appState.usuario}
@@ -194,19 +196,34 @@
 				</div>
 			{/if}
 			<div class="border-t border-line-soft p-3">
-				<div class="flex items-center gap-2.5 rounded-lg px-2 py-2">
-					<div
-						class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
-						style="background: var(--avatar-bg); color: var(--avatar-text)"
+				<div class="flex items-center gap-1.5 rounded-lg px-1 py-1">
+					<button
+						class="conta flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-1 text-left"
+						onclick={() => (contaAberta = true)}
+						title="Minha conta · trocar senha"
+						aria-label="Minha conta e troca de senha"
 					>
-						{iniciais(appState.usuario.name || appState.usuario.email)}
-					</div>
-					<div class="min-w-0 flex-1">
-						<div class="truncate text-[13px] font-semibold">
-							{appState.usuario.name || appState.usuario.email}
+						<div
+							class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
+							style="background: var(--avatar-bg); color: var(--avatar-text)"
+						>
+							{iniciais(appState.usuario.name || appState.usuario.email)}
 						</div>
-						<StatusBadge status={appState.usuario.role} />
-					</div>
+						<div class="min-w-0 flex-1">
+							<div class="truncate text-[13px] font-semibold">
+								{appState.usuario.name || appState.usuario.email}
+							</div>
+							<StatusBadge status={appState.usuario.role} />
+						</div>
+					</button>
+					<button
+						class="btn btn-ghost btn-icon"
+						onclick={() => (contaAberta = true)}
+						aria-label="Trocar senha"
+						title="Trocar senha"
+					>
+						<Icon nome="lock" size={16} />
+					</button>
 					<ThemeToggle />
 					<button class="btn btn-ghost btn-icon" onclick={sair} aria-label="Sair" title="Sair">
 						<Icon nome="sair" size={16} />
@@ -242,6 +259,7 @@
 			<main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pt-8 lg:pb-10">
 				{@render children()}
 				<LimiteDialog />
+				<MinhaConta bind:open={contaAberta} />
 			</main>
 		</div>
 
@@ -273,3 +291,9 @@
 		</nav>
 	</div>
 {/if}
+
+<style>
+	.conta:hover {
+		background: var(--muted-soft);
+	}
+</style>

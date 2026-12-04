@@ -766,6 +766,58 @@ await passo('analista só lê; editor sem permissão no grupo é barrado', async
 	assert.equal(r.json.criados.length, 0);
 	assert.match(r.json.avisos[0], /permissão/);
 	assert.ok(eduRec.id);
+	// a própria pessoa troca a senha: precisa da atual
+	const semAtual = await req(
+		'PATCH',
+		`/api/collections/users/records/${eduRec.id}`,
+		{ password: 'minha-nova-123', passwordConfirm: 'minha-nova-123' },
+		edu
+	);
+	assert.equal(semAtual.status, 400, 'sem a senha atual não troca');
+	const errada = await req(
+		'PATCH',
+		`/api/collections/users/records/${eduRec.id}`,
+		{ oldPassword: 'errada-000', password: 'minha-nova-123', passwordConfirm: 'minha-nova-123' },
+		edu
+	);
+	assert.equal(errada.status, 400);
+	assert.ok(errada.json.data.oldPassword, 'aponta a senha atual');
+	const troca = await req(
+		'PATCH',
+		`/api/collections/users/records/${eduRec.id}`,
+		{ oldPassword: 'senha-123456', password: 'minha-nova-123', passwordConfirm: 'minha-nova-123' },
+		edu
+	);
+	assert.equal(troca.status, 200, troca.txt);
+	assert.equal(
+		(await req('POST', '/api/collections/users/auth-refresh', null, edu)).status,
+		401,
+		'o login antigo cai'
+	);
+	assert.equal(
+		(
+			await req('POST', '/api/collections/users/auth-with-password', {
+				identity: 'edu@teste.com',
+				password: 'minha-nova-123'
+			})
+		).status,
+		200,
+		'entra com a nova'
+	);
+	const aud = await req(
+		'GET',
+		'/api/collections/auditoria/records?filter=' + encodeURIComponent('acao="usuario.senha"'),
+		null,
+		dono
+	);
+	assert.equal(aud.json.totalItems, 1, 'fica no histórico');
+	const outra = await req(
+		'PATCH',
+		`/api/collections/users/records/${anaId}`,
+		{ oldPassword: 'minha-nova-123', password: 'x-12345678', passwordConfirm: 'x-12345678' },
+		edu
+	);
+	assert.notEqual(outra.status, 200, 'não troca a senha de outra pessoa');
 	const nova = await req(
 		'PATCH',
 		`/api/collections/users/records/${eduRec.id}`,
@@ -789,6 +841,17 @@ await passo('analista só lê; editor sem permissão no grupo é barrado', async
 
 await passo('o último dono não pode ser rebaixado', async () => {
 	const me = (await req('POST', '/api/collections/users/auth-refresh', null, dono)).json.record;
+	// o dono gerencia contas, mas a PRÓPRIA senha também pede a atual
+	for (const corpo of [{}, { oldPassword: 'errada-000' }]) {
+		const t = await req(
+			'PATCH',
+			`/api/collections/users/records/${me.id}`,
+			{ ...corpo, password: 'dono-nova-123', passwordConfirm: 'dono-nova-123' },
+			dono
+		);
+		assert.equal(t.status, 400, 'dono sem a senha atual: ' + t.txt);
+		assert.ok(t.json.data.oldPassword);
+	}
 	const r = await req('PATCH', `/api/collections/users/records/${me.id}`, { role: 'editor' }, dono);
 	assert.equal(r.status, 400);
 });
