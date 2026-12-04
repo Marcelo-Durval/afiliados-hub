@@ -540,6 +540,22 @@ await passo('proteção do número: limite diário remarca para amanhã; número
 	assert.equal(sit.causa, 'limite', JSON.stringify(sit));
 	assert.ok(sit.remarcados >= 1);
 	await req('POST', `/api/app/posts/${adiado.id}/acao`, { acao: 'cancelar' }, dono);
+	// agendar com o dia cheio já põe no próximo dia que cabe (a Programação mostra a verdade)
+	const cheio = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], quando: 'proximo', forcar: true }, dono);
+	assert.equal(cheio.status, 200, cheio.txt);
+	const amanha0 = new Date();
+	amanha0.setHours(24, 0, 0, 0);
+	assert.ok(new Date(cheio.json.criados[0].agendado_para.replace(' ', 'T')) >= amanha0, 'foi para outro dia: ' + cheio.json.criados[0].agendado_para);
+	// "agora" com o dia cheio avisa
+	const agoraCheio = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: 'agora', forcar: true }, dono);
+	assert.ok(agoraCheio.json.avisos.some((a) => /limite de \d+ posts\/dia/.test(a)), JSON.stringify(agoraCheio.json));
+	// reorganizar tira o excedente de hoje
+	const reo = await req('POST', '/api/app/fila/reorganizar', {}, dono);
+	assert.equal(reo.status, 200, reo.txt);
+	assert.ok(reo.json.movidos >= 1, JSON.stringify(reo.json));
+	const pAgora = (await req('GET', `/api/collections/posts/records/${agoraCheio.json.criados[0].id}`, null, dono)).json;
+	assert.ok(new Date(pAgora.agendado_para.replace(' ', 'T')) >= amanha0, 'reorganizado para outro dia');
+	for (const id of [cheio.json.criados[0].id, pAgora.id]) await req('POST', `/api/app/posts/${id}/acao`, { acao: 'cancelar' }, dono);
 
 	// número reserva
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: 0 }, dono);

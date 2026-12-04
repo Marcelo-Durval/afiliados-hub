@@ -476,7 +476,19 @@ routerAdd('GET', '/api/app/fila/situacao', (e) => {
 	const limite = fila.limiteDiario(cfg, false);
 	const amanha = new Date();
 	amanha.setHours(24, 0, 0, 0);
-	const remarcados = e.app.countRecords('posts', $dbx.exp("status = 'agendado' AND agendado_para >= {:a} AND erro LIKE {:t}", { a: u.dataPB(amanha), t: '%remarcado para amanhã%' }));
+	const remarcados = e.app.countRecords('posts', $dbx.exp("status = 'agendado' AND agendado_para >= {:a} AND erro LIKE {:t}", { a: u.dataPB(amanha), t: 'Limite de %' }));
+	// fila além da capacidade: dias com mais posts do que o limite deixa sair
+	let excedentes = 0;
+	if (limite > 0) {
+		const dia = new Date();
+		dia.setHours(0, 0, 0, 0);
+		for (let k = 0; k < 14; k++) {
+			const lim = fila.limiteNoDia(cfg, dia, false);
+			const n = fila.ocupadosNoDia(e.app, dia);
+			if (lim && n > lim) excedentes += n - lim;
+			dia.setDate(dia.getDate() + 1);
+		}
+	}
 	let enviadosHoje = 0;
 	try {
 		enviadosHoje = fila.enviadosHoje(e.app);
@@ -484,9 +496,18 @@ routerAdd('GET', '/api/app/fila/situacao', (e) => {
 	const aquecendo = cfg.getBool('aquecimento_ativo') && !!cfg.getString('aquecimento_inicio') && limite < (cfg.getInt('envio_max_dia') || 1e9);
 	if (!causa && limite > 0 && enviadosHoje >= limite) {
 		causa = 'limite';
-		motivo = `Limite de ${limite} posts por dia atingido${aquecendo ? ' (aquecimento do número novo — sobe a cada dia)' : ''}. Os que faltavam foram para amanhã.`;
+		motivo = `Limite de ${limite} posts por dia atingido${aquecendo ? ' (aquecimento do número novo — sobe a cada dia)' : ''}. Os que faltavam foram para os próximos dias.`;
 	}
-	return e.json(200, { atrasados, causa, motivo, limite, enviados_hoje: enviadosHoje, remarcados, aquecendo });
+	return e.json(200, { atrasados, causa, motivo, limite, enviados_hoje: enviadosHoje, remarcados, excedentes, aquecendo });
+});
+
+/** Redistribui a fila pela capacidade diária do número (o que não cabe vai para os próximos dias). */
+routerAdd('POST', '/api/app/fila/reorganizar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono']);
+	const movidos = require(`${__hooks}/lib/fila.js`).reorganizarPeloLimite(e.app);
+	u.auditar(e.app, user.id, 'fila.reorganizar', `${movidos} post(s) remarcados para caber no limite diário`, '');
+	return e.json(200, { movidos });
 });
 
 // ---------------------------------------------------------------- whatsapp

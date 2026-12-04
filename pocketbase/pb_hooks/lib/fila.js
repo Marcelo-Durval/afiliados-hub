@@ -345,7 +345,7 @@ function empurrarAutomaticos(app, grupoId, desde) {
 	const ids = automaticosDesde(app, grupoId, desde);
 	for (let i = 0; i < ids.length; i++) {
 		const p = app.findRecordById('posts', ids[i]);
-		p.set('agendado_para', u.dataPB(proximoHorario(app, grupo, cfg, desde, ids.slice(i))));
+		p.set('agendado_para', u.dataPB(encaixarNoLimite(app, grupo, cfg, proximoHorario(app, grupo, cfg, desde, ids.slice(i)), ids.slice(i))));
 		app.save(p);
 	}
 	return ids.length;
@@ -438,6 +438,12 @@ function agendar(app, usuario, ofertaId, opcoes) {
 			horario = primeiroBuraco(app, grupo, cfg, opcoes.aPartirDe, automaticosDesde(app, grupo.id, opcoes.aPartirDe));
 			if (opcoes.gruposTocados) opcoes.gruposTocados[grupo.id] = true;
 		} else horario = proximoHorario(app, grupo, cfg);
+		if (opcoes.quando === 'agora' || quando) {
+			const lim = limiteNoDia(cfg, horario, false);
+			if (lim && ocupadosNoDia(app, horario) >= lim) avisos.push(`"${nome}": o limite de ${lim} posts/dia do número já está cheio nesse dia — este post pode ser remarcado para o dia seguinte.`);
+		} else {
+			horario = encaixarNoLimite(app, grupo, cfg, horario, opcoes.aPartirDe ? automaticosDesde(app, grupo.id, opcoes.aPartirDe) : null);
+		}
 
 		const post = new Record(app.findCollectionByNameOrId('posts'));
 		post.set('oferta', oferta.id);
@@ -655,6 +661,11 @@ function despachar(app) {
  * em `aquecimento_inicial` e sobe `aquecimento_passo` por dia até o limite.
  */
 function limiteDiario(cfg, reserva) {
+	return limiteNoDia(cfg, new Date(), reserva);
+}
+
+/** Limite do número num dia qualquer (o aquecimento conta dias de calendário). */
+function limiteNoDia(cfg, data, reserva) {
 	const u = util();
 	// teto do plano (se houver) vale mesmo que a configuração peça mais
 	const tetoPlano = require(`${__hooks}/lib/plano.js`).atual().max_posts_dia;
@@ -663,7 +674,11 @@ function limiteDiario(cfg, reserva) {
 	if (reserva || !cfg.getBool('aquecimento_ativo')) return max;
 	const inicio = u.lerData(cfg, 'aquecimento_inicio');
 	if (!inicio) return max;
-	const dias = Math.max(0, Math.floor((Date.now() - inicio.getTime()) / 86400000));
+	const d0 = new Date(inicio.getTime());
+	d0.setHours(0, 0, 0, 0);
+	const d1 = new Date(new Date(data).getTime());
+	d1.setHours(0, 0, 0, 0);
+	const dias = Math.max(0, Math.round((d1.getTime() - d0.getTime()) / 86400000));
 	const aquecido = (cfg.getInt('aquecimento_inicial') || 10) + dias * (cfg.getInt('aquecimento_passo') || 10);
 	return max > 0 ? Math.min(max, aquecido) : aquecido;
 }
@@ -676,6 +691,88 @@ function enviadosHojePor(app, sessao) {
 		'posts',
 		$dbx.exp("status = 'enviado' AND enviado_em >= {:d} AND (sessao = {:s} OR sessao = '')", { d: u.dataPB(hoje), s: sessao })
 	);
+}
+
+/** Posts que ocupam o limite de um dia: agendados/enviando para o dia + enviados no dia. */
+function ocupadosNoDia(app, data, ignorar) {
+	const u = util();
+	const ini = new Date(new Date(data).getTime());
+	ini.setHours(0, 0, 0, 0);
+	const fim = new Date(ini.getTime());
+	fim.setDate(fim.getDate() + 1);
+	let ign = '';
+	const params = { a: u.dataPB(ini), b: u.dataPB(fim) };
+	(ignorar || []).slice(0, 200).forEach((id, i) => {
+		ign += ` AND id != {:ig${i}}`;
+		params['ig' + i] = id;
+	});
+	return (
+		app.countRecords('posts', $dbx.exp("(status = 'agendado' OR status = 'enviando') AND agendado_para >= {:a} AND agendado_para < {:b}" + ign, params)) +
+		app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", params))
+	);
+}
+
+/** Início da janela de envio no dia seguinte ao de `data`. */
+function inicioDoDiaSeguinte(cfg, data) {
+	const u = util();
+	const ini = u.minutosDe(cfg.getString('envio_inicio'), 480);
+	const d = new Date(new Date(data).getTime());
+	d.setDate(d.getDate() + 1);
+	d.setHours(Math.floor(ini / 60), ini % 60, 0, 0);
+	return d;
+}
+
+/**
+ * Leva um horário para o primeiro dia que ainda cabe no limite diário do número
+ * (aquecimento incluído). Assim a Programação já mostra o dia em que o post vai
+ * sair, em vez de ele ser empurrado de um dia para o outro na hora do envio.
+ */
+function encaixarNoLimite(app, grupo, cfg, horario, ignorar) {
+	let h = horario;
+	for (let i = 0; i < 60; i++) {
+		const lim = limiteNoDia(cfg, h, false);
+		if (!lim || ocupadosNoDia(app, h, ignorar) < lim) return h;
+		h = proximoHorario(app, grupo, cfg, inicioDoDiaSeguinte(cfg, h), ignorar);
+	}
+	return h;
+}
+
+/**
+ * Reorganiza a fila pela capacidade de cada dia: o que passa do limite do dia
+ * vai para o dia seguinte (na ordem), até tudo caber. Devolve quantos mudaram.
+ */
+function reorganizarPeloLimite(app) {
+	const u = util();
+	const cfg = u.config(app);
+	let movidos = 0;
+	const dia = new Date();
+	dia.setHours(0, 0, 0, 0);
+	for (let k = 0; k < 90; k++) {
+		const lim = limiteNoDia(cfg, dia, false);
+		if (!lim) break;
+		const fim = new Date(dia.getTime());
+		fim.setDate(fim.getDate() + 1);
+		const posts = app.findRecordsByFilter("posts", "(status = 'agendado' || status = 'enviando') && agendado_para >= {:a} && agendado_para < {:b}", 'agendado_para,id', 2000, 0, {
+			a: k === 0 ? '2000-01-01 00:00:00.000Z' : u.dataPB(dia),
+			b: u.dataPB(fim)
+		});
+		const enviados = app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", { a: u.dataPB(dia), b: u.dataPB(fim) }));
+		const livres = Math.max(0, lim - enviados);
+		const depois = app.countRecords('posts', $dbx.exp("status = 'agendado' AND agendado_para >= {:b}", { b: u.dataPB(fim) }));
+		if (posts.length <= livres && !depois) break;
+		const quando = new Date(inicioDoDiaSeguinte(cfg, dia).getTime());
+		for (const p of posts.slice(livres)) {
+			if (p.getString('status') !== 'agendado') continue;
+			const grupo = app.findRecordById('grupos', p.getString('grupo'));
+			const novo = proximoHorario(app, grupo, cfg, quando, [p.id]);
+			p.set('agendado_para', u.dataPB(novo));
+			p.set('erro', `Limite de ${lim} posts/dia do número — remarcado para ${novo.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}.`);
+			app.save(p);
+			movidos++;
+		}
+		dia.setDate(dia.getDate() + 1);
+	}
+	return movidos;
 }
 
 /** Total enviado hoje por todos os números (para a tela). */
@@ -710,8 +807,9 @@ function adiarParaAmanha(app, cfg, posts, motivo) {
 	for (const p of posts) {
 		try {
 			const grupo = app.findRecordById('grupos', p.getString('grupo'));
-			p.set('agendado_para', u.dataPB(proximoHorario(app, grupo, cfg, amanha)));
-			p.set('erro', `${motivo} — remarcado para amanhã.`);
+			const novo = encaixarNoLimite(app, grupo, cfg, proximoHorario(app, grupo, cfg, amanha, [p.id]), [p.id]);
+			p.set('agendado_para', u.dataPB(novo));
+			p.set('erro', `${motivo} — remarcado para ${novo.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}.`);
 			app.save(p);
 		} catch (err) {
 			console.log('[limite] não remarcou', p.id, err);
@@ -731,4 +829,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

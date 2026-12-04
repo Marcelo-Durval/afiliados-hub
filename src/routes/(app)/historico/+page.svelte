@@ -12,6 +12,7 @@
 		'post.lote': 'Agendou em lote',
 		'post.apagado': 'Post da fila apagado',
 		'fila.limite': 'Limite diário atingido',
+		'fila.reorganizar': 'Reorganizou a fila pelo limite',
 		'vendas.sincronizar': 'Atualizou vendas',
 		'post.editar': 'Editou post',
 		'post.cancelar': 'Cancelou post',

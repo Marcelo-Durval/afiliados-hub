@@ -45,6 +45,7 @@
 		limite?: number;
 		enviados_hoje?: number;
 		remarcados?: number;
+		excedentes?: number;
 		aquecendo?: boolean;
 	} | null>(null);
 
@@ -216,6 +217,26 @@
 		}
 	}
 
+	let reorganizando = $state(false);
+	async function reorganizar() {
+		reorganizando = true;
+		try {
+			const r = await api('fila/reorganizar', {});
+			toast(
+				r.movidos
+					? `${r.movidos} post(s) foram para os dias em que cabem no limite.`
+					: 'A fila já cabe no limite.',
+				'success'
+			);
+			await carregar();
+			carregarSituacao();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			reorganizando = false;
+		}
+	}
+
 	function pedirCancelamento(p: any) {
 		cancelando = p;
 		motivoCancelar = '';
@@ -304,18 +325,35 @@
 	</p>
 {/if}
 
-{#if situacao?.causa === 'limite' || situacao?.remarcados}
+{#if situacao?.causa === 'limite' || situacao?.remarcados || situacao?.excedentes}
 	<p
 		class="card mb-4 px-4 py-3 text-[13.5px]"
 		style="border-color: rgba(var(--yellow-rgb), .45); color: var(--yellow)"
 	>
 		{#if situacao.causa === 'limite'}<strong>{situacao.motivo}</strong>{/if}
 		{#if situacao.remarcados}
-			{situacao.remarcados} post(s) foram remarcados para amanhã por causa do limite diário — estão na
-			aba Agendados, no dia seguinte.
+			{situacao.remarcados} post(s) foram remarcados por causa do limite diário — continuam em
+			Agendados, nos dias seguintes.
 		{/if}
-		Hoje: {situacao.enviados_hoje ?? 0} de {situacao.limite || 'sem limite'} enviados.
-		{#if ehDono()}<a href="/configuracoes?aba=envio" class="ml-1 underline">Ajustar limite</a>{/if}
+		{#if situacao.excedentes}
+			<strong
+				>{situacao.excedentes} post(s) estão em dias que já passaram do limite e não vão sair no horário
+				mostrado.</strong
+			>
+		{/if}
+		Hoje: {situacao.enviados_hoje ?? 0} de {situacao.limite || 'sem limite'} enviados{situacao.aquecendo
+			? ' (aquecimento do número novo: o limite sobe a cada dia)'
+			: ''}.
+		{#if ehDono()}
+			<span class="mt-2 flex flex-wrap gap-2">
+				{#if situacao.excedentes}
+					<button class="btn btn-sm" disabled={reorganizando} onclick={reorganizar}>
+						{reorganizando ? 'Reorganizando…' : 'Reorganizar a fila pelos dias que cabem'}
+					</button>
+				{/if}
+				<a href="/configuracoes?aba=envio" class="btn btn-ghost btn-sm">Ajustar limite</a>
+			</span>
+		{/if}
 	</p>
 {/if}
 
