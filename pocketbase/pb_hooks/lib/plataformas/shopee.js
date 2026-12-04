@@ -45,6 +45,12 @@ function consultarOfertas(app, montar) {
 			console.log('[shopee] campos extras recusados, seguindo sem eles:', msg);
 			return graphql(app, montar(CAMPOS_OFERTA));
 		}
+		// "System Error [10000]" genérico: em algumas listas um produto quebra um campo extra do lado da
+		// Shopee. Repete só com os campos básicos (só nesta consulta; as outras seguem completas).
+		if (/10000|system error/i.test(msg) && camposOferta() !== CAMPOS_OFERTA) {
+			console.log('[shopee] erro 10000 com campos extras, repetindo só com os básicos');
+			return graphql(app, montar(CAMPOS_OFERTA));
+		}
 		throw err;
 	}
 }
@@ -176,19 +182,26 @@ function buscarOfertas(app, opcoes) {
 	// 2) sem o filtro da API: busca pela palavra (ou pelo nome da categoria)
 	if (cat) {
 		const termo = palavra || String(opcoes.nomeCategoria || '').trim();
-		try {
-			return montar(consultar(comPalavra(termo)), true);
-		} catch (err) {
-			// a mesma "System Error [10000]" aparece em algumas combinações de ordem + palavra: tenta por relevância
-			if (ordem === ORDEM.relevancia || !/10000/.test(String((err && err.message) || err))) throw err;
-			args[0] = `sortType: ${ORDEM.relevancia}`;
-			try {
-				return montar(consultar(comPalavra(termo)), true);
-			} catch (err2) {
-				if (!/10000/.test(String((err2 && err2.message) || err2))) throw err2;
-				throw new BadRequestError('A Shopee não respondeu para esta categoria (erro 10000, da própria Shopee). Digite uma palavra-chave junto ou escolha outra categoria.');
+		// tentativas: a palavra como está e sem acento; na ordem escolhida e por relevância
+		const semAcento = termo.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+		const termos = semAcento !== termo ? [termo, semAcento] : [termo];
+		const ordens = ordem === ORDEM.relevancia ? [ordem] : [ordem, ORDEM.relevancia];
+		let ultimo = null;
+		for (const o of ordens) {
+			for (const t of termos) {
+				args[0] = `sortType: ${o}`;
+				try {
+					return montar(consultar(comPalavra(t)), true);
+				} catch (err) {
+					ultimo = err;
+					const msg = String((err && err.message) || err);
+					if (!/10000|system error/i.test(msg)) throw err;
+					console.log('[shopee] busca pelo nome recusada:', JSON.stringify(t), 'ordem', o, msg);
+				}
 			}
 		}
+		void ultimo;
+		throw new BadRequestError('A Shopee não respondeu para esta categoria (erro 10000, da própria Shopee). Digite uma palavra-chave junto ou escolha outra categoria.');
 	}
 	return montar(consultar(comPalavra(palavra)), false);
 }

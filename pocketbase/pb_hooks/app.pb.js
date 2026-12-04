@@ -48,6 +48,8 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	let paginas = 0;
 	let porNome = false;
 	let erroNoMeio = '';
+	let falhasTermo = 0;
+	let tentouSubs = false;
 	// termos: a palavra digitada; se a Shopee não aceitar o filtro de categoria e não houver palavra,
 	// busca pelo nome de cada subcategoria (categoria inteira) ou da própria subcategoria
 	let termos = [String(b.palavra || '')];
@@ -59,6 +61,25 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 		try {
 			parte = plat.buscarOfertas(e.app, { palavra: termos[idx], ordem: b.ordem, pagina: pg, limite: 50, categoria: catShopee, nomeCategoria: info ? info.nome : '' });
 		} catch (err) {
+			// categoria inteira sem palavra: se a Shopee recusar o nome da categoria, tenta as subcategorias
+			if (!paginas && !b.palavra && info && info.subs.length && !tentouSubs) {
+				tentouSubs = true;
+				console.log('[busca] categoria recusada, tentando pelas subcategorias:', String((err && err.message) || err));
+				termos = info.subs.slice();
+				porNome = true;
+				limitePaginas = maxPaginas + 10;
+				idx = 0;
+				pg = 1;
+				falhasTermo = 0;
+				continue;
+			}
+			// subcategorias: uma que falha não derruba as outras
+			if (termos.length > 1 && idx < termos.length - 1) {
+				falhasTermo++;
+				idx++;
+				pg = 1;
+				continue;
+			}
 			// já trouxe alguma coisa: uma página que falha no meio (a Shopee responde "System Error" em páginas
 			// fundas) não joga fora o que foi gravado — para aqui e avisa
 			if (!paginas) throw err;

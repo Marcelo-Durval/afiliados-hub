@@ -312,6 +312,51 @@ await passo(
 		).json.items;
 		for (const o of lista5)
 			await req('DELETE', `/api/collections/ofertas/records/${o.id}`, null, dono);
+
+		// "Mãe e Bebê (tudo)" no cliente: produto que quebra campo extra → repete com os campos básicos
+		const ctl = (b) =>
+			fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+		const bebe = cats.json.find((c) => c.nome === 'Mãe e Bebê');
+		await ctl({ catErro: true, erroCampos: true });
+		const r6 = await req(
+			'POST',
+			'/api/app/ofertas/buscar',
+			{ shopee_cat: String(bebe.id), ordem: 'mais_vendidos', minimo: 5, desconto_min: 99 },
+			dono
+		);
+		assert.equal(r6.status, 200, r6.txt);
+		assert.ok(r6.json.recebidas > 0, 'trouxe ofertas sem os campos extras');
+		// nome da categoria recusado de qualquer jeito (com e sem acento): vai pelas subcategorias
+		await ctl({ erroCampos: false, palavrasErro: ['Mãe e Bebê', 'Mae e Bebe'] });
+		const r7 = await req(
+			'POST',
+			'/api/app/ofertas/buscar',
+			{ shopee_cat: String(bebe.id), ordem: 'mais_vendidos', minimo: 5, desconto_min: 99 },
+			dono
+		);
+		assert.equal(r7.status, 200, r7.txt);
+		assert.equal(r7.json.categoria_por_nome, true);
+		assert.ok(r7.json.recebidas > 0, 'trouxe pelas subcategorias');
+		// tudo recusado: mensagem clara
+		await ctl({
+			palavrasErro: [
+				'Mãe e Bebê',
+				'Mae e Bebe',
+				...bebe.sub.flatMap((x) => [
+					x.nome,
+					x.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+				])
+			]
+		});
+		const r8 = await req(
+			'POST',
+			'/api/app/ofertas/buscar',
+			{ shopee_cat: String(bebe.id), minimo: 5, desconto_min: 99 },
+			dono
+		);
+		assert.equal(r8.status, 400);
+		assert.match(r8.json.message, /palavra-chave/);
+		await ctl({ catErro: false, palavrasErro: [] });
 	}
 );
 

@@ -152,6 +152,31 @@ function shopee(req, res, corpo) {
 			]
 		});
 	}
+	// produto que quebra um campo extra do lado da Shopee: "System Error" genérico, sem citar o campo
+	if (query.includes('productOfferV2') && estado.erroCampos && /\bproductCatIds\b/.test(query)) {
+		return json(res, 200, {
+			errors: [
+				{
+					message: 'error [10000]: System Error',
+					extensions: { code: 10000, message: 'System Error' }
+				}
+			]
+		});
+	}
+	// palavras que a Shopee recusa de qualquer jeito
+	if (
+		query.includes('productOfferV2') &&
+		(estado.palavrasErro || []).some((p) => query.includes(`keyword: ${JSON.stringify(p)}`))
+	) {
+		return json(res, 200, {
+			errors: [
+				{
+					message: 'error [10000]: System Error',
+					extensions: { code: 10000, message: 'System Error' }
+				}
+			]
+		});
+	}
 	// a API real também responde 10000 em algumas combinações de ordem + palavra e em páginas fundas
 	if (
 		query.includes('productOfferV2') &&
