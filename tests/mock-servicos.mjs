@@ -498,6 +498,74 @@ export function iniciar() {
 					usage: { input_tokens: 500, output_tokens: 80 }
 				});
 			}
+			// OpenAI falsa (API Responses + lista de modelos)
+			if (req.url.startsWith('/openai/v1/')) {
+				if (req.headers['authorization'] !== 'Bearer sk-openai-teste')
+					return json(res, 401, {
+						error: {
+							message: 'Incorrect API key provided',
+							type: 'invalid_request_error',
+							code: 'invalid_api_key'
+						}
+					});
+				if (req.url === '/openai/v1/models') {
+					return json(res, 200, {
+						object: 'list',
+						data: [
+							{ id: 'gpt-5-mini', object: 'model', created: 1754000000 },
+							{ id: 'gpt-5', object: 'model', created: 1754000001 },
+							{ id: 'gpt-4o-mini-tts', object: 'model', created: 1750000000 },
+							{ id: 'text-embedding-3-small', object: 'model', created: 1700000000 },
+							{ id: 'dall-e-3', object: 'model', created: 1690000000 },
+							{ id: 'o4-mini', object: 'model', created: 1745000000 }
+						]
+					});
+				}
+				if (req.url === '/openai/v1/responses') {
+					const b = JSON.parse(corpo);
+					if (b.model === 'gpt-sumiu')
+						return json(res, 404, {
+							error: {
+								message: 'The model `gpt-sumiu` does not exist',
+								type: 'invalid_request_error',
+								code: 'model_not_found'
+							}
+						});
+					if (estado.openaiSemCredito)
+						return json(res, 429, {
+							error: {
+								message: 'You exceeded your current quota',
+								type: 'insufficient_quota',
+								code: 'insufficient_quota'
+							}
+						});
+					estado.openai = estado.openai || [];
+					estado.openai.push(b);
+					return json(res, 200, {
+						id: 'resp_teste',
+						object: 'response',
+						status: 'completed',
+						model: b.model,
+						output: [
+							{ id: 'rs_1', type: 'reasoning', summary: [] },
+							{
+								id: 'msg_1',
+								type: 'message',
+								role: 'assistant',
+								content: [
+									{
+										type: 'output_text',
+										text: '🟢 *{titulo}* por *{preco}*\n{link}\n_Preço pode mudar._',
+										annotations: []
+									}
+								]
+							}
+						],
+						usage: { input_tokens: 400, output_tokens: 90 }
+					});
+				}
+				return json(res, 404, { error: { message: 'not found' } });
+			}
 			// Google Gemini falso (generateContent + lista de modelos)
 			if (req.url.startsWith('/gemini/v1beta/models')) {
 				if (req.headers['x-goog-api-key'] !== 'AIza-teste')

@@ -916,7 +916,7 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 routerAdd('GET', '/api/app/segredos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), gemini_key: !!u.segredo(e.app, 'gemini_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret') });
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), gemini_key: !!u.segredo(e.app, 'gemini_key'), openai_key: !!u.segredo(e.app, 'openai_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret') });
 });
 
 routerAdd('POST', '/api/app/segredos', (e) => {
@@ -935,6 +935,10 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 		u.salvarSegredo(e.app, 'gemini_key', String(b.gemini_key || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Chave do Gemini ' + (b.gemini_key ? 'alterada' : 'removida'), '');
 	}
+	if (b.openai_key !== undefined) {
+		u.salvarSegredo(e.app, 'openai_key', String(b.openai_key || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Chave da OpenAI (ChatGPT) ' + (b.openai_key ? 'alterada' : 'removida'), '');
+	}
 	if (b.ml_client_secret !== undefined) {
 		u.salvarSegredo(e.app, 'ml_client_secret', String(b.ml_client_secret || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Secret do app do Mercado Livre ' + (b.ml_client_secret ? 'alterado' : 'removido'), '');
@@ -950,6 +954,12 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 routerAdd('GET', '/api/app/ia/modelos-gemini', (e) => {
 	require(`${__hooks}/lib/util.js`).exigir(e, ['dono']);
 	return e.json(200, require(`${__hooks}/lib/ia.js`).modelosGemini(e.app));
+});
+
+/** Modelos da OpenAI (ChatGPT) disponíveis para a chave salva. */
+routerAdd('GET', '/api/app/ia/modelos-openai', (e) => {
+	require(`${__hooks}/lib/util.js`).exigir(e, ['dono']);
+	return e.json(200, require(`${__hooks}/lib/ia.js`).modelosOpenAI(e.app));
 });
 
 /** Compras fechadas: busca agora o relatório de conversões (padrão: últimos 30 dias). */

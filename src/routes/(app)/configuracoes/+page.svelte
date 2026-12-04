@@ -18,6 +18,27 @@
 	let temChaveGemini = $state(false);
 	let novaChaveGemini = $state('');
 	let modelosGemini = $state<{ id: string; nome: string; descricao: string }[]>([]);
+	let temChaveOpenai = $state(false);
+	let novaChaveOpenai = $state('');
+	let modelosOpenai = $state<{ id: string; nome: string; descricao: string }[]>([]);
+	async function carregarModelosOpenai() {
+		carregandoModelos = true;
+		try {
+			if (novaChaveOpenai.trim()) {
+				await api('segredos', { openai_key: novaChaveOpenai.trim() });
+				novaChaveOpenai = '';
+				temChaveOpenai = true;
+			}
+			modelosOpenai = await api('ia/modelos-openai');
+			if (!modelosOpenai.length)
+				toast('A chave não tem modelos de texto da OpenAI liberados.', 'warning');
+			else toast(`${modelosOpenai.length} modelo(s) da OpenAI disponíveis.`, 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			carregandoModelos = false;
+		}
+	}
 	let carregandoModelos = $state(false);
 	async function carregarModelosGemini() {
 		carregandoModelos = true;
@@ -81,6 +102,7 @@
 		temToken = seg.ntfy_token;
 		temChaveIa = seg.ia_key;
 		temChaveGemini = seg.gemini_key;
+		temChaveOpenai = seg.openai_key;
 		carregarGoogle();
 		carregarMl();
 		// volta da autorização do Mercado Livre
@@ -242,6 +264,7 @@
 				'ia_modelo',
 				'ia_provedor',
 				'ia_modelo_gemini',
+				'ia_modelo_openai',
 				'ia_tom',
 				'ia_limite_mes',
 				'cor_marca',
@@ -268,6 +291,11 @@
 				await api('segredos', { gemini_key: novaChaveGemini.trim() });
 				novaChaveGemini = '';
 				temChaveGemini = true;
+			}
+			if (novaChaveOpenai.trim()) {
+				await api('segredos', { openai_key: novaChaveOpenai.trim() });
+				novaChaveOpenai = '';
+				temChaveOpenai = true;
 			}
 			if (novaChaveIa.trim()) {
 				await api('segredos', { ia_key: novaChaveIa.trim() });
@@ -954,8 +982,8 @@
 					texto gerado fica guardado na oferta e é reaproveitado.
 				</p>
 				<Field label="IA usada">
-					<div class="grid grid-cols-2 gap-1.5">
-						{#each [['claude', 'Claude', 'Anthropic'], ['gemini', 'Gemini', 'Google']] as [id, nome, empresa] (id)}
+					<div class="grid grid-cols-3 gap-1.5">
+						{#each [['claude', 'Claude', 'Anthropic'], ['gemini', 'Gemini', 'Google'], ['openai', 'ChatGPT', 'OpenAI']] as [id, nome, empresa] (id)}
 							<button
 								class="rounded-lg border px-3 py-2 text-left {(cfg.ia_provedor || 'claude') === id
 									? 'border-accent bg-accent-soft text-accent'
@@ -981,6 +1009,21 @@
 							bind:value={novaChaveGemini}
 							autocomplete="new-password"
 							placeholder={temChaveGemini ? '••••••••••••' : 'AIza...'}
+						/>
+					</Field>
+				{:else if cfg.ia_provedor === 'openai'}
+					<Field
+						label="Chave da API da OpenAI (ChatGPT)"
+						hint={temChaveOpenai
+							? 'Já configurada — preencha só para trocar.'
+							: 'Crie em platform.openai.com → API keys (precisa de crédito em Billing; a assinatura do ChatGPT Plus não vale para a API). Fica guardada só no servidor.'}
+					>
+						<input
+							class="input mono"
+							type="password"
+							bind:value={novaChaveOpenai}
+							autocomplete="new-password"
+							placeholder={temChaveOpenai ? '••••••••••••' : 'sk-...'}
 						/>
 					</Field>
 				{:else}
@@ -1027,6 +1070,38 @@
 								class="btn btn-ghost btn-sm mt-1.5"
 								disabled={carregandoModelos || (!temChaveGemini && !novaChaveGemini.trim())}
 								onclick={carregarModelosGemini}
+							>
+								<Icon nome="refresh" size={13} />
+								{carregandoModelos ? 'Carregando…' : 'Carregar modelos da conta'}
+							</button>
+						</Field>
+					{:else if cfg.ia_provedor === 'openai'}
+						<Field
+							label="Modelo"
+							hint={modelosOpenai.length
+								? 'Modelos liberados para a sua chave (mais novos primeiro).'
+								: 'Padrão: gpt-5-mini (barato e bom para textos curtos).'}
+						>
+							{#if modelosOpenai.length}
+								<select class="input" bind:value={cfg.ia_modelo_openai}>
+									{#if cfg.ia_modelo_openai && !modelosOpenai.some((m) => m.id === cfg.ia_modelo_openai)}
+										<option value={cfg.ia_modelo_openai}>{cfg.ia_modelo_openai}</option>
+									{/if}
+									{#each modelosOpenai as m (m.id)}
+										<option value={m.id}>{m.nome}</option>
+									{/each}
+								</select>
+							{:else}
+								<input
+									class="input mono"
+									bind:value={cfg.ia_modelo_openai}
+									placeholder="gpt-5-mini"
+								/>
+							{/if}
+							<button
+								class="btn btn-ghost btn-sm mt-1.5"
+								disabled={carregandoModelos || (!temChaveOpenai && !novaChaveOpenai.trim())}
+								onclick={carregarModelosOpenai}
 							>
 								<Icon nome="refresh" size={13} />
 								{carregandoModelos ? 'Carregando…' : 'Carregar modelos da conta'}

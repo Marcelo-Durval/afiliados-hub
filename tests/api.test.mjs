@@ -43,6 +43,7 @@ const pb = spawn(
 			APP_ORIGIN: 'https://ofertas.exemplo.com.br',
 			IA_API_URL: 'http://127.0.0.1:8787/v1/messages',
 			GEMINI_API_URL: 'http://127.0.0.1:8787/gemini/v1beta',
+			OPENAI_API_URL: 'http://127.0.0.1:8787/openai/v1',
 			ML_API_URL: 'http://127.0.0.1:8787/ml',
 			ML_AUTH_URL: 'http://127.0.0.1:8787/mlauth',
 			HUB_ADMIN_EMAIL: 'dono@teste.com',
@@ -163,6 +164,7 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 		ntfy_token: false,
 		ia_key: false,
 		gemini_key: false,
+		openai_key: false,
 		ml_client_secret: false
 	});
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
@@ -2222,6 +2224,72 @@ await passo(
 		);
 		const sumiu = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
 		assert.match(sumiu.json.message, /Carregar modelos/);
+		// ChatGPT (OpenAI): chave, lista de modelos de texto, geração e erros claros
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ ia_provedor: 'openai' },
+			dono
+		);
+		const semChaveOa = await req(
+			'POST',
+			'/api/app/ia/gerar',
+			{ oferta: ofertaId, novo: true },
+			dono
+		);
+		assert.equal(semChaveOa.status, 400);
+		assert.match(semChaveOa.json.message, /OpenAI/);
+		await req('POST', '/api/app/segredos', { openai_key: 'sk-errada' }, dono);
+		const ruimOa = await req('GET', '/api/app/ia/modelos-openai', null, dono);
+		assert.equal(ruimOa.status, 400);
+		assert.match(ruimOa.json.message, /inválida/);
+		await req('POST', '/api/app/segredos', { openai_key: 'sk-openai-teste' }, dono);
+		assert.equal((await req('GET', '/api/app/segredos', null, dono)).json.openai_key, true);
+		const modsOa = await req('GET', '/api/app/ia/modelos-openai', null, dono);
+		assert.equal(modsOa.status, 200, modsOa.txt);
+		assert.deepEqual(
+			modsOa.json.map((m) => m.id),
+			['gpt-5', 'gpt-5-mini', 'o4-mini'],
+			'só modelos de texto, mais novos primeiro'
+		);
+		const go = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
+		assert.equal(go.status, 200, go.txt);
+		assert.match(go.json.texto, /^🟢/, 'texto do ChatGPT (sem o bloco de raciocínio)');
+		assert.doesNotMatch(go.json.previa, /\{/);
+		const estO = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		const co = estO.openai[estO.openai.length - 1];
+		assert.equal(co.model, 'gpt-5-mini', 'modelo padrão');
+		assert.match(co.instructions, /WhatsApp/);
+		assert.match(co.input, /Informações do produto/);
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ ia_modelo_openai: 'gpt-sumiu' },
+			dono
+		);
+		assert.match(
+			(await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono)).json.message,
+			/Carregar modelos/
+		);
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ ia_modelo_openai: 'gpt-5-mini' },
+			dono
+		);
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ openaiSemCredito: true })
+		});
+		assert.match(
+			(await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono)).json.message,
+			/sem crédito/
+		);
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ openaiSemCredito: false })
+		});
+
 		await req(
 			'PATCH',
 			`/api/collections/configuracoes/records/${cfg.id}`,

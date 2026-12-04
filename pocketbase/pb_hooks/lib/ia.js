@@ -1,8 +1,8 @@
 /// <reference path="../../pb_data/types.d.ts" />
 
 /**
- * Texto do post com IA — Claude (API de Mensagens) ou Google Gemini
- * (generateContent), via HTTP — o runtime dos hooks
+ * Texto do post com IA — Claude (API de Mensagens), Google Gemini
+ * (generateContent) ou ChatGPT (API Responses da OpenAI), via HTTP — o runtime dos hooks
  * do PocketBase não é Node, então o SDK oficial não roda aqui).
  *
  * A IA escreve com os campos {titulo} {preco} {preco_de} {cupom} {parcelamento}
@@ -13,14 +13,17 @@
  */
 
 const URL_API = () => $os.getenv('IA_API_URL') || 'https://api.anthropic.com/v1/messages';
+const URL_OPENAI = () => ($os.getenv('OPENAI_API_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
 const URL_GEMINI = () => ($os.getenv('GEMINI_API_URL') || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
 
 /** Provedor escolhido e a chave dele. */
 function provedor(cfg) {
-	return cfg.getString('ia_provedor') === 'gemini' ? 'gemini' : 'claude';
+	const p = cfg.getString('ia_provedor');
+	return p === 'gemini' || p === 'openai' ? p : 'claude';
 }
+const SEGREDO = { claude: 'ia_key', gemini: 'gemini_key', openai: 'openai_key' };
 function chaveDo(app, prov) {
-	return require(`${__hooks}/lib/util.js`).segredo(app, prov === 'gemini' ? 'gemini_key' : 'ia_key');
+	return require(`${__hooks}/lib/util.js`).segredo(app, SEGREDO[prov] || 'ia_key');
 }
 
 const SISTEMA = [
@@ -183,6 +186,82 @@ function chamarGemini(app, cfg, prompt) {
 	return texto;
 }
 
+/** ChatGPT pela API Responses da OpenAI (funciona com os modelos atuais, com ou sem raciocínio). */
+function chamarOpenAI(app, cfg, prompt) {
+	const chave = chaveDo(app, 'openai');
+	if (!chave) throw new BadRequestError('Informe a chave da API da OpenAI (ChatGPT) em Configurações → Textos e IA.');
+	const modeloId = (cfg.getString('ia_modelo_openai') || 'gpt-5-mini').trim();
+	if (!/^[\w.:\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo da OpenAI inválido.');
+	const corpo = {
+		model: modeloId,
+		instructions: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : ''),
+		input: prompt,
+		// folga para o raciocínio dos modelos que pensam antes de responder (conta nos tokens de saída)
+		max_output_tokens: 8000,
+		store: false
+	};
+	let res;
+	try {
+		res = $http.send({
+			url: `${URL_OPENAI()}/responses`,
+			method: 'POST',
+			body: JSON.stringify(corpo),
+			headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}` },
+			timeout: 90
+		});
+	} catch (err) {
+		throw new BadRequestError('Não consegui falar com a API da OpenAI (rede).');
+	}
+	const j = lerJson(res);
+	const erro = j.error || {};
+	const msg = erro.message || 'HTTP ' + res.statusCode;
+	if (res.statusCode === 401) throw new BadRequestError('Chave da API da OpenAI inválida.');
+	if (res.statusCode === 429 && /quota|billing/i.test(String(erro.code || '') + msg)) throw new BadRequestError('A conta da OpenAI está sem crédito (insufficient_quota). Adicione crédito em platform.openai.com → Billing.');
+	if (res.statusCode === 429) throw new BadRequestError('Limite de uso da API da OpenAI atingido — tente em instantes.');
+	if (res.statusCode === 404 || erro.code === 'model_not_found') throw new BadRequestError(`A OpenAI não encontrou o modelo "${modeloId}" para esta chave. Use "Carregar modelos" em Configurações.`);
+	if (res.statusCode >= 400) throw new BadRequestError(`API da OpenAI: ${msg}`);
+	const partes = [];
+	let recusou = false;
+	for (const item of j.output || []) {
+		if (item.type !== 'message') continue;
+		for (const c of item.content || []) {
+			if (c.type === 'output_text' && c.text) partes.push(c.text);
+			if (c.type === 'refusal') recusou = true;
+		}
+	}
+	const texto = partes.join('').trim();
+	if (!texto) {
+		if (recusou) throw new BadRequestError('O ChatGPT recusou escrever este post. Use um modelo pronto.');
+		if (j.status === 'incomplete') throw new BadRequestError('O ChatGPT não terminou o texto (limite de tamanho). Tente outro modelo.');
+		throw new BadRequestError('A IA não devolveu texto.');
+	}
+	return texto;
+}
+
+/** Modelos de texto da OpenAI que a chave pode usar. */
+function modelosOpenAI(app) {
+	const chave = chaveDo(app, 'openai');
+	if (!chave) throw new BadRequestError('Salve a chave da API da OpenAI primeiro.');
+	let res;
+	try {
+		res = $http.send({ url: `${URL_OPENAI()}/models`, method: 'GET', headers: { authorization: `Bearer ${chave}` }, timeout: 30 });
+	} catch (err) {
+		throw new BadRequestError('Não consegui falar com a API da OpenAI (rede).');
+	}
+	const j = lerJson(res);
+	if (res.statusCode === 401) throw new BadRequestError('Chave da API da OpenAI inválida.');
+	if (res.statusCode >= 400) throw new BadRequestError(`API da OpenAI: ${(j.error && j.error.message) || 'HTTP ' + res.statusCode}`);
+	const lista = [];
+	for (const m of j.data || []) {
+		const id = String(m.id || '');
+		if (!/^(gpt-|o\d|chatgpt-)/i.test(id)) continue;
+		if (/audio|realtime|tts|transcribe|image|search|embedding|moderation|instruct|codex|computer-use|deep-research/i.test(id)) continue;
+		lista.push({ id: id, nome: id, criado: Number(m.created) || 0 });
+	}
+	lista.sort((a, b) => b.criado - a.criado || a.id.localeCompare(b.id));
+	return lista.map((m) => ({ id: m.id, nome: m.nome, descricao: '' }));
+}
+
 /** Modelos do Gemini que a chave pode usar para gerar texto. */
 function modelosGemini(app) {
 	const chave = chaveDo(app, 'gemini');
@@ -260,7 +339,7 @@ function textoPara(app, oferta, opcoes) {
 			`Informações do produto:\n${JSON.stringify(d, null, 2)}\n\n` +
 			(ex.length ? `Exemplos do estilo do canal (só como referência de tom e estrutura, não copie):\n\n${ex.join('\n\n---\n\n')}\n\n` : '') +
 			'Escreva um post novo para este produto.';
-		texto = prov === 'gemini' ? chamarGemini(app, cfg, prompt) : chamarClaude(app, cfg, prompt);
+		texto = prov === 'gemini' ? chamarGemini(app, cfg, prompt) : prov === 'openai' ? chamarOpenAI(app, cfg, prompt) : chamarClaude(app, cfg, prompt);
 	}
 	if (texto.indexOf('{link}') < 0) texto = `${texto}\n\n👉 {link}`;
 
@@ -274,4 +353,4 @@ function textoPara(app, oferta, opcoes) {
 	return { texto, reaproveitado: false };
 }
 
-module.exports = { disponivel, textoPara, modelosGemini, provedor, SISTEMA };
+module.exports = { disponivel, textoPara, modelosGemini, modelosOpenAI, provedor, SISTEMA };
