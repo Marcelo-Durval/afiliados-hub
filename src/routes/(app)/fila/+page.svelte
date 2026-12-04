@@ -72,6 +72,20 @@
 			partes.push(`horário ${horaCurta(ev.horario_antes)} → ${horaCurta(ev.horario)}`);
 		return partes.join(' · ') + (ev.nota ? ` — ${ev.nota}` : '');
 	}
+	/**
+	 * Texto do aviso amarelo/vermelho do post. "Limite de N posts/dia ... remarcado"
+	 * é gravado quando o post JÁ foi movido; o texto antigo dizia "para amanhã",
+	 * que confunde no dia seguinte. Mostra de onde veio e que já está no horário novo.
+	 */
+	function avisoPost(p: any): string {
+		const erro = String(p.erro || '');
+		const lim = erro.match(/^Limite de (\d+) posts\/dia/);
+		if (p.status !== 'agendado' || !lim) return erro;
+		const evs = Array.isArray(p.eventos) ? p.eventos : [];
+		const mov = [...evs].reverse().find((ev: any) => ev.horario_antes);
+		const de = mov ? ` (estava para ${horaCurta(mov.horario_antes)})` : '';
+		return `Já remarcado para este horário${de}: o número tinha atingido o limite de ${lim[1]} posts/dia. Se o limite do dia lotar de novo, ele é movido outra vez.`;
+	}
 	async function carregarSituacao() {
 		try {
 			situacao = await api('fila/situacao', undefined, 'GET');
@@ -634,7 +648,7 @@
 												? 'text-yellow'
 												: 'text-red'}"
 										>
-											{p.erro}
+											{avisoPost(p)}
 										</p>{/if}
 									{#if p.expand?.link}
 										<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
