@@ -14,6 +14,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Carregando from '$lib/components/ui/Carregando.svelte';
+	import Paginacao from '$lib/components/ui/Paginacao.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
@@ -63,9 +64,12 @@
 	}
 	function descreverEvento(ev: any) {
 		const partes: string[] = [];
-		if (ev.para && !ev.de) partes.push(`Criado como ${NOMES_STATUS[ev.para] || ev.para} para ${horaCurta(ev.horario)}`);
-		else if (ev.para) partes.push(`${NOMES_STATUS[ev.de] || ev.de} → ${NOMES_STATUS[ev.para] || ev.para}`);
-		if (ev.horario_antes) partes.push(`horário ${horaCurta(ev.horario_antes)} → ${horaCurta(ev.horario)}`);
+		if (ev.para && !ev.de)
+			partes.push(`Criado como ${NOMES_STATUS[ev.para] || ev.para} para ${horaCurta(ev.horario)}`);
+		else if (ev.para)
+			partes.push(`${NOMES_STATUS[ev.de] || ev.de} → ${NOMES_STATUS[ev.para] || ev.para}`);
+		if (ev.horario_antes)
+			partes.push(`horário ${horaCurta(ev.horario_antes)} → ${horaCurta(ev.horario)}`);
 		return partes.join(' · ') + (ev.nota ? ` — ${ev.nota}` : '');
 	}
 	async function carregarSituacao() {
@@ -83,18 +87,90 @@
 		['cancelado', 'Cancelados']
 	];
 
-	const POR_PAGINA = 60;
+	const POR_PAGINA = 30;
+
+	// ---- filtros: período (agendado para / enviado em), categorias e grupo
+	type Periodo = 'todos' | 'hoje' | 'amanha' | 'semana' | 'custom';
+	const PERIODOS: [Periodo, string][] = [
+		['todos', 'Qualquer data'],
+		['hoje', 'Hoje'],
+		['amanha', 'Amanhã'],
+		['semana', 'Próximos 7 dias'],
+		['custom', 'Personalizado']
+	];
+	let periodo = $state<Periodo>('todos');
+	let de = $state(''); // datetime-local
+	let ate = $state('');
+	let cats = $state<string[]>([]);
+	let categorias = $state<any[]>([]);
+
+	function faixa(): [Date | null, Date | null] {
+		const ini = new Date();
+		ini.setHours(0, 0, 0, 0);
+		const dia = 86400000;
+		if (periodo === 'hoje') return [ini, new Date(ini.getTime() + dia)];
+		if (periodo === 'amanha')
+			return [new Date(ini.getTime() + dia), new Date(ini.getTime() + 2 * dia)];
+		if (periodo === 'semana') return [ini, new Date(ini.getTime() + 7 * dia)];
+		if (periodo === 'custom') return [de ? new Date(de) : null, ate ? new Date(ate) : null];
+		return [null, null];
+	}
+
+	/** Filtros comuns às abas (o campo de data muda: enviados usam "enviado em"). */
+	function filtrosExtra(abaAlvo: string): string[] {
+		const f: string[] = [];
+		if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
+		if (loja) f.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
+		if (cats.length)
+			f.push('(' + cats.map((c) => pb.filter('oferta.categoria = {:c}', { c })).join(' || ') + ')');
+		const campo = abaAlvo === 'enviado' ? 'enviado_em' : 'agendado_para';
+		const [a, b] = faixa();
+		const pbData = (d: Date) => d.toISOString().replace('T', ' ');
+		if (a) f.push(`${campo} >= "${pbData(a)}"`);
+		if (b) f.push(`${campo} < "${pbData(b)}"`);
+		return f;
+	}
+
+	const filtrando = $derived(periodo !== 'todos' || cats.length > 0 || !!grupo || !!loja);
+	function limparFiltros() {
+		periodo = 'todos';
+		de = '';
+		ate = '';
+		cats = [];
+		grupo = '';
+		lojaAntes = loja = '';
+		carregar();
+	}
+	function alternarCat(id: string) {
+		cats = cats.includes(id) ? cats.filter((c) => c !== id) : [...cats, id];
+		carregar();
+	}
+	function escolherPeriodo(p: Periodo) {
+		periodo = p;
+		if (p === 'custom' && !de) {
+			// sugestão: hoje, da próxima hora cheia até 1 h depois
+			const h = new Date();
+			h.setMinutes(0, 0, 0);
+			h.setHours(h.getHours() + 1);
+			de = paraInputLocal(h.toISOString());
+			ate = paraInputLocal(new Date(h.getTime() + 3600000).toISOString());
+		}
+		carregar();
+	}
 	let total = $state(0);
 	let pagina = $state(1);
 
 	function consulta(pg: number, n: number) {
-		const f = [pb.filter('status = {:s}', { s: aba })];
+		const f = [pb.filter('status = {:s}', { s: aba }), ...filtrosExtra(aba)];
 		if (aba === 'agendado') f[0] = "(status = 'agendado' || status = 'enviando')";
-		if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
-		if (loja) f.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
 		return pb.collection('posts').getList(pg, n, {
 			filter: f.join(' && '),
-			sort: aba === 'agendado' ? 'agendado_para,id' : '-agendado_para,id',
+			sort:
+				aba === 'agendado'
+					? 'agendado_para,id'
+					: aba === 'enviado'
+						? '-enviado_em,id'
+						: '-agendado_para,id',
 			expand: 'oferta,grupo,criado_por,link' + (aba === 'cancelado' ? ',cancelado_por' : ''),
 			// só o que a tela usa (a oferta inteira pesava ~3x mais)
 			fields:
@@ -109,9 +185,6 @@
 	let seqContar = 0;
 	async function contar() {
 		const meu = ++seqContar;
-		const extra: string[] = [];
-		if (grupo) extra.push(pb.filter('grupo = {:g}', { g: grupo }));
-		if (loja) extra.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
 		const novo: Record<string, number> = {};
 		await Promise.all(
 			ABAS.map(async ([v]) => {
@@ -119,7 +192,7 @@
 					v === 'agendado'
 						? "(status = 'agendado' || status = 'enviando')"
 						: pb.filter('status = {:s}', { s: v }),
-					...extra
+					...filtrosExtra(v)
 				];
 				try {
 					const r = await pb
@@ -140,10 +213,11 @@
 	 * descartada (antes ela podia sobrescrever a aba nova).
 	 */
 	let seq = 0;
-	async function carregar(pg = 1) {
+	/** Aba/filtro novo (volta à página 1, mostra o esqueleto) ou outra página. */
+	async function carregar(pg = 1, trocaDePagina = false) {
 		const meu = ++seq;
 		carregando = true;
-		if (pg === 1) {
+		if (!trocaDePagina) {
 			// troca de aba/filtro: limpa na hora e mostra o esqueleto
 			posts = [];
 			total = 0;
@@ -152,12 +226,13 @@
 		try {
 			const r = await consulta(pg, POR_PAGINA);
 			if (meu !== seq) return;
-			posts =
-				pg === 1
-					? r.items
-					: [...posts, ...r.items.filter((x) => !posts.some((p) => p.id === x.id))];
+			// página que deixou de existir (ex.: posts saíram): volta para a última
+			if (!r.items.length && pg > 1 && r.totalItems)
+				return carregar(Math.ceil(r.totalItems / POR_PAGINA), true);
+			posts = r.items;
 			total = r.totalItems;
 			pagina = pg;
+			if (trocaDePagina) window.scrollTo({ top: 0, behavior: 'smooth' });
 		} catch (e) {
 			if (meu === seq) toast(erroMsg(e), 'error');
 		} finally {
@@ -165,18 +240,21 @@
 		}
 	}
 
-	/** Atualiza o que já está na tela (mesma quantidade), sem voltar ao topo. */
+	/** Atualiza a página que está na tela, sem voltar ao topo. */
 	let atualizando = false;
 	async function atualizarLista() {
 		if (atualizando || carregando) return;
 		atualizando = true;
 		const meu = seq;
 		try {
-			const r = await consulta(1, Math.min(1000, Math.max(POR_PAGINA, posts.length)));
+			const r = await consulta(pagina, POR_PAGINA);
 			if (meu !== seq) return; // usuário trocou de aba no meio
+			if (!r.items.length && pagina > 1 && r.totalItems) {
+				atualizando = false;
+				return carregar(Math.ceil(r.totalItems / POR_PAGINA), true);
+			}
 			posts = r.items;
 			total = r.totalItems;
-			pagina = Math.max(1, Math.ceil(r.items.length / POR_PAGINA));
 			contar();
 		} catch {
 			/* sem rede: fica como está */
@@ -191,8 +269,11 @@
 		carregarSituacao();
 		const relogio = setInterval(carregarSituacao, 60000);
 		pb.collection('grupos')
-			.getFullList({ sort: 'nome' })
+			.getFullList({ sort: 'nome', filter: 'ativo = true', fields: 'id,nome' })
 			.then((g) => (grupos = g));
+		pb.collection('categorias')
+			.getFullList({ sort: 'nome', fields: 'id,nome,cor' })
+			.then((c) => (categorias = c));
 		carregar();
 		let t: ReturnType<typeof setTimeout>;
 		pb.collection('posts').subscribe('*', () => {
@@ -349,8 +430,9 @@
 		<strong>{situacao.atrasados} post(s) passaram do horário e ainda não saíram.</strong>
 		{situacao.motivo ||
 			'O envio segue a fila com uma pausa entre posts; se continuar assim, confira a tela WhatsApp.'}
-		{#if situacao.causa === 'whatsapp'}<a href="/whatsapp" class="ml-1 underline">Abrir WhatsApp</a
-			>{/if}
+		{#if situacao.causa === 'whatsapp'}<a href="/whatsapp" class="ml-1 underline">
+				Abrir WhatsApp
+			</a>{/if}
 	</p>
 {/if}
 
@@ -361,14 +443,14 @@
 	>
 		{#if situacao.causa === 'limite'}<strong>{situacao.motivo}</strong>{/if}
 		{#if situacao.remarcados}
-			{situacao.remarcados} post(s) foram remarcados por causa do limite diário — continuam em
-			Agendados, nos dias seguintes.
+			{situacao.remarcados} post(s) foram remarcados por causa do limite diário — continuam em Agendados,
+			nos dias seguintes.
 		{/if}
 		{#if situacao.excedentes}
-			<strong
-				>{situacao.excedentes} post(s) estão em dias que já passaram do limite e não vão sair no horário
-				mostrado.</strong
-			>
+			<strong>
+				{situacao.excedentes} post(s) estão em dias que já passaram do limite e não vão sair no horário
+				mostrado.
+			</strong>
 		{/if}
 		Hoje: {situacao.enviados_hoje ?? 0} de {situacao.limite || 'sem limite'} enviados{situacao.aquecendo
 			? ' (aquecimento do número novo: o limite sobe a cada dia)'
@@ -406,9 +488,68 @@
 		{/each}
 	</div>
 	<select class="input sm:ml-auto sm:max-w-60" bind:value={grupo} onchange={() => carregar()}>
-		<option value="">Todos os grupos</option>
+		<option value="">Todos os canais e grupos</option>
 		{#each grupos as g (g.id)}<option value={g.id}>{g.nome}</option>{/each}
 	</select>
+</div>
+
+<div class="card mb-4 space-y-2.5 px-4 py-3">
+	<div class="flex flex-wrap items-center gap-1.5">
+		<span class="mr-1 text-[12px] font-semibold text-fg-dim">
+			{aba === 'enviado' ? 'Enviado em' : 'Quando'}
+		</span>
+		{#each PERIODOS as [v, l] (v)}
+			<button class="chip {periodo === v ? 'on' : ''}" onclick={() => escolherPeriodo(v)}>
+				{l}
+			</button>
+		{/each}
+	</div>
+	{#if periodo === 'custom'}
+		<div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+			<label class="flex-1 text-[12px] text-fg-dim">
+				De
+				<input
+					class="input mt-1"
+					type="datetime-local"
+					bind:value={de}
+					onchange={() => carregar()}
+				/>
+			</label>
+			<label class="flex-1 text-[12px] text-fg-dim">
+				Até
+				<input
+					class="input mt-1"
+					type="datetime-local"
+					bind:value={ate}
+					onchange={() => carregar()}
+				/>
+			</label>
+		</div>
+	{/if}
+	{#if categorias.length}
+		<div class="flex flex-wrap items-center gap-1.5">
+			<span class="mr-1 text-[12px] font-semibold text-fg-dim">Categorias</span>
+			{#each categorias as c (c.id)}
+				<button
+					class="chip {cats.includes(c.id) ? 'on' : ''}"
+					onclick={() => alternarCat(c.id)}
+					aria-pressed={cats.includes(c.id)}
+				>
+					<span
+						class="inline-block h-2 w-2 rounded-full"
+						style="background: {c.cor || 'var(--border)'}"
+					></span>
+					{c.nome}
+				</button>
+			{/each}
+		</div>
+	{/if}
+	{#if filtrando}
+		<div class="flex items-center gap-2 text-[12px] text-fg-dim">
+			<span>Filtro ativo — as contagens das abas seguem o filtro.</span>
+			<button class="btn btn-ghost btn-sm" onclick={limparFiltros}>Limpar filtros</button>
+		</div>
+	{/if}
 </div>
 
 {#if carregando && !posts.length}
@@ -422,12 +563,13 @@
 		/>
 	</div>
 {:else}
-	<div class="space-y-5">
+	{#if carregando}<div class="mb-2"><Carregando /></div>{/if}
+	<div class="space-y-5 transition-opacity {carregando ? 'pointer-events-none opacity-50' : ''}">
 		{#each dias as [dia, lista], i (dia)}
 			<section>
 				<h2 class="label-caps mb-2 capitalize">
-					{dia} · {lista.length}{i === dias.length - 1 && posts.length < total
-						? '+ (carregue mais para ver o resto)'
+					{dia} · {lista.length}{i === dias.length - 1 && pagina * POR_PAGINA < total
+						? ' (continua na próxima página)'
 						: ''}
 				</h2>
 				<div class="card divide-y divide-[var(--border-soft)]">
@@ -488,7 +630,9 @@
 										</p>
 									{/if}
 									{#if p.erro}<p
-											class="mt-1 text-[12px] {p.status === 'agendado' ? 'text-yellow' : 'text-red'}"
+											class="mt-1 text-[12px] {p.status === 'agendado'
+												? 'text-yellow'
+												: 'text-red'}"
 										>
 											{p.erro}
 										</p>{/if}
@@ -591,19 +735,13 @@
 			</section>
 		{/each}
 	</div>
-	<div class="mt-4 flex flex-col items-center gap-2 text-[12.5px] text-fg-dim">
-		<span>Mostrando {posts.length} de {total}</span>
-		{#if posts.length < total}<span class="text-[12px]"
-				>Há mais {total - posts.length} post(s) depois destes — toque em “Carregar mais”.</span
-			>{/if}
-		{#if posts.length < total}
-			<button class="btn btn-ghost" disabled={carregando} onclick={() => carregar(pagina + 1)}>
-				{carregando
-					? 'Carregando…'
-					: `Carregar mais (${Math.min(POR_PAGINA, total - posts.length)})`}
-			</button>
-		{/if}
-	</div>
+	<Paginacao
+		{pagina}
+		{total}
+		porPagina={POR_PAGINA}
+		{carregando}
+		onmudar={(p) => carregar(p, true)}
+	/>
 {/if}
 
 <ConfirmDialog

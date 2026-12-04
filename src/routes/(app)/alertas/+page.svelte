@@ -8,12 +8,26 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import Paginacao from '$lib/components/ui/Paginacao.svelte';
 
 	/** Clientes da vitrine (login com Google) e os produtos que cada um observa. */
 	let alertas = $state<any[]>([]);
 	let clientes = $state<any[]>([]);
 	let aba = $state<'alertas' | 'clientes'>('alertas');
 	let carregado = $state(false);
+	const POR_PAGINA = 30;
+	let pagAlertas = $state(1);
+	let pagClientes = $state(1);
+	const fatia = (l: any[], p: number) => l.slice((p - 1) * POR_PAGINA, p * POR_PAGINA);
+	// Se a lista encolheu (remoção), não deixa a página apontar para o vazio.
+	$effect(() => {
+		const ult = Math.max(1, Math.ceil(alertas.length / POR_PAGINA));
+		if (pagAlertas > ult) pagAlertas = ult;
+	});
+	$effect(() => {
+		const ult = Math.max(1, Math.ceil(clientes.length / POR_PAGINA));
+		if (pagClientes > ult) pagClientes = ult;
+	});
 
 	async function carregar() {
 		try {
@@ -107,7 +121,7 @@
 		</div>
 	{:else}
 		<div class="card divide-y divide-[var(--border-soft)]">
-			{#each alertas as a (a.id)}
+			{#each fatia(alertas, pagAlertas) as a (a.id)}
 				<div class="flex items-center gap-3 px-4 py-3">
 					<Thumb src={a.imagem_url} class="h-12 w-12 shrink-0 rounded-lg object-cover" />
 					<div class="min-w-0 flex-1">
@@ -138,13 +152,19 @@
 				</div>
 			{/each}
 		</div>
+		<Paginacao
+			pagina={pagAlertas}
+			total={alertas.length}
+			porPagina={POR_PAGINA}
+			onmudar={(p) => (pagAlertas = p)}
+		/>
 	{/if}
 {:else if carregado}
 	{#if !clientes.length}
 		<div class="card"><EmptyState icon="usuarios" title="Nenhum cliente ainda" /></div>
 	{:else}
 		<div class="card divide-y divide-[var(--border-soft)]">
-			{#each clientes as c (c.id)}
+			{#each fatia(clientes, pagClientes) as c (c.id)}
 				<div class="flex items-center gap-3 px-4 py-3">
 					{#if c.avatar}<img
 							src={c.avatar}
@@ -170,5 +190,11 @@
 				</div>
 			{/each}
 		</div>
+		<Paginacao
+			pagina={pagClientes}
+			total={clientes.length}
+			porPagina={POR_PAGINA}
+			onmudar={(p) => (pagClientes = p)}
+		/>
 	{/if}
 {/if}

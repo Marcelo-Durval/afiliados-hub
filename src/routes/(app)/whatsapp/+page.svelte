@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Paginacao from '$lib/components/ui/Paginacao.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
 	import { ehDono, noPlano } from '$lib/state.svelte';
@@ -245,7 +246,39 @@
 		}
 	}
 
-	const lista = $derived(mostrarInativos ? grupos : grupos.filter((g) => g.ativo));
+	// busca, tipo e páginas (a conta pode ter centenas de chats)
+	let busca = $state('');
+	let tipoFiltro = $state<'' | 'canal' | 'grupo'>('');
+	let paginaGrupos = $state(1);
+	const POR_PAGINA_GRUPOS = 25;
+	const normalizar = (t: string) =>
+		t
+			.normalize('NFD')
+			.replace(/[\u0300-\u036f]/g, '')
+			.toLowerCase();
+	const filtrados = $derived.by(() => {
+		const q = normalizar(busca.trim());
+		return grupos.filter(
+			(g) =>
+				(mostrarInativos || g.ativo) &&
+				(!tipoFiltro || g.tipo === tipoFiltro) &&
+				(!q || normalizar(g.nome || '').includes(q))
+		);
+	});
+	const lista = $derived(
+		filtrados.slice((paginaGrupos - 1) * POR_PAGINA_GRUPOS, paginaGrupos * POR_PAGINA_GRUPOS)
+	);
+	// filtro mudou: volta para a página 1 (e não fica numa página que não existe mais)
+	$effect(() => {
+		busca;
+		tipoFiltro;
+		mostrarInativos;
+		paginaGrupos = 1;
+	});
+	$effect(() => {
+		const ult = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA_GRUPOS));
+		if (paginaGrupos > ult) paginaGrupos = ult;
+	});
 	// categorias que publicam neste canal/grupo (definido em Categorias e canais)
 	const catsDe = (id: string) =>
 		categorias.filter((c) => (c.destinos || []).includes(id)).map((c) => c.nome);
@@ -388,14 +421,47 @@
 
 <FontesOfertas conectado={wa?.status === 'WORKING'} />
 
-<div class="mb-3 flex items-center gap-3">
-	<h2 class="section-title">Canais e grupos</h2>
-	<label class="ml-auto flex items-center gap-2 text-[13px] text-fg-muted">
+<div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+	<h2 class="section-title">
+		Canais e grupos <span class="text-[13px] font-normal text-fg-dim">
+			· {grupos.filter((g) => g.ativo).length} recebendo de {grupos.length}
+		</span>
+	</h2>
+	<label class="flex items-center gap-2 text-[13px] text-fg-muted sm:ml-auto">
 		<input type="checkbox" bind:checked={mostrarInativos} /> Mostrar desativados
 	</label>
 </div>
+{#if grupos.length > 10}
+	<div class="mb-3 flex flex-col gap-2 sm:flex-row">
+		<input
+			class="input sm:max-w-72"
+			type="search"
+			placeholder="Buscar pelo nome…"
+			bind:value={busca}
+			aria-label="Buscar canal ou grupo"
+		/>
+		<div class="flex gap-1.5">
+			{#each [['', 'Todos'], ['canal', 'Canais'], ['grupo', 'Grupos']] as [v, l] (v)}
+				<button
+					class="chip {tipoFiltro === v ? 'on' : ''}"
+					onclick={() => (tipoFiltro = v as '' | 'canal' | 'grupo')}
+				>
+					{l}
+				</button>
+			{/each}
+		</div>
+	</div>
+{/if}
 
-{#if !lista.length}
+{#if !lista.length && grupos.length}
+	<div class="card">
+		<EmptyState
+			icon="whatsapp"
+			title="Nenhum canal ou grupo com esse filtro"
+			text={mostrarInativos ? 'Tente outro nome.' : 'Marque “Mostrar desativados” para ver todos.'}
+		/>
+	</div>
+{:else if !lista.length}
 	<div class="card">
 		<EmptyState
 			icon="whatsapp"
@@ -444,6 +510,12 @@
 			</div>
 		{/each}
 	</div>
+	<Paginacao
+		pagina={paginaGrupos}
+		total={filtrados.length}
+		porPagina={POR_PAGINA_GRUPOS}
+		onmudar={(p) => (paginaGrupos = p)}
+	/>
 {/if}
 
 <Modal bind:open={editAberto} title="Ajustes do grupo" subtitle={edit?.nome}>
