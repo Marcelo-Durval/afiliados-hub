@@ -539,6 +539,12 @@ await passo('proteção do número: limite diário remarca para amanhã; número
 	const sit = (await req('GET', '/api/app/fila/situacao', null, dono)).json;
 	assert.equal(sit.causa, 'limite', JSON.stringify(sit));
 	assert.ok(sit.remarcados >= 1);
+	// número trocado no meio do dia: o que o número anterior enviou não conta para o novo
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { aquecimento_ativo: true, aquecimento_inicio: new Date().toISOString().replace('T', ' '), aquecimento_inicial: 50, envio_max_dia: 80 }, dono);
+	const sitNovo = (await req('GET', '/api/app/fila/situacao', null, dono)).json;
+	assert.equal(sitNovo.enviados_hoje, 0, JSON.stringify(sitNovo));
+	assert.equal(sitNovo.limite, 50);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { aquecimento_ativo: false, envio_max_dia: jaHoje + 1 }, dono);
 	await req('POST', `/api/app/posts/${adiado.id}/acao`, { acao: 'cancelar' }, dono);
 	// agendar com o dia cheio já põe no próximo dia que cabe (a Programação mostra a verdade)
 	const cheio = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], quando: 'proximo', forcar: true }, dono);

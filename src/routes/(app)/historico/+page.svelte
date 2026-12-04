@@ -4,6 +4,7 @@
 	import { toast } from '$lib/services/toast';
 	import { dataHoraBR, erroMsg } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Carregando from '$lib/components/ui/Carregando.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 
 	const ROTULOS: Record<string, string> = {
@@ -53,18 +54,26 @@
 	let pagina = $state(1);
 	let total = $state(0);
 
+	let carregando = $state(true);
+	let seq = 0;
 	async function carregar(pg = 1) {
+		const meu = ++seq;
+		carregando = true;
+		if (pg === 1) itens = [];
 		try {
 			const r = await pb.collection('auditoria').getList(pg, 50, {
 				sort: '-created',
 				expand: 'usuario',
 				filter: usuario ? pb.filter('usuario = {:u}', { u: usuario }) : ''
 			});
+			if (meu !== seq) return; // filtro mudou no meio
 			itens = pg === 1 ? r.items : [...itens, ...r.items];
 			total = r.totalItems;
 			pagina = pg;
 		} catch (e) {
-			toast(erroMsg(e), 'error');
+			if (meu === seq) toast(erroMsg(e), 'error');
+		} finally {
+			if (meu === seq) carregando = false;
 		}
 	}
 	onMount(() => {
@@ -84,7 +93,9 @@
 	{/snippet}
 </PageHeader>
 
-{#if !itens.length}
+{#if carregando && !itens.length}
+	<Carregando linhas={8} />
+{:else if !itens.length}
 	<div class="card"><EmptyState icon="historico" title="Nada registrado ainda" /></div>
 {:else}
 	<div class="card divide-y divide-[var(--border-soft)]">
@@ -103,7 +114,9 @@
 	</div>
 	{#if itens.length < total}
 		<div class="mt-4 text-center">
-			<button class="btn btn-ghost" onclick={() => carregar(pagina + 1)}>Carregar mais</button>
+			<button class="btn btn-ghost" disabled={carregando} onclick={() => carregar(pagina + 1)}>
+				{carregando ? 'Carregando…' : 'Carregar mais'}
+			</button>
 		</div>
 	{/if}
 {/if}

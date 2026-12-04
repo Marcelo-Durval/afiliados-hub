@@ -988,11 +988,12 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		.bind({ d: desde })
 		.all(topOfertas);
 
-	const porGrupo = arrayOf(new DynamicModel({ id: '', nome: '', cliques: 0, posts: 0, vendas: 0, comissao: 0 }));
+	// grupos ativos + desativados que tiveram movimento no período (senão o total não bate)
+	const porGrupo = arrayOf(new DynamicModel({ id: '', nome: '', ativo: false, cliques: 0, posts: 0, vendas: 0, comissao: 0 }));
 	e.app
 		.db()
 		.newQuery(
-			"SELECT g.id AS id, g.nome AS nome, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d}) AS posts, (SELECT COUNT(*) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS vendas, (SELECT CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS comissao FROM grupos g WHERE g.ativo = 1 ORDER BY comissao DESC, cliques DESC"
+			"SELECT * FROM (SELECT g.id AS id, g.nome AS nome, g.ativo AS ativo, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d}) AS posts, (SELECT COUNT(*) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS vendas, (SELECT CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS comissao FROM grupos g) WHERE ativo = 1 OR posts > 0 OR cliques > 0 OR vendas > 0 ORDER BY ativo DESC, comissao DESC, cliques DESC, posts DESC"
 		)
 		.bind({ d: desde })
 		.all(porGrupo);

@@ -528,7 +528,7 @@ function despachar(app) {
 
 	// limite diário do número (com aquecimento para número novo)
 	const limite = limiteDiario(cfg, usandoReserva);
-	let enviadosHoje = enviadosHojePor(app, sessaoEnvio);
+	let enviadosHoje = enviadosHojePor(app, sessaoEnvio, usandoReserva);
 	if (limite > 0 && enviadosHoje >= limite) {
 		adiarParaAmanha(app, cfg, vencidos, `Limite de ${limite} posts/dia do número atingido`);
 		return { enviados: 0, motivo: 'limite diário' };
@@ -683,13 +683,31 @@ function limiteNoDia(cfg, data, reserva) {
 	return max > 0 ? Math.min(max, aquecido) : aquecido;
 }
 
-function enviadosHojePor(app, sessao) {
+/**
+ * Começo da contagem do limite num dia: meia-noite, ou a hora em que o número
+ * atual foi conectado (aquecimento), se foi nesse dia — o que o número
+ * anterior enviou antes da troca não conta para o número novo.
+ */
+function inicioContagem(app, diaIni) {
 	const u = util();
-	const hoje = new Date();
-	hoje.setHours(0, 0, 0, 0);
+	const cfg = u.config(app);
+	const ini = new Date(new Date(diaIni).getTime());
+	ini.setHours(0, 0, 0, 0);
+	if (!cfg.getBool('aquecimento_ativo')) return ini;
+	const conectado = u.lerData(cfg, 'aquecimento_inicio');
+	return conectado && conectado > ini ? conectado : ini;
+}
+
+function enviadosHojePor(app, sessao, reserva) {
+	const u = util();
+	const desde = reserva ? (() => {
+		const h = new Date();
+		h.setHours(0, 0, 0, 0);
+		return h;
+	})() : inicioContagem(app, new Date());
 	return app.countRecords(
 		'posts',
-		$dbx.exp("status = 'enviado' AND enviado_em >= {:d} AND (sessao = {:s} OR sessao = '')", { d: u.dataPB(hoje), s: sessao })
+		$dbx.exp("status = 'enviado' AND enviado_em >= {:d} AND (sessao = {:s} OR sessao = '')", { d: u.dataPB(desde), s: sessao })
 	);
 }
 
@@ -708,7 +726,7 @@ function ocupadosNoDia(app, data, ignorar) {
 	});
 	return (
 		app.countRecords('posts', $dbx.exp("(status = 'agendado' OR status = 'enviando') AND agendado_para >= {:a} AND agendado_para < {:b}" + ign, params)) +
-		app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", params))
+		app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:c} AND enviado_em < {:b}", { c: u.dataPB(inicioContagem(app, ini)), b: params.b }))
 	);
 }
 
@@ -756,7 +774,7 @@ function reorganizarPeloLimite(app) {
 			a: k === 0 ? '2000-01-01 00:00:00.000Z' : u.dataPB(dia),
 			b: u.dataPB(fim)
 		});
-		const enviados = app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", { a: u.dataPB(dia), b: u.dataPB(fim) }));
+		const enviados = app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", { a: u.dataPB(inicioContagem(app, dia)), b: u.dataPB(fim) }));
 		const livres = Math.max(0, lim - enviados);
 		const depois = app.countRecords('posts', $dbx.exp("status = 'agendado' AND agendado_para >= {:b}", { b: u.dataPB(fim) }));
 		if (posts.length <= livres && !depois) break;
@@ -778,9 +796,7 @@ function reorganizarPeloLimite(app) {
 /** Total enviado hoje por todos os números (para a tela). */
 function enviadosHoje(app) {
 	const u = util();
-	const hoje = new Date();
-	hoje.setHours(0, 0, 0, 0);
-	return app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:d}", { d: u.dataPB(hoje) }));
+	return app.countRecords('posts', $dbx.exp("status = 'enviado' AND enviado_em >= {:d}", { d: u.dataPB(inicioContagem(app, new Date())) }));
 }
 
 /** Passa posts para o próximo dia (início da janela), mantendo o ritmo de cada grupo. */

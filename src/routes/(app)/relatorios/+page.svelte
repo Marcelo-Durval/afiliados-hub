@@ -13,17 +13,26 @@
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
+	import Carregando from '$lib/components/ui/Carregando.svelte';
 
 	let dias = $state(30);
 	let r = $state<any>(null);
 	let sincronizando = $state(false);
 	let desemp = $state<any>(null);
 
+	let carregando = $state(true);
+	let seq = 0;
 	async function carregar() {
+		const meu = ++seq;
+		carregando = true;
 		try {
-			[r, desemp] = await Promise.all([api(`resumo?dias=${dias}`), api(`desempenho?dias=${dias}`)]);
+			const res = await Promise.all([api(`resumo?dias=${dias}`), api(`desempenho?dias=${dias}`)]);
+			if (meu !== seq) return; // trocou o período no meio
+			[r, desemp] = res;
 		} catch (e) {
-			toast(erroMsg(e), 'error');
+			if (meu === seq) toast(erroMsg(e), 'error');
+		} finally {
+			if (meu === seq) carregando = false;
 		}
 	}
 	onMount(carregar);
@@ -128,8 +137,12 @@
 	{/snippet}
 </PageHeader>
 
+{#if !r && carregando}
+	<Carregando linhas={6} />
+{/if}
+{#if r && carregando}<div class="mb-3"><Carregando texto="Atualizando o período…" /></div>{/if}
 {#if r}
-	<div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+	<div class="grid grid-cols-2 gap-3 lg:grid-cols-4 {carregando ? 'opacity-50' : ''}">
 		<StatCard
 			label="Cliques"
 			value={r.cliques_periodo}
@@ -262,7 +275,9 @@
 					<tbody>
 						{#each r.por_grupo as g (g.id)}
 							<tr>
-								<td class="max-w-[140px] truncate sm:max-w-[220px]">{g.nome}</td>
+								<td class="max-w-[140px] truncate sm:max-w-[220px] {g.ativo ? '' : 'text-fg-dim'}">
+									{g.nome}{#if !g.ativo}<span class="ml-1 text-[11px]">(desativado)</span>{/if}
+								</td>
 								<td class="num hidden text-right sm:table-cell">{g.posts}</td>
 								<td class="num text-right">{g.cliques}</td>
 								<td class="num text-right">{g.vendas}</td>

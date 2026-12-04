@@ -12,6 +12,7 @@
 	import { page } from '$app/state';
 	import Field from '$lib/components/ui/Field.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Carregando from '$lib/components/ui/Carregando.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
@@ -93,13 +94,20 @@
 		return pb.collection('posts').getList(pg, n, {
 			filter: f.join(' && '),
 			sort: aba === 'agendado' ? 'agendado_para,id' : '-agendado_para,id',
-			expand: 'oferta,grupo,criado_por,link,cancelado_por'
+			expand: 'oferta,grupo,criado_por,link' + (aba === 'cancelado' ? ',cancelado_por' : ''),
+			// só o que a tela usa (a oferta inteira pesava ~3x mais)
+			fields:
+				'*,expand.oferta.id,expand.oferta.titulo,expand.oferta.imagem_url,expand.oferta.plataforma,' +
+				'expand.grupo.id,expand.grupo.nome,expand.grupo.tipo,expand.criado_por.name,expand.criado_por.email,' +
+				'expand.link.destino,expand.link.codigo,expand.link.cliques,expand.cancelado_por.name,expand.cancelado_por.email'
 		});
 	}
 
 	// total de cada aba (com os filtros de grupo/loja), para nada parecer sumido
 	let contagens = $state<Record<string, number>>({});
+	let seqContar = 0;
 	async function contar() {
+		const meu = ++seqContar;
 		const extra: string[] = [];
 		if (grupo) extra.push(pb.filter('grupo = {:g}', { g: grupo }));
 		if (loja) extra.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
@@ -122,25 +130,37 @@
 				}
 			})
 		);
-		contagens = novo;
+		if (meu === seqContar) contagens = novo;
 	}
 
-	/** Primeira página (pg = 1) ou a próxima ("Carregar mais"). */
+	/**
+	 * Primeira página (pg = 1) ou a próxima ("Carregar mais").
+	 * Cada chamada tem um número: resposta atrasada de uma aba anterior é
+	 * descartada (antes ela podia sobrescrever a aba nova).
+	 */
+	let seq = 0;
 	async function carregar(pg = 1) {
+		const meu = ++seq;
 		carregando = true;
+		if (pg === 1) {
+			// troca de aba/filtro: limpa na hora e mostra o esqueleto
+			posts = [];
+			total = 0;
+			contar();
+		}
 		try {
 			const r = await consulta(pg, POR_PAGINA);
+			if (meu !== seq) return;
 			posts =
 				pg === 1
 					? r.items
 					: [...posts, ...r.items.filter((x) => !posts.some((p) => p.id === x.id))];
 			total = r.totalItems;
 			pagina = pg;
-			if (pg === 1) contar();
 		} catch (e) {
-			toast(erroMsg(e), 'error');
+			if (meu === seq) toast(erroMsg(e), 'error');
 		} finally {
-			carregando = false;
+			if (meu === seq) carregando = false;
 		}
 	}
 
@@ -149,8 +169,10 @@
 	async function atualizarLista() {
 		if (atualizando || carregando) return;
 		atualizando = true;
+		const meu = seq;
 		try {
 			const r = await consulta(1, Math.min(1000, Math.max(POR_PAGINA, posts.length)));
+			if (meu !== seq) return; // usuário trocou de aba no meio
 			posts = r.items;
 			total = r.totalItems;
 			pagina = Math.max(1, Math.ceil(r.items.length / POR_PAGINA));
@@ -382,7 +404,9 @@
 	</select>
 </div>
 
-{#if !carregando && !posts.length}
+{#if carregando && !posts.length}
+	<Carregando linhas={6} />
+{:else if !posts.length}
 	<div class="card">
 		<EmptyState
 			icon="fila"

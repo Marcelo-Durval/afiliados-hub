@@ -8,6 +8,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
+	import Carregando from '$lib/components/ui/Carregando.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
@@ -92,12 +93,26 @@
 		return f.join(' && ');
 	}
 
-	async function carregar(pg = 1) {
+	/**
+	 * `limpar`: troca de aba/filtro esvazia a lista na hora e mostra o esqueleto;
+	 * na busca por texto a lista fica (apagada) com a barrinha de carregando.
+	 * Resposta atrasada de um filtro anterior é descartada.
+	 */
+	let seq = 0;
+	let recarga = $state(false); // true = 1ª página (filtro novo); false = "carregar mais"
+	async function carregar(pg = 1, limpar = true) {
+		const meu = ++seq;
 		carregando = true;
+		recarga = pg === 1;
+		if (pg === 1 && limpar) {
+			ofertas = [];
+			total = 0;
+		}
 		try {
 			const r = await pb
 				.collection('ofertas')
 				.getList(pg, POR_PAGINA, { filter: filtro(), sort: ordem, expand: 'categoria,fonte' });
+			if (meu !== seq) return;
 			ofertas =
 				pg === 1
 					? r.items
@@ -105,9 +120,9 @@
 			total = r.totalItems;
 			pagina = pg;
 		} catch (e) {
-			toast(erroMsg(e), 'error');
+			if (meu === seq) toast(erroMsg(e), 'error');
 		} finally {
-			carregando = false;
+			if (meu === seq) carregando = false;
 		}
 	}
 
@@ -119,11 +134,13 @@
 	async function atualizarLista() {
 		if (atualizando || carregando) return;
 		atualizando = true;
+		const meu = seq;
 		try {
 			const n = Math.min(1000, Math.max(POR_PAGINA, ofertas.length));
 			const r = await pb
 				.collection('ofertas')
 				.getList(1, n, { filter: filtro(), sort: ordem, expand: 'categoria,fonte' });
+			if (meu !== seq) return;
 			ofertas = r.items;
 			total = r.totalItems;
 			pagina = Math.max(1, Math.ceil(r.items.length / POR_PAGINA));
@@ -164,7 +181,7 @@
 	let debounce: ReturnType<typeof setTimeout>;
 	function filtrar() {
 		clearTimeout(debounce);
-		debounce = setTimeout(() => carregar(1), 300);
+		debounce = setTimeout(() => carregar(1, false), 300);
 	}
 
 	async function importar(ev: SubmitEvent) {
@@ -449,7 +466,9 @@
 	</div>
 </div>
 
-{#if !carregando && !ofertas.length}
+{#if carregando && !ofertas.length}
+	<Carregando linhas={6} tipo="cards" />
+{:else if !ofertas.length}
 	<div class="card">
 		<EmptyState
 			icon="ofertas"
@@ -460,7 +479,13 @@
 		/>
 	</div>
 {:else}
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+	{#if carregando && recarga}<div class="mb-2"><Carregando /></div>{/if}
+	<div
+		class="grid grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 xl:grid-cols-3 {carregando &&
+		recarga
+			? 'pointer-events-none opacity-50'
+			: ''}"
+	>
 		{#each ofertas as o (o.id)}
 			<article
 				class="card flex flex-col overflow-hidden {marcadas.includes(o.id) ? 'border-accent' : ''}"

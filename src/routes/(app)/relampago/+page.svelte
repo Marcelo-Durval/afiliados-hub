@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Carregando from '$lib/components/ui/Carregando.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
 	import { podeEditar, variasLojas } from '$lib/state.svelte';
@@ -58,15 +59,19 @@
 	});
 	onDestroy(() => clearInterval(relogio));
 
+	// cada busca tem um número: resposta de um filtro anterior que chega depois é descartada
+	let seq = 0;
 	async function buscar() {
+		const meu = ++seq;
 		buscando = true;
 		marcados = [];
 		try {
-			resultado = await api('shopee/explorar', { ...f, paginas: 3 });
+			const r = await api('shopee/explorar', { ...f, paginas: 3 });
+			if (meu === seq) resultado = r;
 		} catch (e) {
-			toast(erroMsg(e), 'error');
+			if (meu === seq) toast(erroMsg(e), 'error');
 		} finally {
-			buscando = false;
+			if (meu === seq) buscando = false;
 		}
 	}
 
@@ -260,7 +265,7 @@
 </section>
 
 {#if buscando && !resultado}
-	<p class="py-10 text-center text-[13.5px] text-fg-dim">Buscando ofertas na Shopee…</p>
+	<Carregando linhas={6} tipo="cards" texto="Buscando ofertas na Shopee…" />
 {:else if resultado && !resultado.ofertas.length}
 	<div class="card">
 		<EmptyState
@@ -275,7 +280,12 @@
 			? ' · atualizando…'
 			: ''}
 	</p>
-	<div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+	{#if buscando}<div class="mb-2"><Carregando texto="Atualizando ofertas…" /></div>{/if}
+	<div
+		class="grid grid-cols-2 gap-3 transition-opacity sm:grid-cols-3 lg:grid-cols-4 {buscando
+			? 'pointer-events-none opacity-50'
+			: ''}"
+	>
 		{#each resultado.ofertas as o (o.item_id)}
 			<label
 				class="card relative flex cursor-pointer flex-col overflow-hidden {marcados.includes(
