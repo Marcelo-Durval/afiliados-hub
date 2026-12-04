@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decidirLimite } from '$lib/limite.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { pb, api } from '$lib/pocketbase';
@@ -72,7 +73,12 @@
 	async function agendarRapido() {
 		agendando = true;
 		try {
-			const r = await api('posts/agendar', { oferta: oferta.id, grupos: [], quando: 'proximo' });
+			let r = await api('posts/agendar', { oferta: oferta.id, grupos: [], quando: 'proximo' });
+			if (r.confirmar_limite) {
+				const d = await decidirLimite(r.confirmar_limite);
+				if (!d) return;
+				r = await api('posts/agendar', { oferta: oferta.id, grupos: [], quando: 'proximo', limite: d });
+			}
 			agendado = r.criados.map(
 				(c: any) =>
 					`${c.grupo} às ${new Date(c.agendado_para.replace(' ', 'T')).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`

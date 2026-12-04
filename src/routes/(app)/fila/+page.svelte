@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decidirLimite } from '$lib/limite.svelte';
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
 	import { appState, podeEditar, ehDono, variasLojas } from '$lib/state.svelte';
@@ -222,7 +223,13 @@
 
 	async function acao(p: any, a: string, extra: Record<string, unknown> = {}) {
 		try {
-			await api(`posts/${p.id}/acao`, { acao: a, ...extra });
+			const r = await api(`posts/${p.id}/acao`, { acao: a, ...extra });
+			if (r?.confirmar_limite) {
+				// "enviar agora" com o limite do dia cheio: a pessoa decide
+				const d = await decidirLimite(r.confirmar_limite);
+				if (!d) return;
+				return acao(p, a, { ...extra, limite: d });
+			}
 			toast(
 				{
 					cancelar: 'Post cancelado.',

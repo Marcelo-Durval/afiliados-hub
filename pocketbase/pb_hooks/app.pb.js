@@ -195,14 +195,23 @@ routerAdd('POST', '/api/app/posts/agendar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);
 	const b = u.corpo(e);
-	const r = require(`${__hooks}/lib/fila.js`).agendar(e.app, user, b.oferta, {
+	const fila = require(`${__hooks}/lib/fila.js`);
+	const opcoes = {
 		grupos: b.grupos,
 		quando: b.quando || 'proximo',
 		texto: b.texto,
 		modelo: b.modelo,
 		forcar: !!b.forcar,
 		usarIa: !!b.usar_ia
-	});
+	};
+	// limite diário: sem decisão da pessoa, simula antes; se passar do limite, pergunta
+	let limite = b.limite === 'ajustar' || b.limite === 'ignorar' ? b.limite : 'perguntar';
+	if (limite === 'perguntar') {
+		const sim = fila.simular(e.app, (tx) => fila.agendar(tx, user, b.oferta, Object.assign({}, opcoes, { limite: 'perguntar', simulacao: true })));
+		if (sim.conflitos.length) return e.json(200, { criados: [], avisos: sim.avisos, confirmar_limite: fila.resumoLimite(e.app, sim.conflitos) });
+		limite = 'ajustar';
+	}
+	const r = fila.agendar(e.app, user, b.oferta, Object.assign({}, opcoes, { limite }));
 	return e.json(200, r);
 });
 
@@ -234,10 +243,27 @@ routerAdd('POST', '/api/app/posts/agendar-lote', (e) => {
 		aPartirDe = new Date(b.a_partir_de);
 		if (isNaN(aPartirDe.getTime())) throw new BadRequestError('Horário inválido.');
 	}
+	// limite diário: simula o lote inteiro antes; se algum post passar do limite, pergunta
+	let limite = b.limite === 'ajustar' || b.limite === 'ignorar' ? b.limite : 'perguntar';
+	if (limite === 'perguntar') {
+		const conflitos = fila.simular(e.app, (tx) => {
+			const lista = [];
+			const tocados = {};
+			for (const id of ids) {
+				try {
+					const r = fila.agendar(tx, user, id, { grupos: [], quando: 'proximo', aPartirDe, gruposTocados: tocados, forcar: !!b.forcar, limite: 'perguntar', simulacao: true });
+					for (const c of r.conflitos) lista.push(c);
+				} catch (_) {}
+			}
+			return lista;
+		});
+		if (conflitos.length) return e.json(200, { criados: 0, avisos: [], nao_agendadas: [], selecionadas: ids.length, confirmar_limite: fila.resumoLimite(e.app, conflitos) });
+		limite = 'ajustar';
+	}
 	const gruposTocados = {};
 	for (const id of ids) {
 		try {
-			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo', aPartirDe, gruposTocados, usarIa: !!b.usar_ia, forcar: !!b.forcar });
+			const r = fila.agendar(e.app, user, id, { grupos: [], quando: 'proximo', aPartirDe, gruposTocados, usarIa: !!b.usar_ia, forcar: !!b.forcar, limite });
 			criados += r.criados.length;
 			for (const a of r.avisos) avisos.push(a);
 			// aviso de IA (caiu no modelo pronto) não impede o post; os demais são canais que ficaram de fora
@@ -413,10 +439,32 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 			break;
 		case 'agora':
 			if (st !== 'agendado' && st !== 'erro' && st !== 'cancelado') throw new BadRequestError('Este post já foi enviado.');
+			{
+				// limite do dia cheio: pergunta (ou aplica a decisão já tomada)
+				const fila = require(`${__hooks}/lib/fila.js`);
+				const cfgL = u.config(e.app);
+				const agora = new Date();
+				const lim = fila.limiteNoDia(cfgL, agora, false);
+				let quando = agora;
+				if (lim && fila.ocupadosNoDia(e.app, agora, [p.id]) >= lim) {
+					const sugestao = fila.encaixarNoLimite(e.app, grupo, cfgL, agora, [p.id]);
+					if (b.limite === 'ignorar') p.set('ignorar_limite', true);
+					else if (b.limite === 'ajustar') quando = sugestao;
+					else {
+						let titulo = '';
+						try {
+							titulo = e.app.findRecordById('ofertas', p.getString('oferta')).getString('titulo');
+						} catch (_) {}
+						return e.json(200, {
+							confirmar_limite: fila.resumoLimite(e.app, [{ titulo: titulo.slice(0, 90), grupo: grupo.getString('nome'), pedido: u.dataPB(agora), sugestao: u.dataPB(sugestao), limite: lim, fixo: true }])
+						});
+					}
+				}
+				p.set('agendado_para', u.dataPB(quando));
+			}
 			p.set('status', 'agendado');
 			p.set('tentativas', 0);
 			p.set('erro', '');
-			p.set('agendado_para', u.dataPB(new Date()));
 			p.set('cancelado_por', '');
 			p.set('cancelado_em', '');
 			p.set('motivo_cancelamento', '');

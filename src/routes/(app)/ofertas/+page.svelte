@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decidirLimite } from '$lib/limite.svelte';
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
 	import { podeEditar, appState, variasLojas } from '$lib/state.svelte';
@@ -295,13 +296,20 @@
 	async function agendarLote(forcar = false) {
 		agendandoLote = true;
 		try {
-			const r = await api('posts/agendar-lote', {
+			const corpo = {
 				ofertas: marcadas,
 				forcar,
 				a_partir_de:
 					loteQuando === 'horario' && loteHorario ? new Date(loteHorario).toISOString() : '',
 				usar_ia: loteIa
-			});
+			};
+			let r = await api('posts/agendar-lote', corpo);
+			if (r.confirmar_limite) {
+				// parte do lote passaria do limite diário do número: a pessoa decide
+				const d = await decidirLimite(r.confirmar_limite);
+				if (!d) return;
+				r = await api('posts/agendar-lote', { ...corpo, limite: d });
+			}
 			loteAberto = false;
 			const nao = r.nao_agendadas || [];
 			if (nao.length) {
@@ -338,7 +346,12 @@
 	async function agendarRapido(o: any) {
 		rapido = o.id;
 		try {
-			const r = await api('posts/agendar', { oferta: o.id, grupos: [], quando: 'proximo' });
+			let r = await api('posts/agendar', { oferta: o.id, grupos: [], quando: 'proximo' });
+			if (r.confirmar_limite) {
+				const d = await decidirLimite(r.confirmar_limite);
+				if (!d) return;
+				r = await api('posts/agendar', { oferta: o.id, grupos: [], quando: 'proximo', limite: d });
+			}
 			if (r.criados.length) {
 				toast(
 					`Na fila: ${r.criados.map((c: any) => `${c.grupo} às ${new Date(c.agendado_para.replace(' ', 'T')).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`).join(', ')}`,

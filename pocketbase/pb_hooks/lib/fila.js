@@ -387,8 +387,11 @@ function agendar(app, usuario, ofertaId, opcoes) {
 	const dupHoras = cfg.getInt('duplicata_horas');
 	const criados = [];
 	const avisos = [];
+	// limite diário: 'perguntar' (pessoa decide), 'ajustar' (próximo vago) ou 'ignorar' (sai no horário)
+	const modoLimite = opcoes.limite || (usuario ? 'perguntar' : 'ajustar');
+	const conflitos = [];
 	// texto com IA (só quando pedido no agendamento manual; o automático nunca usa)
-	if (opcoes.usarIa && !opcoes.texto && usuario) {
+	if (opcoes.usarIa && !opcoes.texto && usuario && !opcoes.simulacao) {
 		try {
 			require(`${__hooks}/lib/plano.js`).exigirRecurso('ia', 'Texto com IA');
 			opcoes = Object.assign({}, opcoes, { texto: require(`${__hooks}/lib/ia.js`).textoPara(app, oferta).texto });
@@ -429,7 +432,10 @@ function agendar(app, usuario, ofertaId, opcoes) {
 				continue;
 			}
 		}
-		const montado = montarTexto(app, oferta, grupo, opcoes);
+		// simulação (checagem do limite antes de gravar): não gera link de afiliado nem texto
+		const montado = opcoes.simulacao
+			? { modelo: null, texto: '(simulação)', base: '', variacao: 0, link: { rec: { id: '' } } }
+			: montarTexto(app, oferta, grupo, opcoes);
 		let horario;
 		if (opcoes.quando === 'agora') horario = new Date();
 		else if (quando) horario = quando;
@@ -438,11 +444,25 @@ function agendar(app, usuario, ofertaId, opcoes) {
 			horario = primeiroBuraco(app, grupo, cfg, opcoes.aPartirDe, automaticosDesde(app, grupo.id, opcoes.aPartirDe));
 			if (opcoes.gruposTocados) opcoes.gruposTocados[grupo.id] = true;
 		} else horario = proximoHorario(app, grupo, cfg);
-		if (opcoes.quando === 'agora' || quando) {
-			const lim = limiteNoDia(cfg, horario, false);
-			if (lim && ocupadosNoDia(app, horario) >= lim) avisos.push(`"${nome}": o limite de ${lim} posts/dia do número já está cheio nesse dia — este post pode ser remarcado para o dia seguinte.`);
-		} else {
-			horario = encaixarNoLimite(app, grupo, cfg, horario, opcoes.aPartirDe ? automaticosDesde(app, grupo.id, opcoes.aPartirDe) : null);
+		const ignorarAuto = opcoes.aPartirDe ? automaticosDesde(app, grupo.id, opcoes.aPartirDe) : null;
+		const lim = limiteNoDia(cfg, horario, false);
+		let furarLimite = false;
+		if (lim && ocupadosNoDia(app, horario, ignorarAuto) >= lim) {
+			if (modoLimite === 'ignorar') furarLimite = true;
+			else {
+				const pedido = horario;
+				horario = encaixarNoLimite(app, grupo, cfg, horario, ignorarAuto);
+				if (modoLimite === 'perguntar') {
+					conflitos.push({
+						titulo: oferta.getString('titulo').slice(0, 90),
+						grupo: nome,
+						pedido: u.dataPB(pedido),
+						sugestao: u.dataPB(horario),
+						limite: lim,
+						fixo: opcoes.quando === 'agora' || !!quando
+					});
+				}
+			}
 		}
 
 		const post = new Record(app.findCollectionByNameOrId('posts'));
@@ -458,10 +478,12 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		post.set('status', 'agendado');
 		post.set('tentativas', 0);
 		post.set('criado_por', usuario ? usuario.id : '');
+		if (furarLimite) post.set('ignorar_limite', true);
 		app.save(post);
 		criados.push({ id: post.id, grupo: nome, agendado_para: post.getString('agendado_para') });
 	}
 
+	if (opcoes.simulacao) return { criados, avisos, conflitos };
 	if (criados.length && oferta.getString('status') !== 'aprovada') {
 		oferta.set('status', 'aprovada');
 		app.save(oferta);
@@ -469,7 +491,43 @@ function agendar(app, usuario, ofertaId, opcoes) {
 	if (criados.length) {
 		u.auditar(app, usuario ? usuario.id : '', usuario ? 'post.agendar' : 'post.agendar_auto', `"${oferta.getString('titulo').slice(0, 80)}" em ${criados.length} grupo(s)`, oferta.id);
 	}
-	return { criados, avisos };
+	return { criados, avisos, conflitos };
+}
+
+/**
+ * Roda `fn(app)` numa transação que é sempre desfeita: serve para simular o
+ * agendamento e descobrir quais posts passariam do limite diário.
+ */
+function simular(app, fn) {
+	let res = null;
+	try {
+		app.runInTransaction((tx) => {
+			res = fn(tx);
+			throw new Error('__simulacao__');
+		});
+	} catch (err) {
+		if (res === null || String((err && err.message) || err).indexOf('__simulacao__') < 0) throw err;
+	}
+	return res;
+}
+
+/** Resumo dos conflitos de limite para a tela perguntar o que fazer. */
+function resumoLimite(app, conflitos) {
+	const u = util();
+	const cfg = u.config(app);
+	const dias = {};
+	for (const c of conflitos) {
+		const d = new Date(c.sugestao.replace(' ', 'T')).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+		dias[d] = (dias[d] || 0) + 1;
+	}
+	return {
+		total: conflitos.length,
+		limite: conflitos[0] ? conflitos[0].limite : limiteDiario(cfg, false),
+		aquecendo: cfg.getBool('aquecimento_ativo') && !!cfg.getString('aquecimento_inicio') && limiteDiario(cfg, false) < (cfg.getInt('envio_max_dia') || 1e9),
+		fixo: conflitos.some((c) => c.fixo),
+		dias: Object.keys(dias).map((d) => ({ dia: d, qtd: dias[d] })),
+		itens: conflitos.slice(0, 50)
+	};
 }
 
 /** Envia os posts vencidos. Para por volta de 45 s para não sobrepor a próxima rodada. */
@@ -480,7 +538,7 @@ function despachar(app) {
 	if (cfg.getBool('envio_pausado')) return { enviados: 0, motivo: 'pausado' };
 
 	const agora = new Date();
-	const vencidos = app.findRecordsByFilter("posts", "status = 'agendado' && agendado_para <= {:a}", 'agendado_para', 20, 0, {
+	let vencidos = app.findRecordsByFilter("posts", "status = 'agendado' && agendado_para <= {:a}", 'agendado_para', 20, 0, {
 		a: u.dataPB(agora)
 	});
 	if (!vencidos.length) return { enviados: 0 };
@@ -530,8 +588,10 @@ function despachar(app) {
 	const limite = limiteDiario(cfg, usandoReserva);
 	let enviadosHoje = enviadosHojePor(app, sessaoEnvio, usandoReserva);
 	if (limite > 0 && enviadosHoje >= limite) {
-		adiarParaAmanha(app, cfg, vencidos, `Limite de ${limite} posts/dia do número atingido`);
-		return { enviados: 0, motivo: 'limite diário' };
+		// os que a pessoa confirmou "enviar mesmo passando do limite" saem; o resto vai para o próximo dia
+		adiarParaAmanha(app, cfg, vencidos.filter((p) => !p.getBool('ignorar_limite')), `Limite de ${limite} posts/dia do número atingido`);
+		vencidos = vencidos.filter((p) => p.getBool('ignorar_limite'));
+		if (!vencidos.length) return { enviados: 0, motivo: 'limite diário' };
 	}
 
 	const inicio = Date.now();
@@ -622,7 +682,10 @@ function despachar(app) {
 			enviados++;
 			enviadosHoje++;
 			if (limite > 0 && enviadosHoje >= limite) {
-				const resto = vencidos.slice(i + 1).map((x) => app.findRecordById('posts', x.id)).filter((x) => x.getString('status') === 'agendado');
+				const resto = vencidos
+					.slice(i + 1)
+					.map((x) => app.findRecordById('posts', x.id))
+					.filter((x) => x.getString('status') === 'agendado' && !x.getBool('ignorar_limite'));
 				adiarParaAmanha(app, cfg, resto, `Limite de ${limite} posts/dia do número atingido`);
 				break;
 			}
@@ -845,4 +908,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { simular, resumoLimite, reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

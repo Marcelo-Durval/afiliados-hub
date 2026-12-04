@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decidirLimite } from '$lib/limite.svelte';
 	import { formatarWhatsApp } from '$lib/whatsapp';
 	import { pb, api } from '$lib/pocketbase';
 	import { toast } from '$lib/services/toast';
@@ -182,14 +183,21 @@
 		enviando = true;
 		try {
 			await salvarCampos();
-			const r = await api('posts/agendar', {
+			const corpo = {
 				oferta: oferta.id,
 				grupos: selecionados,
 				quando: quandoModo === 'data' ? deInputLocal(dataHora) : quandoModo,
 				modelo: modo === 'modelo' ? modeloId : '',
 				texto: modo === 'livre' ? textoLivre : '',
 				forcar
-			});
+			};
+			let r = await api('posts/agendar', corpo);
+			if (r.confirmar_limite) {
+				// passaria do limite diário do número: a pessoa decide
+				const d = await decidirLimite(r.confirmar_limite);
+				if (!d) return;
+				r = await api('posts/agendar', { ...corpo, limite: d });
+			}
 			avisos = r.avisos || [];
 			if (r.criados.length) {
 				const prim = r.criados[0];

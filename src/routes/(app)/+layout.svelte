@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LimiteDialog from '$lib/components/LimiteDialog.svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
@@ -240,6 +241,7 @@
 			{/if}
 			<main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pt-8 lg:pb-10">
 				{@render children()}
+				<LimiteDialog />
 			</main>
 		</div>
 

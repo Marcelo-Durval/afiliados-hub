@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decidirLimite } from '$lib/limite.svelte';
 	import Carregando from '$lib/components/ui/Carregando.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
@@ -97,11 +98,22 @@
 			if (!agendar) {
 				toast(`${r.ids.length} oferta(s) importada(s) — estão em Ofertas.`, 'success');
 			} else if (r.ids.length) {
-				const l = await api('posts/agendar-lote', {
+				const corpo = {
 					ofertas: r.ids,
 					a_partir_de:
 						loteQuando === 'horario' && loteHorario ? new Date(loteHorario).toISOString() : ''
-				});
+				};
+				let l = await api('posts/agendar-lote', corpo);
+				if (l.confirmar_limite) {
+					// importadas ficam em Ofertas mesmo se a pessoa cancelar aqui
+					const d = await decidirLimite(l.confirmar_limite);
+					if (!d) {
+						toast(`${r.ids.length} oferta(s) importada(s) — estão em Ofertas, sem agendar.`, 'info');
+						loteAberto = false;
+						return;
+					}
+					l = await api('posts/agendar-lote', { ...corpo, limite: d });
+				}
 				toast(
 					`${l.criados} post(s) na programação${l.empurrados ? ` (${l.empurrados} automático(s) foram para depois)` : ''}.`,
 					'success'

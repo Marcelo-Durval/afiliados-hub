@@ -513,11 +513,14 @@ await passo('proteção do número: limite diário remarca para amanhã; número
 	const hoje = new Date();
 	hoje.setHours(0, 0, 0, 0);
 	const jaHoje = (await req('GET', '/api/collections/posts/records?perPage=1&filter=' + encodeURIComponent(`status="enviado" && enviado_em >= "${hoje.toISOString().replace('T', ' ')}"`), null, dono)).json.totalItems;
-	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: jaHoje + 1, aquecimento_ativo: false }, dono);
+	// pausa o envio, agenda os dois e só então baixa o limite: simula a fila já existente
+	// estourando na hora do envio (o agendamento novo pergunta antes — testado abaixo)
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: 0, aquecimento_ativo: false, envio_pausado: true }, dono);
 	const panela = (await req('GET', '/api/collections/ofertas/records?filter=' + encodeURIComponent('titulo~"Panela"'), null, dono)).json.items[0];
 	for (const id of [ofertaId, panela.id]) await req('POST', `/api/app/ofertas/${id}/atualizar`, {}, dono);
 	const a = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true }, dono);
 	const b = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [canalId], quando: 'agora', forcar: true }, dono);
+	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: jaHoje + 1, envio_pausado: false }, dono);
 	const ids = [a.json.criados[0].id, b.json.criados[0].id];
 	let ps = [];
 	for (let i = 0; i < 100; i++) {
@@ -546,22 +549,40 @@ await passo('proteção do número: limite diário remarca para amanhã; número
 	assert.equal(sitNovo.limite, 50);
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { aquecimento_ativo: false, envio_max_dia: jaHoje + 1 }, dono);
 	await req('POST', `/api/app/posts/${adiado.id}/acao`, { acao: 'cancelar' }, dono);
-	// agendar com o dia cheio já põe no próximo dia que cabe (a Programação mostra a verdade)
-	const cheio = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], quando: 'proximo', forcar: true }, dono);
-	assert.equal(cheio.status, 200, cheio.txt);
+	// agendar com o dia cheio: nada é gravado e a tela pergunta (próximo vago ou manter)
+	const pergunta = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], quando: 'proximo', forcar: true }, dono);
+	assert.equal(pergunta.status, 200, pergunta.txt);
+	assert.equal(pergunta.json.criados.length, 0, 'não grava antes de decidir');
+	assert.equal(pergunta.json.confirmar_limite.total, 1, JSON.stringify(pergunta.json));
 	const amanha0 = new Date();
 	amanha0.setHours(24, 0, 0, 0);
+	assert.ok(new Date(pergunta.json.confirmar_limite.itens[0].sugestao.replace(' ', 'T')) >= amanha0, 'sugere outro dia');
+	// "remarcar para o próximo vago"
+	const cheio = await req('POST', '/api/app/posts/agendar', { oferta: panela.id, grupos: [grupoCasa.id], quando: 'proximo', forcar: true, limite: 'ajustar' }, dono);
+	assert.equal(cheio.status, 200, cheio.txt);
 	assert.ok(new Date(cheio.json.criados[0].agendado_para.replace(' ', 'T')) >= amanha0, 'foi para outro dia: ' + cheio.json.criados[0].agendado_para);
-	// "agora" com o dia cheio avisa
+	// lote também pergunta antes
+	const loteCheio = await req('POST', '/api/app/posts/agendar-lote', { ofertas: [ofertaId], forcar: true }, dono);
+	assert.ok(loteCheio.json.confirmar_limite && loteCheio.json.criados === 0, JSON.stringify(loteCheio.json));
+	// "manter o horário": grava com ignorar_limite e o despacho não remarca
 	const agoraCheio = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: 'agora', forcar: true }, dono);
-	assert.ok(agoraCheio.json.avisos.some((a) => /limite de \d+ posts\/dia/.test(a)), JSON.stringify(agoraCheio.json));
-	// reorganizar tira o excedente de hoje
+	assert.ok(agoraCheio.json.confirmar_limite?.fixo, JSON.stringify(agoraCheio.json));
+	const furar = await req('POST', '/api/app/posts/agendar', { oferta: ofertaId, grupos: [grupoCasa.id], quando: 'agora', forcar: true, limite: 'ignorar' }, dono);
+	let pFurou = null;
+	for (let i = 0; i < 100; i++) {
+		pFurou = (await req('GET', `/api/collections/posts/records/${furar.json.criados[0].id}`, null, dono)).json;
+		if (pFurou.status === 'enviado' || pFurou.status === 'erro') break;
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	assert.equal(pFurou.status, 'enviado', 'saiu mesmo com o limite cheio: ' + JSON.stringify([pFurou.status, pFurou.erro]));
+	// "enviar agora" de um post da fila também pergunta
+	const agoraAcao = await req('POST', `/api/app/posts/${cheio.json.criados[0].id}/acao`, { acao: 'agora' }, dono);
+	assert.ok(agoraAcao.json.confirmar_limite, JSON.stringify(agoraAcao.json));
+	// reorganizar: com o dia cheio nada de hoje precisa mudar (já foi pedido o próximo vago)
 	const reo = await req('POST', '/api/app/fila/reorganizar', {}, dono);
 	assert.equal(reo.status, 200, reo.txt);
-	assert.ok(reo.json.movidos >= 1, JSON.stringify(reo.json));
-	const pAgora = (await req('GET', `/api/collections/posts/records/${agoraCheio.json.criados[0].id}`, null, dono)).json;
-	assert.ok(new Date(pAgora.agendado_para.replace(' ', 'T')) >= amanha0, 'reorganizado para outro dia');
-	for (const id of [cheio.json.criados[0].id, pAgora.id]) await req('POST', `/api/app/posts/${id}/acao`, { acao: 'cancelar' }, dono);
+	const pAgora = cheio.json.criados[0];
+	await req('POST', `/api/app/posts/${pAgora.id}/acao`, { acao: 'cancelar' }, dono);
 
 	// número reserva
 	await req('PATCH', `/api/collections/configuracoes/records/${cfg.id}`, { envio_max_dia: 0 }, dono);
