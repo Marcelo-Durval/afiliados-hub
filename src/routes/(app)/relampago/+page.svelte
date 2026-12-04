@@ -18,9 +18,11 @@
 	 * sem gravar nada; a equipe escolhe e importa/agenda só o que quiser.
 	 */
 	let categorias = $state<any[]>([]);
+	let catsShopee = $state<any[]>([]);
 	let f = $state({
 		palavra: '',
 		categoria: '',
+		shopee_cat: '',
 		desconto_min: 30,
 		preco_min: '' as any,
 		preco_max: '' as any,
@@ -55,6 +57,9 @@
 		categorias = await pb
 			.collection('categorias')
 			.getFullList({ sort: 'nome', filter: 'ativa = true' });
+		api('shopee/categorias')
+			.then((c) => (catsShopee = c))
+			.catch(() => {});
 		relogio = setInterval(() => (agora = Date.now()), 30000);
 		buscar();
 	});
@@ -108,7 +113,10 @@
 					// importadas ficam em Ofertas mesmo se a pessoa cancelar aqui
 					const d = await decidirLimite(l.confirmar_limite);
 					if (!d) {
-						toast(`${r.ids.length} oferta(s) importada(s) — estão em Ofertas, sem agendar.`, 'info');
+						toast(
+							`${r.ids.length} oferta(s) importada(s) — estão em Ofertas, sem agendar.`,
+							'info'
+						);
 						loteAberto = false;
 						return;
 					}
@@ -155,6 +163,23 @@
 			bind:value={f.palavra}
 			placeholder="O que procurar? (vazio = destaques ou palavras da categoria)"
 		/>
+		<select
+			class="input w-auto max-w-[45%] shrink sm:max-w-[16rem]"
+			aria-label="Categoria da Shopee"
+			title="Puxa direto da Shopee só produtos desta categoria"
+			bind:value={f.shopee_cat}
+			onchange={() => buscar()}
+		>
+			<option value="">Categoria da Shopee: todas</option>
+			{#each catsShopee as c (c.id)}
+				<optgroup label={c.nome}>
+					<option value={String(c.id)}>{c.nome} (tudo)</option>
+					{#each c.sub as s (s.id)}
+						<option value={String(s.id)}>{s.nome}</option>
+					{/each}
+				</optgroup>
+			{/each}
+		</select>
 		<button class="btn shrink-0" disabled={buscando}><Icon nome="search" size={15} /></button>
 	</form>
 	<div
@@ -288,7 +313,12 @@
 	</div>
 {:else if resultado}
 	<p class="mb-2 text-[12.5px] text-fg-dim">
-		{resultado.total} oferta(s) de {resultado.analisadas} analisadas{buscando
+		{resultado.total} oferta(s) de {resultado.analisadas} analisadas{#if resultado.categoria_shopee}
+			{' · '}categoria da Shopee:
+			<strong class="text-fg">
+				{resultado.categoria_shopee}
+			</strong>{#if resultado.categoria_por_nome}
+				(a Shopee não aceitou o filtro direto; buscado pelo nome da categoria){/if}{/if}{buscando
 			? ' · atualizando…'
 			: ''}
 	</p>

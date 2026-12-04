@@ -223,6 +223,9 @@
 					(r.motivos_texto ? ` Fora dos filtros: ${r.motivos_texto}.` : '') +
 					(r.categoria_por_nome
 						? ' (A Shopee não aceitou o filtro de categoria; a busca foi feita pelo nome da categoria.)'
+						: '') +
+					(r.parou_por_erro
+						? ' A Shopee parou de responder no meio; o que veio até ali foi gravado.'
 						: ''),
 				'success',
 				9000
@@ -771,7 +774,9 @@
 			<h3 class="label-caps mb-1.5">
 				{fora.length} oferta(s) NÃO foram agendadas — continuam marcadas na lista
 			</h3>
-			<ul class="mb-4 divide-y divide-[var(--border-soft)] rounded-lg border border-[var(--border-soft)]">
+			<ul
+				class="mb-4 divide-y divide-[var(--border-soft)] rounded-lg border border-[var(--border-soft)]"
+			>
 				{#each fora as n (n.oferta)}
 					<li class="px-3 py-2 text-[13px]">
 						<div class="font-semibold">{n.titulo}</div>
@@ -782,7 +787,9 @@
 		{/if}
 		{#if parciais.length}
 			<h3 class="label-caps mb-1.5">{parciais.length} agendada(s) só em parte dos canais</h3>
-			<ul class="divide-y divide-[var(--border-soft)] rounded-lg border border-[var(--border-soft)]">
+			<ul
+				class="divide-y divide-[var(--border-soft)] rounded-lg border border-[var(--border-soft)]"
+			>
 				{#each parciais as n (n.oferta)}
 					<li class="px-3 py-2 text-[13px]">
 						<div class="font-semibold">{n.titulo}</div>
@@ -792,9 +799,8 @@
 			</ul>
 		{/if}
 		<p class="mt-3 text-[12px] text-fg-dim">
-			Repetidas: o app não reagenda a mesma oferta no mesmo canal dentro do intervalo de
-			duplicata (Configurações → Envio). Para mandar assim mesmo, use “Agendar repetidas mesmo
-			assim”.
+			Repetidas: o app não reagenda a mesma oferta no mesmo canal dentro do intervalo de duplicata
+			(Configurações → Envio). Para mandar assim mesmo, use “Agendar repetidas mesmo assim”.
 		</p>
 	{/if}
 	{#snippet footer()}

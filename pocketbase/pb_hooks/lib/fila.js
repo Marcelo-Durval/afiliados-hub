@@ -209,7 +209,10 @@ function avisosDoModelo(m, oferta) {
 function linkCurto(app, oferta, grupo) {
 	const u = util();
 	let link = null;
-	const achados = app.findRecordsByFilter('links', 'oferta = {:o} && grupo = {:g}', '-created', 1, 0, { o: oferta.id, g: grupo ? grupo.id : '' });
+	// sem grupo: o filtro precisa do '' literal (com parâmetro vazio não acha nada e criava um link a cada visita)
+	const achados = grupo
+		? app.findRecordsByFilter('links', 'oferta = {:o} && grupo = {:g}', '-created', 1, 0, { o: oferta.id, g: grupo.id })
+		: app.findRecordsByFilter('links', "oferta = {:o} && grupo = ''", '-created', 1, 0, { o: oferta.id });
 	if (achados.length) link = achados[0];
 	if (!link) {
 		const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(oferta.getString('plataforma'));

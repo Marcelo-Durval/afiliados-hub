@@ -4,12 +4,15 @@
 	import { brl, erroMsg } from '$lib/format';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import { painelAlertas } from '$lib/vitrineAlerta.svelte';
 
 	/**
 	 * "Me avise quando baixar": login com Google → confirma o WhatsApp →
 	 * cola o link do produto. O sistema avisa no WhatsApp quando o preço cair.
 	 */
-	let { comMl = false }: { comMl?: boolean } = $props();
+	let { comMl = false, class: cls = 'card mb-5 p-4' }: { comMl?: boolean; class?: string } =
+		$props();
+	let alvoItem = $state('');
 	const lojas = $derived(comMl ? 'da Shopee ou do Mercado Livre' : 'da Shopee');
 	let eu = $state<any>(null);
 	let alertas = $state<any[]>([]);
@@ -105,6 +108,22 @@
 			alvo = '';
 		});
 
+	/** Produto escolhido no detalhe da vitrine (sem colar link). */
+	const observarItem = () =>
+		acao(async () => {
+			const it = painelAlertas.item;
+			if (!it) return;
+			const a = await apiVitrine('alertas', {
+				plataforma: it.plataforma,
+				item_id: it.item_id,
+				shop_id: it.shop_id,
+				preco_alvo: Number(String(alvoItem).replace(',', '.')) || 0
+			});
+			alertas = [a, ...alertas];
+			painelAlertas.item = null;
+			alvoItem = '';
+		});
+
 	const remover = (a: any) =>
 		acao(async () => {
 			await pbVitrine.collection('alertas').delete(a.id);
@@ -117,7 +136,7 @@
 	};
 </script>
 
-<section class="card mb-5 p-4">
+<section class={cls}>
 	<div class="mb-1 flex items-center gap-2">
 		<Icon nome="sino" size={17} />
 		<p class="text-[14.5px] font-bold">Me avise quando baixar</p>
@@ -126,6 +145,22 @@
 		{/if}
 	</div>
 
+	{#if painelAlertas.item && (!eu || !eu.whatsapp_verificado)}
+		<div class="mb-3 flex items-center gap-3 rounded-lg border border-line-soft bg-surface-2 p-2.5">
+			<Thumb
+				src={painelAlertas.item.imagem}
+				class="h-11 w-11 shrink-0 rounded-md bg-white object-contain"
+			/>
+			<div class="min-w-0 text-[12.5px]">
+				<div class="line-clamp-1 font-semibold">{painelAlertas.item.titulo}</div>
+				<div class="text-fg-dim">
+					Agora {brl(painelAlertas.item.preco)} · {eu
+						? 'confirme seu WhatsApp para monitorar'
+						: 'entre para monitorar'}
+				</div>
+			</div>
+		</div>
+	{/if}
 	{#if !eu}
 		<p class="mb-3 text-[13px] text-fg-muted">
 			Cole o link de um produto {lojas} que você quer comprar. A gente fica de olho no preço e te avisa
@@ -195,6 +230,43 @@
 			Avisos no WhatsApp {eu.whatsapp} ·
 			<button class="underline" onclick={trocarNumero}>trocar</button>
 		</p>
+		{#if painelAlertas.item}
+			<div class="mb-3 rounded-lg border border-[rgba(var(--accent-rgb),.4)] bg-accent-soft p-3">
+				<div class="flex items-center gap-3">
+					<Thumb
+						src={painelAlertas.item.imagem}
+						class="h-12 w-12 shrink-0 rounded-md bg-white object-contain"
+					/>
+					<div class="min-w-0 flex-1 text-[12.5px]">
+						<div class="line-clamp-2 font-semibold">{painelAlertas.item.titulo}</div>
+						<div class="text-fg-dim">Agora {brl(painelAlertas.item.preco)}</div>
+					</div>
+					<button
+						class="btn btn-ghost btn-icon shrink-0"
+						aria-label="Não monitorar"
+						onclick={() => (painelAlertas.item = null)}
+					>
+						<Icon nome="x" size={14} />
+					</button>
+				</div>
+				<div class="mt-2.5 flex flex-col gap-2 sm:flex-row">
+					<input
+						class="input min-w-0 flex-1"
+						inputmode="decimal"
+						placeholder="Avisar abaixo de R$ (opcional)"
+						bind:value={alvoItem}
+					/>
+					<button class="btn" onclick={observarItem} disabled={ocupado}>
+						<Icon nome="sino" size={14} />
+						{ocupado ? 'Salvando…' : 'Monitorar este produto'}
+					</button>
+				</div>
+				<p class="mt-1.5 text-[11.5px] text-fg-dim">
+					Sem valor: avisamos em qualquer queda relevante de preço.
+				</p>
+			</div>
+			<p class="mb-1.5 text-[12px] text-fg-dim">Ou cole o link de outro produto:</p>
+		{/if}
 		<div class="flex flex-col gap-2 sm:flex-row">
 			<input
 				class="input min-w-0 flex-1"

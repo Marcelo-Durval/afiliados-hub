@@ -14,11 +14,51 @@ import crypto from 'node:crypto';
 const PORTA = Number(process.env.MOCK_PORT || 8787);
 const APP_ID = '123';
 const SECRET = 'segredo';
-export const estado = { enviados: [], sessao: 'WORKING', falharEnvio: 0, precoFone: '59.9', precoPanela: '299', subIdVenda: '', ntfy: [] };
+export const estado = {
+	enviados: [],
+	sessao: 'WORKING',
+	falharEnvio: 0,
+	precoFone: '59.9',
+	precoPanela: '299',
+	subIdVenda: '',
+	ntfy: []
+};
 
 const produtos = [
-	{ itemId: 22334455667, shopId: 111222, productName: 'Fone Bluetooth TWS com Case', productCatIds: [100636, 100637, 100640], shopName: 'Loja Som', imageUrl: 'https://cf.shopee.com.br/file/fone.jpg', productLink: 'https://shopee.com.br/product/111222/22334455667', offerLink: 'https://s.shopee.com.br/longo1', priceMin: '59.9', priceMax: '59.9', priceDiscountRate: 40, commissionRate: '0.08', commission: '4.79', sales: 1520, ratingStar: '4.8' },
-	{ itemId: 99887766554, shopId: 333444, productName: 'Panela de Pressão Elétrica 5L', productCatIds: [100700, 100701], shopName: 'Casa Top', imageUrl: 'https://cf.shopee.com.br/file/panela.jpg', productLink: 'https://shopee.com.br/product/333444/99887766554', offerLink: 'https://s.shopee.com.br/longo2', priceMin: '299', priceMax: '299', priceDiscountRate: 10, commissionRate: '0.05', commission: '14.95', sales: 87, ratingStar: '4.6' }
+	{
+		itemId: 22334455667,
+		shopId: 111222,
+		productName: 'Fone Bluetooth TWS com Case',
+		productCatIds: [100636, 100637, 100640],
+		shopName: 'Loja Som',
+		imageUrl: 'https://cf.shopee.com.br/file/fone.jpg',
+		productLink: 'https://shopee.com.br/product/111222/22334455667',
+		offerLink: 'https://s.shopee.com.br/longo1',
+		priceMin: '59.9',
+		priceMax: '59.9',
+		priceDiscountRate: 40,
+		commissionRate: '0.08',
+		commission: '4.79',
+		sales: 1520,
+		ratingStar: '4.8'
+	},
+	{
+		itemId: 99887766554,
+		shopId: 333444,
+		productName: 'Panela de Pressão Elétrica 5L',
+		productCatIds: [100700, 100701],
+		shopName: 'Casa Top',
+		imageUrl: 'https://cf.shopee.com.br/file/panela.jpg',
+		productLink: 'https://shopee.com.br/product/333444/99887766554',
+		offerLink: 'https://s.shopee.com.br/longo2',
+		priceMin: '299',
+		priceMax: '299',
+		priceDiscountRate: 10,
+		commissionRate: '0.05',
+		commission: '14.95',
+		sales: 87,
+		ratingStar: '4.6'
+	}
 ];
 
 function json(res, status, corpo) {
@@ -29,45 +69,144 @@ function json(res, status, corpo) {
 function shopee(req, res, corpo) {
 	const auth = req.headers['authorization'] || '';
 	const m = /^SHA256 Credential=(\w+), Timestamp=(\d+), Signature=([a-f0-9]{64})$/.exec(auth);
-	if (!m) return json(res, 200, { errors: [{ message: 'Invalid Authorization Header', extensions: { code: 10020 } }] });
-	const esperado = crypto.createHash('sha256').update(m[1] + m[2] + corpo + SECRET).digest('hex');
-	if (m[1] !== APP_ID || m[3] !== esperado) return json(res, 200, { errors: [{ message: 'Invalid Signature', extensions: { code: 10020 } }] });
+	if (!m)
+		return json(res, 200, {
+			errors: [{ message: 'Invalid Authorization Header', extensions: { code: 10020 } }]
+		});
+	const esperado = crypto
+		.createHash('sha256')
+		.update(m[1] + m[2] + corpo + SECRET)
+		.digest('hex');
+	if (m[1] !== APP_ID || m[3] !== esperado)
+		return json(res, 200, {
+			errors: [{ message: 'Invalid Signature', extensions: { code: 10020 } }]
+		});
 	const { query } = JSON.parse(corpo);
 	if (query.includes('generateShortLink')) {
 		const sub = /subIds: \["([^"]+)"/.exec(query);
-		return json(res, 200, { data: { generateShortLink: { shortLink: `https://s.shopee.com.br/af${sub ? sub[1] : ''}` } } });
+		return json(res, 200, {
+			data: { generateShortLink: { shortLink: `https://s.shopee.com.br/af${sub ? sub[1] : ''}` } }
+		});
 	}
 	if (query.includes('conversionReport')) {
 		const nodes = estado.subIdVenda
 			? [
-					{ purchaseTime: Math.floor(Date.now() / 1000) - 3600, clickTime: Math.floor(Date.now() / 1000) - 7200, conversionId: 9001, totalCommission: '4.79', utmContent: `${estado.subIdVenda}----`, orders: [{ orderId: 'PED1', orderStatus: 'PENDING', items: [{ itemId: 22334455667, itemName: 'Fone Bluetooth TWS com Case', itemPrice: '59.9', qty: 1, itemTotalCommission: '4.79' }] }] },
-					{ purchaseTime: Math.floor(Date.now() / 1000) - 1800, clickTime: Math.floor(Date.now() / 1000) - 3000, conversionId: 9002, totalCommission: '0', utmContent: 'outro', orders: [{ orderId: 'PED2', orderStatus: 'CANCELLED', items: [{ itemId: 99887766554, itemName: 'Panela', itemPrice: '299', qty: 1, itemTotalCommission: '14.95' }] }] }
+					{
+						purchaseTime: Math.floor(Date.now() / 1000) - 3600,
+						clickTime: Math.floor(Date.now() / 1000) - 7200,
+						conversionId: 9001,
+						totalCommission: '4.79',
+						utmContent: `${estado.subIdVenda}----`,
+						orders: [
+							{
+								orderId: 'PED1',
+								orderStatus: 'PENDING',
+								items: [
+									{
+										itemId: 22334455667,
+										itemName: 'Fone Bluetooth TWS com Case',
+										itemPrice: '59.9',
+										qty: 1,
+										itemTotalCommission: '4.79'
+									}
+								]
+							}
+						]
+					},
+					{
+						purchaseTime: Math.floor(Date.now() / 1000) - 1800,
+						clickTime: Math.floor(Date.now() / 1000) - 3000,
+						conversionId: 9002,
+						totalCommission: '0',
+						utmContent: 'outro',
+						orders: [
+							{
+								orderId: 'PED2',
+								orderStatus: 'CANCELLED',
+								items: [
+									{
+										itemId: 99887766554,
+										itemName: 'Panela',
+										itemPrice: '299',
+										qty: 1,
+										itemTotalCommission: '14.95'
+									}
+								]
+							}
+						]
+					}
 				]
 			: [];
-		return json(res, 200, { data: { conversionReport: { nodes, pageInfo: { hasNextPage: false, scrollId: '' } } } });
+		return json(res, 200, {
+			data: { conversionReport: { nodes, pageInfo: { hasNextPage: false, scrollId: '' } } }
+		});
 	}
 	// como a API real com uma categoria que ela não aceita
 	if (query.includes('productOfferV2') && /productCatId: \d/.test(query) && estado.catErro) {
-		return json(res, 200, { errors: [{ message: 'error [10000]: System Error', extensions: { code: 10000, message: 'System Error' } }] });
+		return json(res, 200, {
+			errors: [
+				{
+					message: 'error [10000]: System Error',
+					extensions: { code: 10000, message: 'System Error' }
+				}
+			]
+		});
+	}
+	// a API real também responde 10000 em algumas combinações de ordem + palavra e em páginas fundas
+	if (
+		query.includes('productOfferV2') &&
+		estado.ordemErro &&
+		query.includes('keyword:') &&
+		!/sortType: 1\b/.test(query)
+	) {
+		return json(res, 200, {
+			errors: [
+				{
+					message: 'error [10000]: System Error',
+					extensions: { code: 10000, message: 'System Error' }
+				}
+			]
+		});
 	}
 	if (query.includes('productOfferV2') && query.includes('keyword: "lote"')) {
 		// catálogo grande: 30 por página, 4 páginas; respeita productCatId
 		const pg = Number((/page: (\d+)/.exec(query) || [])[1] || 1);
+		if (estado.paginaErroDe && pg >= estado.paginaErroDe) {
+			return json(res, 200, {
+				errors: [
+					{
+						message: 'error [10000]: System Error',
+						extensions: { code: 10000, message: 'System Error' }
+					}
+				]
+			});
+		}
 		const cat = (/productCatId: (\d+)/.exec(query) || [])[1];
 		const nodes = [];
 		for (let i = 0; i < 30; i++) {
 			const n = pg * 1000 + i;
 			const c = cat ? Number(cat) : i % 2 ? 11059988 : 11059974;
-			nodes.push({ ...produtos[0], itemId: 5000000 + n, shopId: 777, productName: `Produto lote ${n}`, productCatIds: [c, c + 1], productLink: `https://shopee.com.br/product/777/${5000000 + n}` });
+			nodes.push({
+				...produtos[0],
+				itemId: 5000000 + n,
+				shopId: 777,
+				productName: `Produto lote ${n}`,
+				productCatIds: [c, c + 1],
+				productLink: `https://shopee.com.br/product/777/${5000000 + n}`
+			});
 		}
-		return json(res, 200, { data: { productOfferV2: { nodes, pageInfo: { page: pg, limit: 30, hasNextPage: pg < 4 } } } });
+		return json(res, 200, {
+			data: { productOfferV2: { nodes, pageInfo: { page: pg, limit: 30, hasNextPage: pg < 4 } } }
+		});
 	}
 	if (query.includes('productOfferV2')) {
 		const item = /itemId: (\d+)/.exec(query);
 		produtos[0].priceMin = estado.precoFone;
 		produtos[1].priceMin = estado.precoPanela;
 		const nodes = item ? produtos.filter((p) => String(p.itemId) === item[1]) : produtos;
-		return json(res, 200, { data: { productOfferV2: { nodes, pageInfo: { page: 1, limit: 30, hasNextPage: false } } } });
+		return json(res, 200, {
+			data: { productOfferV2: { nodes, pageInfo: { page: 1, limit: 30, hasNextPage: false } } }
+		});
 	}
 	return json(res, 200, { errors: [{ message: 'query desconhecida' }] });
 }
@@ -76,21 +215,62 @@ function waha(req, res, corpo) {
 	if (req.headers['x-api-key'] !== 'chave-waha') return json(res, 401, { message: 'Unauthorized' });
 	const url = req.url;
 	if (url === '/api/sessions/reserva' && req.method === 'GET') {
-		return json(res, 200, { name: 'reserva', status: estado.sessaoReserva || 'STOPPED', me: { id: '5581888888888@c.us', pushName: 'Reserva' } });
+		return json(res, 200, {
+			name: 'reserva',
+			status: estado.sessaoReserva || 'STOPPED',
+			me: { id: '5581888888888@c.us', pushName: 'Reserva' }
+		});
 	}
 	if (url === '/api/sessions/default' && req.method === 'GET') {
-		return json(res, 200, { name: 'default', status: estado.sessao, me: estado.sessao === 'WORKING' ? { id: '5581999999999@c.us', pushName: 'Ofertas' } : null });
+		return json(res, 200, {
+			name: 'default',
+			status: estado.sessao,
+			me: estado.sessao === 'WORKING' ? { id: '5581999999999@c.us', pushName: 'Ofertas' } : null
+		});
 	}
-	if (url === '/api/default/groups') return json(res, 200, [{ id: { _serialized: '120363000000000001@g.us' }, subject: 'Ofertas VIP' }, { id: '120363000000000002@g.us', name: 'Casa & Cozinha' }]);
-	if (url === '/api/default/channels') return json(res, 200, [{ id: '120363999999999999@newsletter', name: 'Canal Ofertas', role: 'OWNER' }, { id: 'x@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' }]);
-	if (url === '/api/default/channels/0029VaPromo123') return json(res, 200, { id: '120363888888888888@newsletter', name: 'Achadinhos Oficial', role: 'OWNER' });
-	if (url === '/api/default/channels/0029VaAlheio99') return json(res, 200, { id: '120363777777777777@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' });
-	if (url.startsWith('/api/default/chats/x%40newsletter/messages') || url.startsWith('/api/default/chats/x@newsletter/messages')) {
+	if (url === '/api/default/groups')
+		return json(res, 200, [
+			{ id: { _serialized: '120363000000000001@g.us' }, subject: 'Ofertas VIP' },
+			{ id: '120363000000000002@g.us', name: 'Casa & Cozinha' }
+		]);
+	if (url === '/api/default/channels')
+		return json(res, 200, [
+			{ id: '120363999999999999@newsletter', name: 'Canal Ofertas', role: 'OWNER' },
+			{ id: 'x@newsletter', name: 'Canal de outro', role: 'SUBSCRIBER' }
+		]);
+	if (url === '/api/default/channels/0029VaPromo123')
+		return json(res, 200, {
+			id: '120363888888888888@newsletter',
+			name: 'Achadinhos Oficial',
+			role: 'OWNER'
+		});
+	if (url === '/api/default/channels/0029VaAlheio99')
+		return json(res, 200, {
+			id: '120363777777777777@newsletter',
+			name: 'Canal de outro',
+			role: 'SUBSCRIBER'
+		});
+	if (
+		url.startsWith('/api/default/chats/x%40newsletter/messages') ||
+		url.startsWith('/api/default/chats/x@newsletter/messages')
+	) {
 		const agora = Math.floor(Date.now() / 1000);
 		return json(res, 200, [
-			{ id: 'antiga', timestamp: agora - 3 * 86400, body: 'velha https://shopee.com.br/product/111222/22334455667' },
-			{ id: 'm1', timestamp: agora - 600, body: '🔥 Panela top!\n🎟️ Cupom: ACHEI10\nhttps://shopee.com.br/Panela-de-Pressao-i.333444.99887766554?smtt=0.0.9' },
-			{ id: 'm2', timestamp: agora - 300, body: '📦 Kindle na Amazon https://amzn.to/abc e de novo a panela https://shopee.com.br/product/333444/99887766554' },
+			{
+				id: 'antiga',
+				timestamp: agora - 3 * 86400,
+				body: 'velha https://shopee.com.br/product/111222/22334455667'
+			},
+			{
+				id: 'm1',
+				timestamp: agora - 600,
+				body: '🔥 Panela top!\n🎟️ Cupom: ACHEI10\nhttps://shopee.com.br/Panela-de-Pressao-i.333444.99887766554?smtt=0.0.9'
+			},
+			{
+				id: 'm2',
+				timestamp: agora - 300,
+				body: '📦 Kindle na Amazon https://amzn.to/abc e de novo a panela https://shopee.com.br/product/333444/99887766554'
+			},
 			{ id: 'm3', timestamp: agora - 120, body: 'Bom dia, pessoal! Sem link hoje.' }
 		]);
 	}
@@ -120,17 +300,24 @@ function waha(req, res, corpo) {
 		const tel = new URL('http://x' + url).searchParams.get('phone') || '';
 		if (tel.endsWith('0000')) return json(res, 200, { numberExists: false });
 		// como o WhatsApp real: número antigo sem o 9 depois do DDD
-		return json(res, 200, { numberExists: true, chatId: tel.replace(/^(55\d{2})9(\d{8})$/, '$1$2') + '@c.us' });
+		return json(res, 200, {
+			numberExists: true,
+			chatId: tel.replace(/^(55\d{2})9(\d{8})$/, '$1$2') + '@c.us'
+		});
 	}
 	if (url === '/api/send/link-custom-preview') {
 		const b = JSON.parse(corpo);
 		estado.enviados.push({ ...b, previa: b.preview });
-		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_LNK' + estado.enviados.length } });
+		return json(res, 201, {
+			id: { _serialized: 'true_' + b.chatId + '_LNK' + estado.enviados.length }
+		});
 	}
 	if (url === '/api/sendImage') {
 		const b = JSON.parse(corpo);
 		estado.enviados.push({ ...b, text: b.caption, imagem: b.file && b.file.url });
-		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_IMG' + estado.enviados.length } });
+		return json(res, 201, {
+			id: { _serialized: 'true_' + b.chatId + '_IMG' + estado.enviados.length }
+		});
 	}
 	if (url === '/api/sendText') {
 		if (estado.falharEnvio > 0) {
@@ -139,15 +326,22 @@ function waha(req, res, corpo) {
 		}
 		const b = JSON.parse(corpo);
 		estado.enviados.push(b);
-		return json(res, 201, { id: { _serialized: 'true_' + b.chatId + '_MSG' + estado.enviados.length } });
+		return json(res, 201, {
+			id: { _serialized: 'true_' + b.chatId + '_MSG' + estado.enviados.length }
+		});
 	}
 	if (url === '/api/default/auth/request-code' && req.method === 'POST') {
-		if (estado.sessao !== 'SCAN_QR_CODE') return json(res, 422, { statusCode: 422, message: `Can request code only in SCAN_QR_CODE status. The current status is ${estado.sessao}` });
+		if (estado.sessao !== 'SCAN_QR_CODE')
+			return json(res, 422, {
+				statusCode: 422,
+				message: `Can request code only in SCAN_QR_CODE status. The current status is ${estado.sessao}`
+			});
 		const b = JSON.parse(corpo || '{}');
 		estado.pareamento = b.phoneNumber;
 		return json(res, 201, { code: 'ABCD1234' });
 	}
-	if (url.startsWith('/api/default/auth/qr')) return json(res, 200, { mimetype: 'image/png', data: 'iVBORw0KGgo=' });
+	if (url.startsWith('/api/default/auth/qr'))
+		return json(res, 200, { mimetype: 'image/png', data: 'iVBORw0KGgo=' });
 	return json(res, 404, { message: 'not found ' + url });
 }
 
@@ -157,37 +351,86 @@ function mercadoLivre(req, res, corpo) {
 	estado.ml = estado.ml || { refreshes: 0, chamadas: [] };
 	if (url === '/oauth/token' && req.method === 'POST') {
 		const f = Object.fromEntries(new URLSearchParams(corpo));
-		if (f.client_id !== 'app-ml' || f.client_secret !== 'segredo-ml') return json(res, 401, { error: 'invalid_client', message: 'invalid client' });
-		if (f.grant_type === 'authorization_code' && f.code === 'code-ok' && /\/api\/app\/ml\/callback$/.test(f.redirect_uri)) {
+		if (f.client_id !== 'app-ml' || f.client_secret !== 'segredo-ml')
+			return json(res, 401, { error: 'invalid_client', message: 'invalid client' });
+		if (
+			f.grant_type === 'authorization_code' &&
+			f.code === 'code-ok' &&
+			/\/api\/app\/ml\/callback$/.test(f.redirect_uri)
+		) {
 			// PKCE: o desafio enviado na autorização tem de bater com o verifier
-			const desafio = createHash('sha256').update(f.code_verifier || '').digest('base64url');
-			if (estado.mlDesafio && desafio !== estado.mlDesafio) return json(res, 400, { error: 'invalid_grant', message: 'code_verifier inválido' });
-			return json(res, 200, { access_token: 'at-1', refresh_token: 'rt-1', expires_in: 21600, user_id: 99 });
+			const desafio = createHash('sha256')
+				.update(f.code_verifier || '')
+				.digest('base64url');
+			if (estado.mlDesafio && desafio !== estado.mlDesafio)
+				return json(res, 400, { error: 'invalid_grant', message: 'code_verifier inválido' });
+			return json(res, 200, {
+				access_token: 'at-1',
+				refresh_token: 'rt-1',
+				expires_in: 21600,
+				user_id: 99
+			});
 		}
 		if (f.grant_type === 'refresh_token' && f.refresh_token === 'rt-' + (estado.ml.refreshes + 1)) {
 			estado.ml.refreshes++;
 			const n = estado.ml.refreshes + 1;
-			return json(res, 200, { access_token: 'at-' + n, refresh_token: 'rt-' + n, expires_in: 21600, user_id: 99 });
+			return json(res, 200, {
+				access_token: 'at-' + n,
+				refresh_token: 'rt-' + n,
+				expires_in: 21600,
+				user_id: 99
+			});
 		}
 		return json(res, 400, { error: 'invalid_grant', message: 'invalid grant' });
 	}
 	const auth = req.headers['authorization'] || '';
-	const valido = auth === 'Bearer at-' + (estado.ml.refreshes + 1) && !(estado.mlExpirar && estado.ml.refreshes === 0);
+	const valido =
+		auth === 'Bearer at-' + (estado.ml.refreshes + 1) &&
+		!(estado.mlExpirar && estado.ml.refreshes === 0);
 	estado.ml.chamadas.push(url);
 	if (!valido) return json(res, 401, { message: 'invalid access token' });
 	if (url === '/users/me') return json(res, 200, { id: 99, nickname: 'AFILIADO_TESTE' });
 	if (url.startsWith('/users/')) return json(res, 200, { id: 7, nickname: 'LOJA_ML' });
 	if (url === '/items/MLB3846018133') {
-		return json(res, 200, { id: 'MLB3846018133', title: 'Fone Bluetooth ML Pro', price: 200, original_price: null, status: 'active', permalink: 'https://produto.mercadolivre.com.br/MLB-3846018133-fone-bluetooth-ml-pro-_JM', pictures: [{ secure_url: 'https://http2.mlstatic.com/fone.jpg' }], seller_id: 7, official_store_id: 55, category_id: 'MLB3697', shipping: { free_shipping: true } });
+		return json(res, 200, {
+			id: 'MLB3846018133',
+			title: 'Fone Bluetooth ML Pro',
+			price: 200,
+			original_price: null,
+			status: 'active',
+			permalink: 'https://produto.mercadolivre.com.br/MLB-3846018133-fone-bluetooth-ml-pro-_JM',
+			pictures: [{ secure_url: 'https://http2.mlstatic.com/fone.jpg' }],
+			seller_id: 7,
+			official_store_id: 55,
+			category_id: 'MLB3697',
+			shipping: { free_shipping: true }
+		});
 	}
-	if (url.startsWith('/items/MLB3846018133/sale_price')) return json(res, 200, { amount: Number(estado.precoMl || 139.9), regular_amount: 200 });
+	if (url.startsWith('/items/MLB3846018133/sale_price'))
+		return json(res, 200, { amount: Number(estado.precoMl || 139.9), regular_amount: 200 });
 	if (url.startsWith('/items/')) return json(res, 404, { message: 'not found' });
 	if (url.startsWith('/products/search')) {
 		const q = new URL('http://x' + url).searchParams.get('q') || '';
-		return json(res, 200, { paging: { total: q ? 1 : 0 }, results: q ? [{ id: 'MLB19615296', name: 'Air Fryer 4L' }] : [] });
+		return json(res, 200, {
+			paging: { total: q ? 1 : 0 },
+			results: q ? [{ id: 'MLB19615296', name: 'Air Fryer 4L' }] : []
+		});
 	}
 	if (url === '/products/MLB19615296') {
-		return json(res, 200, { id: 'MLB19615296', name: 'Air Fryer Fritadeira 4L', permalink: 'https://www.mercadolivre.com.br/air-fryer/p/MLB19615296', domain_id: 'MLB-AIR_FRYERS', pictures: [{ url: 'https://http2.mlstatic.com/air.jpg' }], buy_box_winner: { item_id: 'MLB5550001', price: 279.9, original_price: 449.9, seller_id: 7, shipping: { free_shipping: false } } });
+		return json(res, 200, {
+			id: 'MLB19615296',
+			name: 'Air Fryer Fritadeira 4L',
+			permalink: 'https://www.mercadolivre.com.br/air-fryer/p/MLB19615296',
+			domain_id: 'MLB-AIR_FRYERS',
+			pictures: [{ url: 'https://http2.mlstatic.com/air.jpg' }],
+			buy_box_winner: {
+				item_id: 'MLB5550001',
+				price: 279.9,
+				original_price: 449.9,
+				seller_id: 7,
+				shipping: { free_shipping: false }
+			}
+		});
 	}
 	return json(res, 404, { message: 'not found ' + url });
 }
@@ -206,45 +449,103 @@ export function iniciar() {
 			if (req.url.startsWith('/ml/')) return mercadoLivre(req, res, corpo);
 			// API do Claude falsa
 			if (req.url === '/v1/messages') {
-				if (req.headers['x-api-key'] !== 'sk-teste') return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+				if (req.headers['x-api-key'] !== 'sk-teste')
+					return json(res, 401, {
+						type: 'error',
+						error: { type: 'authentication_error', message: 'invalid x-api-key' }
+					});
 				const b = JSON.parse(corpo);
 				estado.ia = estado.ia || [];
 				estado.ia.push({ body: b, beta: req.headers['anthropic-beta'] || '' });
 				return json(res, 200, {
-					id: 'msg_teste', type: 'message', role: 'assistant', model: b.model, stop_reason: 'end_turn',
-					content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: '🤖 *{titulo}* por apenas *{preco}*\nCorre!\n{link}\n_Preço pode mudar._' }],
+					id: 'msg_teste',
+					type: 'message',
+					role: 'assistant',
+					model: b.model,
+					stop_reason: 'end_turn',
+					content: [
+						{ type: 'thinking', thinking: '' },
+						{
+							type: 'text',
+							text: '🤖 *{titulo}* por apenas *{preco}*\nCorre!\n{link}\n_Preço pode mudar._'
+						}
+					],
 					usage: { input_tokens: 500, output_tokens: 80 }
 				});
 			}
 			// Google Gemini falso (generateContent + lista de modelos)
 			if (req.url.startsWith('/gemini/v1beta/models')) {
-				if (req.headers['x-goog-api-key'] !== 'AIza-teste') return json(res, 400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } });
+				if (req.headers['x-goog-api-key'] !== 'AIza-teste')
+					return json(res, 400, {
+						error: {
+							code: 400,
+							message: 'API key not valid. Please pass a valid API key.',
+							status: 'INVALID_ARGUMENT'
+						}
+					});
 				if (req.method === 'GET') {
 					return json(res, 200, {
 						models: [
-							{ name: 'models/gemini-flash-latest', displayName: 'Gemini Flash Latest', supportedGenerationMethods: ['generateContent', 'countTokens'] },
-							{ name: 'models/gemini-pro-latest', displayName: 'Gemini Pro Latest', supportedGenerationMethods: ['generateContent'] },
-							{ name: 'models/gemini-embedding-001', displayName: 'Embedding', supportedGenerationMethods: ['embedContent'] },
-							{ name: 'models/gemini-flash-image', displayName: 'Image', supportedGenerationMethods: ['generateContent'] }
+							{
+								name: 'models/gemini-flash-latest',
+								displayName: 'Gemini Flash Latest',
+								supportedGenerationMethods: ['generateContent', 'countTokens']
+							},
+							{
+								name: 'models/gemini-pro-latest',
+								displayName: 'Gemini Pro Latest',
+								supportedGenerationMethods: ['generateContent']
+							},
+							{
+								name: 'models/gemini-embedding-001',
+								displayName: 'Embedding',
+								supportedGenerationMethods: ['embedContent']
+							},
+							{
+								name: 'models/gemini-flash-image',
+								displayName: 'Image',
+								supportedGenerationMethods: ['generateContent']
+							}
 						]
 					});
 				}
 				const m = /^\/gemini\/v1beta\/models\/([\w.\-]+):generateContent$/.exec(req.url);
 				if (!m) return json(res, 404, { error: { code: 404, message: 'not found' } });
-				if (m[1] === 'gemini-sumiu') return json(res, 404, { error: { code: 404, message: 'models/gemini-sumiu is not found' } });
+				if (m[1] === 'gemini-sumiu')
+					return json(res, 404, {
+						error: { code: 404, message: 'models/gemini-sumiu is not found' }
+					});
 				const b = JSON.parse(corpo);
 				estado.gemini = estado.gemini || [];
 				estado.gemini.push({ modelo: m[1], body: b });
 				return json(res, 200, {
-					candidates: [{ content: { role: 'model', parts: [{ text: 'pensando…', thought: true }, { text: '💎 *{titulo}* só *{preco}*\n{link}\n_Preço pode mudar._' }] }, finishReason: 'STOP' }],
+					candidates: [
+						{
+							content: {
+								role: 'model',
+								parts: [
+									{ text: 'pensando…', thought: true },
+									{ text: '💎 *{titulo}* só *{preco}*\n{link}\n_Preço pode mudar._' }
+								]
+							},
+							finishReason: 'STOP'
+						}
+					],
 					usageMetadata: { promptTokenCount: 400, candidatesTokenCount: 60 }
 				});
 			}
 			// link encurtado falso: 2 redirecionamentos até a página do produto
 			// provedor OAuth2/OIDC falso (faz o papel do Google no teste)
-			if (req.url === '/oidc/token') return json(res, 200, { access_token: 'tok-oidc', token_type: 'Bearer', expires_in: 3600 });
+			if (req.url === '/oidc/token')
+				return json(res, 200, { access_token: 'tok-oidc', token_type: 'Bearer', expires_in: 3600 });
 			if (req.url === '/oidc/userinfo') {
-				return json(res, 200, { sub: 'g-123', email: 'cliente.google@gmail.com', email_verified: true, name: 'Cliente Google', picture: 'https://lh3.googleusercontent.com/a/foto' });
+				return json(res, 200, {
+					sub: 'g-123',
+					email: 'cliente.google@gmail.com',
+					email_verified: true,
+					name: 'Cliente Google',
+					picture: 'https://lh3.googleusercontent.com/a/foto'
+				});
 			}
 			if (req.url === '/curto/abc') {
 				// como o s.shopee.com.br real: para navegador, página genérica sem o produto
@@ -252,7 +553,10 @@ export function iniciar() {
 					res.writeHead(200, { 'Content-Type': 'text/html' });
 					return res.end('<html><title>Shopee Brasil</title></html>');
 				}
-				res.writeHead(302, { Location: 'http://127.0.0.1:8787/universal-link?redir=https%3A%2F%2Fshopee.com.br%2Fopaanlp%2F333444%2F99887766554%3Fsmtt%3D0' });
+				res.writeHead(302, {
+					Location:
+						'http://127.0.0.1:8787/universal-link?redir=https%3A%2F%2Fshopee.com.br%2Fopaanlp%2F333444%2F99887766554%3Fsmtt%3D0'
+				});
 				return res.end();
 			}
 			if (req.url.startsWith('/universal-link')) {
@@ -260,7 +564,10 @@ export function iniciar() {
 				return res.end();
 			}
 			if (req.url === '/ntfy' || req.url === '/ntfy/') {
-				estado.ntfy.push({ auth: req.headers['authorization'] || '', ...JSON.parse(corpo || '{}') });
+				estado.ntfy.push({
+					auth: req.headers['authorization'] || '',
+					...JSON.parse(corpo || '{}')
+				});
 				return json(res, 200, { id: 'x' });
 			}
 			return waha(req, res, corpo);

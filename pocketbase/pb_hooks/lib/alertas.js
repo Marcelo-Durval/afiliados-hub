@@ -156,18 +156,24 @@ function perfil(cliente) {
 	};
 }
 
-/** Passo 3: começa a observar um produto pelo link. */
-function criar(app, cliente, url, precoAlvo) {
+/** Passo 3: começa a observar um produto pelo link (ou pelo produto escolhido na vitrine). */
+function criar(app, cliente, url, precoAlvo, item) {
 	const u = util();
 	if (!cliente.getBool('whatsapp_verificado')) throw new BadRequestError('Confirme seu WhatsApp antes.');
 	const cfg = u.config(app);
 	const max = cfg.getInt('alerta_max_cliente') || 10;
 	const ja = app.findRecordsByFilter('alertas', 'cliente = {:c}', '', 200, 0, { c: cliente.id });
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
-	const plat = reg.detectar(url);
+	const plat = item ? item.plataforma : reg.detectar(url);
 	if (plat !== 'shopee' && plat !== 'mercadolivre') throw new BadRequestError('Por enquanto: links da Shopee ou do Mercado Livre.');
 	if (plat === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) throw new BadRequestError('Por enquanto só links da Shopee.');
-	const dados = reg.obter(plat).importarPorLink(app, url);
+	let dados;
+	if (item) {
+		const v = require(`${__hooks}/lib/vitrine.js`);
+		v.validar(plat, item.item_id, item.shop_id);
+		dados = v.aoVivo(app, plat, item.item_id, item.shop_id);
+		if (!dados) throw new BadRequestError('Este produto não está mais disponível na loja.');
+	} else dados = reg.obter(plat).importarPorLink(app, url);
 	for (const a of ja) {
 		if (a.getString('item_id') === String(dados.item_id) && a.getString('plataforma') === dados.plataforma) {
 			throw new BadRequestError('Você já está de olho neste produto.');

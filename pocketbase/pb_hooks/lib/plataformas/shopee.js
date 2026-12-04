@@ -174,7 +174,22 @@ function buscarOfertas(app, opcoes) {
 		}
 	}
 	// 2) sem o filtro da API: busca pela palavra (ou pelo nome da categoria)
-	if (cat) return montar(consultar(comPalavra(palavra || String(opcoes.nomeCategoria || '').trim())), true);
+	if (cat) {
+		const termo = palavra || String(opcoes.nomeCategoria || '').trim();
+		try {
+			return montar(consultar(comPalavra(termo)), true);
+		} catch (err) {
+			// a mesma "System Error [10000]" aparece em algumas combinações de ordem + palavra: tenta por relevância
+			if (ordem === ORDEM.relevancia || !/10000/.test(String((err && err.message) || err))) throw err;
+			args[0] = `sortType: ${ORDEM.relevancia}`;
+			try {
+				return montar(consultar(comPalavra(termo)), true);
+			} catch (err2) {
+				if (!/10000/.test(String((err2 && err2.message) || err2))) throw err2;
+				throw new BadRequestError('A Shopee não respondeu para esta categoria (erro 10000, da própria Shopee). Digite uma palavra-chave junto ou escolha outra categoria.');
+			}
+		}
+	}
 	return montar(consultar(comPalavra(palavra)), false);
 }
 
@@ -187,7 +202,12 @@ function categorias() {
 function infoCategoria(id) {
 	for (const c of categorias()) {
 		if (String(c.id) === String(id)) return { nome: c.nome, titulo: c.nome, subs: (c.sub || []).map((x) => x.nome) };
-		for (const x of c.sub || []) if (String(x.id) === String(id)) return { nome: x.nome, titulo: `${c.nome} › ${x.nome}`, subs: [] };
+		for (const x of c.sub || []) {
+			if (String(x.id) !== String(id)) continue;
+			// "Outros"/"Acessórios Adicionais" não servem de palavra de busca: usa a categoria-mãe
+			const generico = /^(outros|outras|acess[óo]rios adicionais)$/i.test(String(x.nome).trim());
+			return { nome: generico ? c.nome : x.nome, titulo: `${c.nome} › ${x.nome}`, subs: [] };
+		}
 	}
 	return null;
 }

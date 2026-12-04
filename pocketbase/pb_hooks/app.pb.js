@@ -47,6 +47,7 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	let temMais = false;
 	let paginas = 0;
 	let porNome = false;
+	let erroNoMeio = '';
 	// termos: a palavra digitada; se a Shopee não aceitar o filtro de categoria e não houver palavra,
 	// busca pelo nome de cada subcategoria (categoria inteira) ou da própria subcategoria
 	let termos = [String(b.palavra || '')];
@@ -54,7 +55,17 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	let pg = Math.max(1, Number(b.pagina || 1));
 	let limitePaginas = maxPaginas;
 	while (paginas < limitePaginas) {
-		const parte = plat.buscarOfertas(e.app, { palavra: termos[idx], ordem: b.ordem, pagina: pg, limite: 50, categoria: catShopee, nomeCategoria: info ? info.nome : '' });
+		let parte;
+		try {
+			parte = plat.buscarOfertas(e.app, { palavra: termos[idx], ordem: b.ordem, pagina: pg, limite: 50, categoria: catShopee, nomeCategoria: info ? info.nome : '' });
+		} catch (err) {
+			// já trouxe alguma coisa: uma página que falha no meio (a Shopee responde "System Error" em páginas
+			// fundas) não joga fora o que foi gravado — para aqui e avisa
+			if (!paginas) throw err;
+			erroNoMeio = String((err && err.message) || err).slice(0, 160);
+			console.log('[busca] parou na página', pg, erroNoMeio);
+			break;
+		}
 		paginas++;
 		if (parte.filtroPorNome && !porNome) {
 			porNome = true;
@@ -87,7 +98,7 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	u.auditar(e.app, user.id, 'oferta.buscar', `"${b.palavra || ''}"${nomeCat ? ' em ' + nomeCat : ''}: ${total.novas} novas, ${total.atualizadas} atualizadas`, '');
 	return e.json(
 		200,
-		Object.assign({ temMais, recebidas, paginas, minimo, categoria_nome: nomeCat, categoria_por_nome: porNome, motivos_texto: ofertas.resumoMotivos(total.motivos) }, total)
+		Object.assign({ temMais, recebidas, paginas, minimo, categoria_nome: nomeCat, categoria_por_nome: porNome, motivos_texto: ofertas.resumoMotivos(total.motivos), parou_por_erro: erroNoMeio }, total)
 	);
 });
 
@@ -698,10 +709,14 @@ routerAdd('POST', '/api/app/shopee/explorar', (e) => {
 	const ofertas = require(`${__hooks}/lib/ofertas.js`);
 	const ordemApi = b.ordem === 'maior_desconto' ? 'mais_vendidos' : b.ordem || 'mais_vendidos';
 	const paginas = Math.min(5, Math.max(1, Number(b.paginas || 3)));
+	// categoria da própria Shopee (productCatId): a loja já devolve só produtos dela
+	const catShopee = /^\d+$/.test(String(b.shopee_cat || '')) ? String(b.shopee_cat) : '';
+	const infoCat = catShopee ? plat.infoCategoria(catShopee) : null;
 	// palavras: a digitada, ou as de busca da categoria escolhida (ou destaques)
 	let palavras = [String(b.palavra || '').trim()].filter(Boolean);
-	let daCategoria = false;
-	if (!palavras.length && b.categoria) {
+	// com categoria da Shopee, a categoria do app escolhida só diz em qual canal as ofertas entram
+	let daCategoria = !!(catShopee && b.categoria);
+	if (!palavras.length && b.categoria && !catShopee) {
 		try {
 			palavras = e.app
 				.findRecordById('categorias', b.categoria)
@@ -716,9 +731,18 @@ routerAdd('POST', '/api/app/shopee/explorar', (e) => {
 	if (!palavras.length) palavras = [''];
 	const vistos = {};
 	const lista = [];
+	let porNome = false;
 	for (const palavra of palavras) {
 		for (let pg = 1; pg <= paginas; pg++) {
-			const r = plat.buscarOfertas(e.app, { palavra, ordem: ordemApi, pagina: pg, limite: 50 });
+			let r;
+			try {
+				r = plat.buscarOfertas(e.app, { palavra, ordem: ordemApi, pagina: pg, limite: 50, categoria: catShopee, nomeCategoria: infoCat ? infoCat.nome : '' });
+			} catch (err) {
+				if (!lista.length) throw err;
+				console.log('[relâmpago] parou na página', pg, String((err && err.message) || err));
+				break; // já tem resultado: uma página funda que falha não derruba a busca
+			}
+			if (r.filtroPorNome) porNome = true;
 			for (const o of r.ofertas) {
 				if (!vistos[o.item_id]) {
 					vistos[o.item_id] = true;
@@ -772,7 +796,7 @@ routerAdd('POST', '/api/app/shopee/explorar', (e) => {
 		termina_logo: (x, y) => (x.oferta_fim || 9e15) - (y.oferta_fim || 9e15)
 	}[b.ordem] || ((x, y) => n(y.vendas) - n(x.vendas));
 	saida.sort(ord);
-	return e.json(200, { total: saida.length, analisadas: lista.length, ofertas: saida.slice(0, 120) });
+	return e.json(200, { total: saida.length, analisadas: lista.length, ofertas: saida.slice(0, 120), categoria_shopee: infoCat ? infoCat.titulo : '', categoria_por_nome: porNome });
 });
 
 /** Grava as ofertas escolhidas no explorador (consulta cada item de novo na Shopee). */
@@ -1218,6 +1242,13 @@ routerAdd('GET', '/api/app/vitrine', (e) => {
 			preco_de: o.getFloat('preco_de'),
 			desconto: o.getFloat('desconto'),
 			loja: o.getString('loja'),
+			loja_oficial: o.getBool('loja_oficial'),
+			plataforma: o.getString('plataforma'),
+			item_id: o.getString('item_id'),
+			shop_id: o.getString('shop_id'),
+			vendas: o.getInt('vendas') || null,
+			avaliacao: o.getFloat('avaliacao') || null,
+			queda_pct: o.getFloat('queda_pct'),
 			categoria: cats[o.getString('categoria')] || null,
 			url
 		});
@@ -1236,8 +1267,45 @@ routerAdd('GET', '/api/app/vitrine', (e) => {
 		canais,
 		ofertas,
 		alertas: require(`${__hooks}/lib/alertas.js`).disponivel(e.app),
-		alertas_ml: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word')
+		alertas_ml: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word'),
+		lojas: require(`${__hooks}/lib/vitrine.js`).lojasAtivas(e.app)
 	});
+});
+
+/** Busca pública nas lojas cadastradas (Shopee / Mercado Livre). */
+routerAdd('GET', '/api/app/vitrine/buscar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const v = require(`${__hooks}/lib/vitrine.js`);
+	if (!u.config(e.app).getBool('vitrine_ativa')) throw new NotFoundError('Vitrine desligada.');
+	v.limitar(e, 'busca', 20, 60000);
+	const q = e.request.url.query();
+	const loja = q.get('loja');
+	const r = v.buscar(e.app, q.get('q'), { ordem: q.get('ordem'), loja: loja === 'shopee' || loja === 'mercadolivre' ? loja : '' });
+	e.response.header().set('Cache-Control', 'public, max-age=300');
+	return e.json(200, r);
+});
+
+/** Detalhe do produto na vitrine (com histórico de preço quando acompanhado). */
+routerAdd('GET', '/api/app/vitrine/produto', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const v = require(`${__hooks}/lib/vitrine.js`);
+	if (!u.config(e.app).getBool('vitrine_ativa')) throw new NotFoundError('Vitrine desligada.');
+	v.limitar(e, 'produto', 60, 60000);
+	const q = e.request.url.query();
+	e.response.header().set('Cache-Control', 'public, max-age=120');
+	return e.json(200, v.produto(e.app, q.get('p'), q.get('i'), q.get('s')));
+});
+
+/** "Ir para a loja": gera o link de afiliado na hora do clique e redireciona. */
+routerAdd('GET', '/api/app/vitrine/ir', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const v = require(`${__hooks}/lib/vitrine.js`);
+	if (!u.config(e.app).getBool('vitrine_ativa')) throw new NotFoundError('Vitrine desligada.');
+	v.limitar(e, 'ir', 40, 60000);
+	const q = e.request.url.query();
+	const destino = v.linkAfiliado(e.app, q.get('p'), q.get('i'), q.get('s'));
+	e.response.header().set('Cache-Control', 'no-store');
+	return e.redirect(302, destino);
 });
 
 // ---------------------------------------------------------------- alertas de preço (clientes da vitrine)
@@ -1273,7 +1341,8 @@ routerAdd('POST', '/api/app/vitrine/alertas', (e) => {
 	if (!al.disponivel(e.app)) throw new NotFoundError('Alertas desligados.');
 	const b = u.corpo(e);
 	const cliente = e.app.findRecordById('clientes', e.auth.id);
-	const a = al.criar(e.app, cliente, String(b.url || '').trim(), b.preco_alvo);
+	const item = b.plataforma ? { plataforma: String(b.plataforma), item_id: String(b.item_id || ''), shop_id: String(b.shop_id || '') } : null;
+	const a = al.criar(e.app, cliente, String(b.url || '').trim(), b.preco_alvo, item);
 	return e.json(200, a);
 });
 
