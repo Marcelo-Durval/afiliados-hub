@@ -55,6 +55,7 @@
 	const chave = (o: any) => `${o.plataforma}:${o.item_id}`;
 
 	onMount(() => {
+		filtrosAbertos = matchMedia('(min-width: 1024px)').matches;
 		try {
 			const salvo = JSON.parse(localStorage.getItem(CHAVE) || 'null');
 			if (salvo && typeof salvo === 'object') c = { ...PADRAO, ...salvo };
@@ -100,8 +101,26 @@
 	}
 
 	function limpar() {
-		c = { ...PADRAO };
+		c = { ...PADRAO, palavra: c.palavra, lojas: c.lojas };
 	}
+
+	// filtros detalhados: abertos no computador, recolhidos no celular (como em Ofertas)
+	let filtrosAbertos = $state(false);
+	const filtrosAtivos = $derived(
+		[
+			c.shopee_cat,
+			c.preco_min,
+			c.preco_max,
+			c.desconto_min,
+			c.comissao_min,
+			c.comissao_valor_min,
+			c.vendas_min,
+			c.nota_min,
+			c.excluir.trim()
+		].filter((v) => v !== '' && v !== null && v !== undefined && v !== 0).length +
+			(c.ordem !== 'relevancia' ? 1 : 0) +
+			(Number(c.paginas) !== 3 ? 1 : 0)
+	);
 
 	// ---------- tabela: refinar, ordenar e paginar no navegador
 	let refinar = $state('');
@@ -148,6 +167,15 @@
 		}
 		return l;
 	});
+	// no celular não há cabeçalho de tabela: a ordem vem de um seletor
+	const ordemCelular = $derived(col ? `${col}:${asc ? 'asc' : 'desc'}` : '');
+	function mudarOrdemCelular(v: string) {
+		const [k, d] = v.split(':');
+		col = k || '';
+		asc = d === 'asc';
+		pagina = 1;
+	}
+
 	const visiveis = $derived(linhas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA));
 	const todasMarcadas = $derived(
 		linhas.length > 0 && linhas.every((o) => marcados.includes(chave(o)))
@@ -332,165 +360,193 @@
 		/>
 	</div>
 {:else}
-	<form class="card mb-4 p-3 sm:p-4" onsubmit={pesquisar}>
-		<div class="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-			<label class="block">
-				<span class="field-label">Palavra-chave</span>
+	<form class="card mb-4 space-y-3 p-2.5 sm:p-4" onsubmit={pesquisar}>
+		<div class="flex gap-2">
+			<div class="relative flex-1">
+				<span class="absolute top-1/2 left-3 -translate-y-1/2 text-fg-dim">
+					<Icon nome="search" size={16} />
+				</span>
 				<input
-					class="input"
+					class="input pl-9"
 					bind:value={c.palavra}
-					placeholder="Ex.: smart tv 50, air fryer, tênis corrida"
+					aria-label="Palavra-chave"
+					placeholder="O que procurar? Ex.: smart tv 50"
 				/>
-			</label>
-			<label class="block">
-				<span class="field-label">Categoria da Shopee</span>
-				<select class="input" bind:value={c.shopee_cat} disabled={!comShopee}>
-					<option value="">Todas</option>
-					{#each catsShopee as g (g.id)}
-						<optgroup label={g.nome}>
-							<option value={String(g.id)}>{g.nome} (tudo)</option>
-							{#each g.sub as s (s.id)}<option value={String(s.id)}>{s.nome}</option>{/each}
-						</optgroup>
-					{/each}
-				</select>
-			</label>
-			<div>
-				<span class="field-label">Lojas</span>
-				<div class="flex flex-wrap gap-1.5">
-					{#each prontas as id (id)}
-						<label class="chip {lojasUsadas.includes(id) ? 'on' : ''}">
-							<input
-								type="checkbox"
-								class="sr-only"
-								checked={lojasUsadas.includes(id)}
-								onchange={() => {
-									const atual = lojasUsadas.includes(id)
-										? lojasUsadas.filter((x) => x !== id)
-										: [...lojasUsadas, id];
-									c.lojas = atual.length ? atual : [id];
-								}}
-							/>
-							{nomePlataforma(id)}
-						</label>
-					{/each}
-					{#if !prontas.length}<span class="text-[12.5px] text-fg-dim">
-							Nenhuma loja configurada.
-						</span>{/if}
-				</div>
 			</div>
-		</div>
-
-		<div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-			<label class="block">
-				<span class="field-label">Preço de (R$)</span>
-				<input class="input" type="number" min="0" step="1" bind:value={c.preco_min} />
-			</label>
-			<label class="block">
-				<span class="field-label">Preço até (R$)</span>
-				<input class="input" type="number" min="0" step="1" bind:value={c.preco_max} />
-			</label>
-			<label class="block">
-				<span class="field-label">Desconto mín. %</span>
-				<input class="input" type="number" min="0" max="99" bind:value={c.desconto_min} />
-			</label>
-			<label class="block">
-				<span class="field-label">Comissão mín. %</span>
-				<input
-					class="input"
-					type="number"
-					min="0"
-					max="99"
-					step="0.5"
-					bind:value={c.comissao_min}
-					disabled={!comShopee}
-				/>
-			</label>
-			<label class="block">
-				<span class="field-label">Comissão mín. R$</span>
-				<input
-					class="input"
-					type="number"
-					min="0"
-					step="0.5"
-					bind:value={c.comissao_valor_min}
-					disabled={!comShopee}
-				/>
-			</label>
-			<label class="block">
-				<span class="field-label">Vendas mín.</span>
-				<input
-					class="input"
-					type="number"
-					min="0"
-					step="10"
-					bind:value={c.vendas_min}
-					disabled={!comShopee}
-				/>
-			</label>
-			<label class="block">
-				<span class="field-label">Nota mín.</span>
-				<input
-					class="input"
-					type="number"
-					min="0"
-					max="5"
-					step="0.1"
-					bind:value={c.nota_min}
-					disabled={!comShopee}
-				/>
-			</label>
-			<label class="block">
-				<span class="field-label">Ordem na loja</span>
-				<select class="input" bind:value={c.ordem}>
-					<option value="relevancia">Relevância</option>
-					<option value="mais_vendidos">Mais vendidos</option>
-					<option value="maior_comissao">Maior comissão</option>
-					<option value="menor_preco">Menor preço</option>
-				</select>
-			</label>
-		</div>
-
-		<div class="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-			<label class="block">
-				<span class="field-label">Sem estas palavras (separe por vírgula)</span>
-				<input class="input" bind:value={c.excluir} placeholder="Ex.: capa, suporte, controle" />
-			</label>
-			<label class="block">
-				<span class="field-label">Profundidade</span>
-				<select class="input" bind:value={c.paginas}>
-					<option value={1}>Rápida (~50 por loja)</option>
-					<option value={3}>Normal (~150)</option>
-					<option value={6}>Ampla (~300)</option>
-					<option value={10}>Máxima (~500)</option>
-				</select>
-			</label>
-		</div>
-
-		<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
-			<label class="flex items-center gap-1.5">
-				<input type="checkbox" bind:checked={c.so_oficiais} /> Só loja oficial
-			</label>
-			{#if comShopee}<label class="flex items-center gap-1.5">
-					<input type="checkbox" bind:checked={c.termina_hoje} /> Promoção termina hoje
-				</label>{/if}
-			{#if comML}<label class="flex items-center gap-1.5">
-					<input type="checkbox" bind:checked={c.frete_gratis} /> Frete grátis (Mercado Livre)
-				</label>{/if}
-			<label class="flex items-center gap-1.5">
-				<input type="checkbox" bind:checked={c.so_novos} /> Esconder o que já está na minha base
-			</label>
-			<span class="flex-1"></span>
-			<button type="button" class="btn btn-ghost" onclick={limpar}>Limpar condições</button>
-			<button class="btn" disabled={pesquisando || !prontas.length}>
+			<button class="btn shrink-0" disabled={pesquisando || !prontas.length}>
 				<Icon nome="search" size={15} />
-				{pesquisando ? 'Pesquisando…' : 'Pesquisar'}
+				<span class="hidden sm:inline">{pesquisando ? 'Pesquisando…' : 'Pesquisar'}</span>
 			</button>
 		</div>
-		{#if comML}<p class="mt-2 text-[11.5px] text-fg-dim">
-				O Mercado Livre não informa comissão, vendas nem nota: nesses filtros, produtos dele passam
-				sem conferir. A pesquisa no Mercado Livre vai até ~60 produtos (cada um tem o preço
-				consultado).
-			</p>{/if}
+
+		<div
+			class="-mx-2.5 flex [scrollbar-width:none] items-center gap-1.5 overflow-x-auto px-2.5 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0 [&>*]:whitespace-nowrap"
+		>
+			{#each prontas as id (id)}
+				<button
+					type="button"
+					class="chip {lojasUsadas.includes(id) ? 'on' : ''}"
+					aria-pressed={lojasUsadas.includes(id)}
+					onclick={() => {
+						const atual = lojasUsadas.includes(id)
+							? lojasUsadas.filter((x) => x !== id)
+							: [...lojasUsadas, id];
+						c.lojas = atual.length ? atual : [id];
+					}}
+				>
+					{nomePlataforma(id)}
+				</button>
+			{/each}
+			<button
+				type="button"
+				class="chip {c.so_oficiais ? 'on' : ''}"
+				onclick={() => (c.so_oficiais = !c.so_oficiais)}
+			>
+				Loja oficial
+			</button>
+			{#if comShopee}<button
+					type="button"
+					class="chip {c.termina_hoje ? 'on' : ''}"
+					onclick={() => (c.termina_hoje = !c.termina_hoje)}
+				>
+					⏳ Termina hoje
+				</button>{/if}
+			{#if comML}<button
+					type="button"
+					class="chip {c.frete_gratis ? 'on' : ''}"
+					title="Só no Mercado Livre"
+					onclick={() => (c.frete_gratis = !c.frete_gratis)}
+				>
+					Frete grátis
+				</button>{/if}
+			<button
+				type="button"
+				class="chip {c.so_novos ? 'on' : ''}"
+				title="Esconder o que já está na minha base"
+				onclick={() => (c.so_novos = !c.so_novos)}
+			>
+				Fora da minha base
+			</button>
+			<button
+				type="button"
+				class="chip {filtrosAbertos ? 'on' : ''}"
+				aria-expanded={filtrosAbertos}
+				onclick={() => (filtrosAbertos = !filtrosAbertos)}
+			>
+				<Icon nome="filtro" size={13} /> Filtros{filtrosAtivos ? ` (${filtrosAtivos})` : ''}
+			</button>
+			{#if !prontas.length}<span class="text-[12.5px] text-fg-dim">
+					Nenhuma loja configurada.
+				</span>{/if}
+		</div>
+
+		{#if filtrosAbertos}
+			<div
+				class="grid grid-cols-2 gap-3 border-t border-line-soft pt-3 sm:grid-cols-4 lg:grid-cols-6"
+			>
+				<label class="col-span-2 block">
+					<span class="field-label">Categoria da Shopee</span>
+					<select class="input" bind:value={c.shopee_cat} disabled={!comShopee}>
+						<option value="">Todas</option>
+						{#each catsShopee as g (g.id)}
+							<optgroup label={g.nome}>
+								<option value={String(g.id)}>{g.nome} (tudo)</option>
+								{#each g.sub as s (s.id)}<option value={String(s.id)}>{s.nome}</option>{/each}
+							</optgroup>
+						{/each}
+					</select>
+				</label>
+				<label class="block">
+					<span class="field-label">Ordem na loja</span>
+					<select class="input" bind:value={c.ordem}>
+						<option value="relevancia">Relevância</option>
+						<option value="mais_vendidos">Mais vendidos</option>
+						<option value="maior_comissao">Maior comissão</option>
+						<option value="menor_preco">Menor preço</option>
+					</select>
+				</label>
+				<label class="block">
+					<span class="field-label">Profundidade</span>
+					<select class="input" bind:value={c.paginas}>
+						<option value={1}>Rápida (~50)</option>
+						<option value={3}>Normal (~150)</option>
+						<option value={6}>Ampla (~300)</option>
+						<option value={10}>Máxima (~500)</option>
+					</select>
+				</label>
+				<label class="block">
+					<span class="field-label">Preço de (R$)</span>
+					<input class="input" type="number" min="0" step="1" bind:value={c.preco_min} />
+				</label>
+				<label class="block">
+					<span class="field-label">Preço até (R$)</span>
+					<input class="input" type="number" min="0" step="1" bind:value={c.preco_max} />
+				</label>
+				<label class="block">
+					<span class="field-label">Desconto mín. %</span>
+					<input class="input" type="number" min="0" max="99" bind:value={c.desconto_min} />
+				</label>
+				<label class="block">
+					<span class="field-label">Comissão mín. %</span>
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="99"
+						step="0.5"
+						bind:value={c.comissao_min}
+						disabled={!comShopee}
+					/>
+				</label>
+				<label class="block">
+					<span class="field-label">Comissão mín. R$</span>
+					<input
+						class="input"
+						type="number"
+						min="0"
+						step="0.5"
+						bind:value={c.comissao_valor_min}
+						disabled={!comShopee}
+					/>
+				</label>
+				<label class="block">
+					<span class="field-label">Vendas mín.</span>
+					<input
+						class="input"
+						type="number"
+						min="0"
+						step="10"
+						bind:value={c.vendas_min}
+						disabled={!comShopee}
+					/>
+				</label>
+				<label class="block">
+					<span class="field-label">Nota mín.</span>
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="5"
+						step="0.1"
+						bind:value={c.nota_min}
+						disabled={!comShopee}
+					/>
+				</label>
+				<label class="block">
+					<span class="field-label">Sem as palavras</span>
+					<input class="input" bind:value={c.excluir} placeholder="capa, suporte" />
+				</label>
+				<div class="col-span-2 flex items-end gap-2 sm:col-span-4 lg:col-span-6">
+					{#if comML}<p class="flex-1 text-[11.5px] text-fg-dim">
+							O Mercado Livre não informa comissão, vendas nem nota (os produtos dele passam nesses
+							filtros) e vai até ~60 produtos.
+						</p>{:else}<span class="flex-1"></span>{/if}
+					<button type="button" class="btn btn-ghost btn-sm shrink-0" onclick={limpar}>
+						Limpar filtros
+					</button>
+				</div>
+			</div>
+		{/if}
 	</form>
 
 	{#if pesquisando && !resultado}
@@ -500,7 +556,7 @@
 			<EmptyState
 				icon="pesquisa"
 				title="Monte as condições e pesquise"
-				text="Os produtos encontrados aparecem aqui numa tabela. Nada entra na sua base até você marcar e importar."
+				text="Os produtos encontrados aparecem aqui. Nada entra na sua base até você marcar e importar."
 			/>
 		</div>
 	{:else}
@@ -520,20 +576,49 @@
 					{#if resultado.categoria_por_nome}
 						· a Shopee não aceitou o filtro de categoria; buscado pelo nome{/if}
 				</div>
-				<input
-					class="input w-full py-1.5 text-[13px] sm:w-56"
-					placeholder="Refinar nos resultados"
-					bind:value={refinar}
-					oninput={() => (pagina = 1)}
-				/>
-				<button
-					class="btn btn-ghost btn-sm"
-					onclick={exportarCsv}
-					disabled={!linhas.length}
-					title="Baixar a tabela em CSV (abre no Excel)"
-				>
-					<Icon nome="baixar" size={14} /> CSV
-				</button>
+				<div class="flex w-full gap-2 sm:w-auto">
+					<input
+						class="input min-w-0 flex-1 py-1.5 text-[13px] sm:w-56 sm:flex-none"
+						placeholder="Refinar nos resultados"
+						bind:value={refinar}
+						oninput={() => (pagina = 1)}
+					/>
+					<button
+						class="btn btn-ghost btn-sm shrink-0"
+						onclick={exportarCsv}
+						disabled={!linhas.length}
+						title="Baixar a tabela em CSV (abre no Excel)"
+					>
+						<Icon nome="baixar" size={14} /> CSV
+					</button>
+				</div>
+				{#if linhas.length}
+					<div class="flex w-full items-center gap-2 lg:hidden">
+						<label class="flex shrink-0 items-center gap-2 text-[12.5px] font-semibold">
+							<input
+								type="checkbox"
+								checked={todasMarcadas}
+								indeterminate={algumaMarcada && !todasMarcadas}
+								onchange={marcarTodas}
+							/>
+							Marcar todos ({linhas.length})
+						</label>
+						<select
+							class="input ml-auto w-auto min-w-0 py-1.5 text-[12.5px]"
+							aria-label="Ordenar resultados"
+							value={ordemCelular}
+							onchange={(ev) => mudarOrdemCelular((ev.currentTarget as HTMLSelectElement).value)}
+						>
+							<option value="">Ordem da loja</option>
+							<option value="preco:asc">Menor preço</option>
+							<option value="desconto:desc">Maior desconto</option>
+							<option value="comissao_valor:desc">Maior comissão (R$)</option>
+							<option value="comissao_taxa:desc">Maior comissão (%)</option>
+							<option value="vendas:desc">Mais vendidos</option>
+							<option value="avaliacao:desc">Melhor nota</option>
+						</select>
+					</div>
+				{/if}
 			</div>
 			{#if !linhas.length}
 				<EmptyState
@@ -542,7 +627,88 @@
 					text="Afrouxe as condições (desconto, comissão, faixa de preço) ou aumente a profundidade."
 				/>
 			{:else}
-				<div class="overflow-x-auto">
+				<ul class="divide-y divide-[var(--border-soft)] lg:hidden">
+					{#each visiveis as o (chave(o))}
+						{@const marcado = marcados.includes(chave(o))}
+						<li class="p-3 {marcado ? 'bg-accent-soft' : ''}">
+							<div class="flex gap-3">
+								<label class="relative shrink-0">
+									<Thumb src={o.imagem_url} class="h-20 w-20 rounded-xl object-cover" />
+									<input
+										type="checkbox"
+										class="absolute top-1.5 left-1.5 h-4 w-4"
+										aria-label="Marcar {o.titulo}"
+										checked={marcado}
+										onchange={() => alternar(o)}
+									/>
+								</label>
+								<div class="min-w-0 flex-1">
+									<a
+										href={o.link_produto}
+										target="_blank"
+										rel="noopener"
+										class="line-clamp-2 text-[13px] leading-snug font-semibold"
+									>
+										{o.titulo}
+									</a>
+									<div class="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+										{#if o.preco_de > o.preco}<span class="text-[11.5px] text-fg-dim line-through">
+												{brl(o.preco_de)}
+											</span>{/if}
+										<span class="num text-[15px] font-bold">{brl(o.preco)}</span>
+										{#if o.desconto}<span
+												class="chip"
+												style="cursor:default; padding: 1px 7px; font-size: 11px; background: var(--teal-soft); color: var(--teal-text); border-color: transparent"
+											>
+												-{Math.round(o.desconto)}%
+											</span>{/if}
+									</div>
+									<div class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-fg-dim">
+										<PlataformaBadge id={o.plataforma} curto />
+										<span class="truncate">
+											{o.loja ||
+												nomePlataforma(
+													o.plataforma
+												)}{#if o.vendas !== null && o.vendas !== undefined}
+												· {Number(o.vendas).toLocaleString('pt-BR')} vendidos{/if}{#if o.avaliacao}
+												· ★ {Number(o.avaliacao).toFixed(1)}{/if}{#if o.frete_gratis}
+												· frete grátis{/if}
+										</span>
+									</div>
+									<div class="mt-0.5 flex flex-wrap gap-x-2 text-[11.5px]">
+										{#if o.comissao_taxa !== null && o.comissao_taxa !== undefined}<span
+												class="text-accent"
+											>
+												comissão {o.comissao_taxa}%{#if o.comissao_valor}
+													({brl(o.comissao_valor)}){/if}
+											</span>{/if}
+										{#if o.loja_oficial}<span class="font-semibold text-blue">
+												Loja oficial
+											</span>{/if}
+									</div>
+								</div>
+							</div>
+							<div class="mt-2 flex items-center gap-2">
+								<select
+									class="input min-w-0 flex-1 py-1.5 text-[12.5px]"
+									aria-label="Categoria"
+									bind:value={o.categoria}
+								>
+									<option value="">Sem categoria</option>
+									{#each categorias as k (k.id)}<option value={k.id}>{k.nome}</option>{/each}
+								</select>
+								<span
+									class="shrink-0 text-[11.5px] {o.ja_existe && o.ja_existe !== 'descartada'
+										? 'font-semibold text-blue'
+										: 'text-fg-dim'}"
+								>
+									{o.ja_existe ? STATUS[o.ja_existe] || 'Na base' : 'Fora da base'}
+								</span>
+							</div>
+						</li>
+					{/each}
+				</ul>
+				<div class="hidden overflow-x-auto lg:block">
 					<table class="tabela w-full min-w-[860px] text-[12.5px]">
 						<thead>
 							<tr>
@@ -671,15 +837,23 @@
 {/if}
 
 {#if marcados.length}
+	<div class="h-16 lg:hidden" aria-hidden="true"></div>
 	<div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 lg:bottom-6 lg:pl-64">
 		<div
-			class="card flex max-w-full flex-wrap items-center gap-2 px-3 py-2.5 shadow-2xl"
+			class="card flex w-full max-w-full items-center gap-2 px-3 py-2.5 shadow-2xl sm:w-auto"
 			style="background: var(--surface)"
 		>
-			<span class="text-[13px] font-semibold whitespace-nowrap">{marcados.length} marcado(s)</span>
+			<span class="text-[13px] font-semibold whitespace-nowrap">
+				{marcados.length}<span class="hidden sm:inline">&nbsp;marcado(s)</span><span
+					class="sm:hidden"
+				>
+					&nbsp;selec.
+				</span>
+			</span>
 			<button class="btn btn-ghost btn-sm" onclick={() => (marcados = [])}>Limpar</button>
+			<span class="flex-1 sm:hidden"></span>
 			<select
-				class="input w-auto py-1.5 text-[12.5px]"
+				class="input hidden w-auto py-1.5 text-[12.5px] sm:block"
 				aria-label="Categoria ao importar"
 				bind:value={catGeral}
 			>
@@ -697,7 +871,10 @@
 					agendarAberto = true;
 				}}
 			>
-				<Icon nome="canal" size={14} /> Importar e agendar
+				<Icon nome="canal" size={14} />
+				<span class="hidden sm:inline">Importar e agendar</span><span class="sm:hidden">
+					Agendar
+				</span>
 			</button>
 		</div>
 	</div>
@@ -727,10 +904,17 @@
 				type="datetime-local"
 				bind:value={horario}
 			/>{/if}
+		<label class="block pt-1">
+			<span class="field-label">Categoria</span>
+			<select class="input" bind:value={catGeral}>
+				<option value="">A de cada produto</option>
+				{#each categorias as k (k.id)}<option value={k.id}>Todos em: {k.nome}</option>{/each}
+			</select>
+		</label>
 		{#if semCategoria}
 			<p class="rounded-lg bg-yellow-soft px-3 py-2 text-[12.5px] text-yellow">
 				Há produtos marcados sem categoria: eles entram na base, mas não são agendados. Escolha uma
-				categoria na tabela ou “Todos em…” na barra.
+				categoria em cada produto ou “Todos em…” acima.
 			</p>
 		{/if}
 		{#if marcados.length > MAX_AGENDAR}
