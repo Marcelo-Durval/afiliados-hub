@@ -211,7 +211,18 @@ O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index
 | ---------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | **Amazon** | Link = URL + tag de associado; dados e ofertas pela **Creators API** (sucessora da PA-API 5, aposentada em 2026) | Conta no Associados Amazon.com.br (tag) e acesso à Creators API (exige vendas qualificadas) |
 
-Também no roteiro: compras fechadas de Amazon/ML (importação do CSV do painel), **texto com IA** (opcional, com teto de custo), Telegram como canal reserva e envio com imagem (o WAHA Core já envia mídia desde a versão 2026.6).
+## Roteiro
+
+Já entregue (saiu deste roteiro): texto com IA (Claude, Gemini, ChatGPT, OpenRouter), envio com imagem, Mercado Livre, pesquisa avançada, vendas confirmadas × pendentes, agente de IA e preço no Pix.
+
+Pendente:
+
+- **Amazon** (tabela acima).
+- **Compras fechadas do Mercado Livre e da Amazon:** as APIs não dão as conversões do afiliado; caminho é importar o CSV do painel de cada um.
+- **Telegram** como canal reserva (e canal extra) quando o WhatsApp cair.
+- **Agente de IA:** modelo próprio do agente (separado do modelo das legendas, para usar um mais forte só onde precisa) e atualizar o modelo padrão do ChatGPT (`gpt-5-mini` já é antigo).
+- **Preço no Pix:** a API da Shopee não informa; hoje é por % configurado. Avaliar de novo se a Shopee passar a enviar o dado.
+- **Ajustes de tela:** botão "Agendar" do card de oferta cortado em telas de 1366 px; decidir se oferta cancelada volta para "Novas".
 
 ## Estrutura
 
