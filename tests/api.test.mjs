@@ -1082,6 +1082,31 @@ await passo(
 		assert.equal(resumo.vendas.qtd, 1);
 		assert.equal(resumo.vendas.comissao, 4.79);
 		assert.equal(resumo.por_grupo.find((g) => g.id === canalId).comissao, 4.79);
+		// pendente x confirmada: o pedido só conta como confirmado quando a Shopee conclui
+		assert.deepEqual(
+			[resumo.vendas.confirmadas, resumo.vendas.pendentes, resumo.vendas.comissao_pendente],
+			[0, 1, 4.79]
+		);
+		assert.deepEqual([resumo.vendas.canceladas, resumo.vendas.comissao_cancelada], [1, 14.95]);
+		assert.equal(resumo.lista_vendas.length, 2, 'lista mostra também a cancelada');
+		const ped1 = resumo.lista_vendas.find((v) => v.pedido_id === 'PED1');
+		assert.equal(ped1.status, 'PENDING');
+		assert.equal(
+			ped1.canal,
+			(await req('GET', `/api/collections/grupos/records/${canalId}`, null, dono)).json.nome
+		);
+		assert.equal(resumo.lista_vendas.find((v) => v.pedido_id === 'PED2').cancelada, true);
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ vendaConcluida: true })
+		});
+		await req('POST', '/api/app/vendas/sincronizar', { dias: 30 }, dono);
+		const v2 = (await req('GET', '/api/app/resumo?dias=30', null, dono)).json.vendas;
+		assert.deepEqual(
+			[v2.confirmadas, v2.comissao_confirmada, v2.pendentes, v2.comissao_pendente],
+			[1, 4.79, 0, 0],
+			'ao sincronizar de novo o status é atualizado'
+		);
 		const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
 		assert.equal(est.ntfy.length, 1);
 		assert.match(est.ntfy[0].title, /venda/);

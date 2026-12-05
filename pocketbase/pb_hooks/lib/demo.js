@@ -248,7 +248,8 @@ function popular(app) {
 			v.set('chave', `demo:${of.id}:${k}`);
 			v.set('plataforma', 'shopee');
 			v.set('pedido_id', `DEMO${n}${k}`);
-			v.set('status', k === 0 && n % 4 === 0 ? 'CANCELLED' : 'COMPLETED');
+			// compras da última semana ainda pendentes (a Shopee só conclui depois da entrega)
+			v.set('status', k === 0 && n % 4 === 0 ? 'CANCELLED' : agora - quando.getTime() < 7 * 86400000 ? 'PENDING' : 'COMPLETED');
 			v.set('cancelada', k === 0 && n % 4 === 0);
 			v.set('data_compra', u.dataPB(quando.getTime() + 3 * 3600000));
 			v.set('item_id', of.getString('item_id'));

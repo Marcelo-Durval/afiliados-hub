@@ -1184,12 +1184,25 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		.bind({ d: desde })
 		.all(porGrupo);
 
-	const totVendas = new DynamicModel({ qtd: 0, valor: 0, comissao: 0 });
+	// confirmada = pedido concluído na Shopee (COMPLETED); o resto (não cancelado) ainda está pendente
+	const totVendas = new DynamicModel({ qtd: 0, valor: 0, comissao: 0, conf_qtd: 0, conf_comissao: 0, canc_qtd: 0, canc_comissao: 0 });
 	e.app
 		.db()
-		.newQuery('SELECT COUNT(*) AS qtd, CAST(ROUND(COALESCE(SUM(valor), 0) * 100) AS INTEGER) AS valor, CAST(ROUND(COALESCE(SUM(comissao), 0) * 100) AS INTEGER) AS comissao FROM vendas WHERE cancelada = 0 AND data_compra >= {:d}')
+		.newQuery(
+			"SELECT COALESCE(SUM(CASE WHEN cancelada = 0 THEN 1 ELSE 0 END), 0) AS qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 THEN valor ELSE 0 END), 0) * 100) AS INTEGER) AS valor, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS comissao, COALESCE(SUM(CASE WHEN cancelada = 0 AND UPPER(status) = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS conf_qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 AND UPPER(status) = 'COMPLETED' THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS conf_comissao, COALESCE(SUM(CASE WHEN cancelada = 1 THEN 1 ELSE 0 END), 0) AS canc_qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 1 THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS canc_comissao FROM vendas WHERE data_compra >= {:d}"
+		)
 		.bind({ d: desde })
 		.one(totVendas);
+
+	// vendas do período, uma por linha, com o status que a Shopee informa
+	const listaVendas = arrayOf(new DynamicModel({ id: '', data_compra: '', pedido_id: '', item_nome: '', qtd: 0, valor: 0, comissao: 0, status: '', cancelada: false, canal: '' }));
+	e.app
+		.db()
+		.newQuery(
+			"SELECT v.id AS id, v.data_compra AS data_compra, v.pedido_id AS pedido_id, COALESCE(NULLIF(o.titulo, ''), v.item_nome) AS item_nome, v.qtd AS qtd, CAST(ROUND(v.valor * 100) AS INTEGER) AS valor, CAST(ROUND(v.comissao * 100) AS INTEGER) AS comissao, v.status AS status, v.cancelada AS cancelada, COALESCE(g.nome, '') AS canal FROM vendas v LEFT JOIN ofertas o ON o.id = v.oferta LEFT JOIN grupos g ON g.id = v.grupo WHERE v.data_compra >= {:d} ORDER BY v.data_compra DESC LIMIT 500"
+		)
+		.bind({ d: desde })
+		.all(listaVendas);
 
 	// por plataforma: posts enviados e cliques (vendas: só a Shopee informa)
 	const porPlat = {};
@@ -1231,7 +1244,18 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 		por_plataforma: Object.keys(porPlat).map((k) => porPlat[k]),
 		// somas em centavos no SQL (o DynamicModel lê inteiro); aqui voltam para reais
 		por_grupo: porGrupo.map((g) => ({ id: g.id, nome: g.nome, cliques: g.cliques, posts: g.posts, vendas: g.vendas, comissao: g.comissao / 100 })),
-		vendas: { qtd: totVendas.qtd, valor: totVendas.valor / 100, comissao: totVendas.comissao / 100 },
+		vendas: {
+			qtd: totVendas.qtd,
+			valor: totVendas.valor / 100,
+			comissao: totVendas.comissao / 100,
+			confirmadas: totVendas.conf_qtd,
+			comissao_confirmada: totVendas.conf_comissao / 100,
+			pendentes: totVendas.qtd - totVendas.conf_qtd,
+			comissao_pendente: (totVendas.comissao - totVendas.conf_comissao) / 100,
+			canceladas: totVendas.canc_qtd,
+			comissao_cancelada: totVendas.canc_comissao / 100
+		},
+		lista_vendas: listaVendas.map((v) => ({ id: v.id, data_compra: v.data_compra, pedido_id: v.pedido_id, item_nome: v.item_nome, qtd: v.qtd, valor: v.valor / 100, comissao: v.comissao / 100, status: v.status, cancelada: v.cancelada, canal: v.canal })),
 		top_vendas: topVendas.map((t) => ({ nome: t.nome, imagem_url: t.imagem_url, vendas: t.vendas, comissao: t.comissao / 100 })),
 		vendas_ultima: u.config(e.app).getString('vendas_ultima'),
 		vendas_ultima_msg: u.config(e.app).getString('vendas_ultima_msg')

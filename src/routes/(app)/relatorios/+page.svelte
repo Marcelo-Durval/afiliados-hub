@@ -14,11 +14,52 @@
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import Carregando from '$lib/components/ui/Carregando.svelte';
+	import Paginacao from '$lib/components/ui/Paginacao.svelte';
 
 	let dias = $state(30);
+
+	// status de cada venda, como a Shopee informa
+	function situacao(v: any): { rotulo: string; classe: string; titulo: string } {
+		const st = String(v.status || '').toUpperCase();
+		if (v.cancelada)
+			return {
+				rotulo: 'Cancelada',
+				classe: 'bg-red-soft text-red',
+				titulo: 'Cancelada ou devolvida — não conta na comissão'
+			};
+		if (st === 'COMPLETED')
+			return {
+				rotulo: 'Confirmada',
+				classe: 'bg-teal-soft text-teal-text',
+				titulo: 'Pedido concluído na Shopee'
+			};
+		if (st === 'UNPAID')
+			return {
+				rotulo: 'Aguardando pagamento',
+				classe: 'bg-yellow-soft text-yellow',
+				titulo: 'O comprador ainda não pagou (ex.: Pix ou boleto)'
+			};
+		return {
+			rotulo: 'Pendente',
+			classe: 'bg-yellow-soft text-yellow',
+			titulo: 'Compra feita, ainda não concluída — pode ser cancelada ou devolvida'
+		};
+	}
+	let filtroVendas = $state<'' | 'pendente' | 'confirmada' | 'cancelada'>('');
+	let paginaVendas = $state(1);
+	const POR_PAGINA_VENDAS = 20;
 	let r = $state<any>(null);
 	let sincronizando = $state(false);
 	let desemp = $state<any>(null);
+	const vendasFiltradas = $derived(
+		(r?.lista_vendas || []).filter((v: any) => {
+			if (!filtroVendas) return true;
+			const rot = situacao(v).rotulo;
+			if (filtroVendas === 'cancelada') return rot === 'Cancelada';
+			if (filtroVendas === 'confirmada') return rot === 'Confirmada';
+			return rot === 'Pendente' || rot === 'Aguardando pagamento';
+		})
+	);
 
 	let carregando = $state(true);
 	let seq = 0;
@@ -155,14 +196,14 @@
 			value={r.vendas.qtd}
 			icon="sacola"
 			tone="teal"
-			hint={`conversão ${pct(r.vendas.qtd, r.cliques_periodo)}`}
+			hint={`${r.vendas.pendentes} pendente(s)`}
 		/>
 		<StatCard
 			label="Comissão"
 			value={brl(r.vendas.comissao)}
 			icon="percent"
 			tone="accent"
-			hint="estimada, sem canceladas"
+			hint={`${brl(r.vendas.comissao_confirmada)} confirmada`}
 		/>
 		<StatCard
 			label="Vendido"
@@ -172,11 +213,42 @@
 			hint="valor dos produtos"
 		/>
 	</div>
+	{#if r.vendas.comissao > 0 || r.vendas.canceladas}
+		{@const tot = r.vendas.comissao + r.vendas.comissao_cancelada || 1}
+		<div class="card mt-3 px-4 py-3">
+			<div class="flex h-2 overflow-hidden rounded-full bg-surface-5" aria-hidden="true">
+				<span class="bg-teal" style="width: {(r.vendas.comissao_confirmada / tot) * 100}%"></span>
+				<span class="bg-yellow" style="width: {(r.vendas.comissao_pendente / tot) * 100}%"></span>
+				<span class="bg-red opacity-60" style="width: {(r.vendas.comissao_cancelada / tot) * 100}%"
+				></span>
+			</div>
+			<div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px]">
+				<span class="inline-flex items-center gap-1.5">
+					<span class="h-2 w-2 rounded-full bg-teal"></span>
+					Confirmada: <strong class="num">{brl(r.vendas.comissao_confirmada)}</strong>
+					<span class="text-fg-dim">({r.vendas.confirmadas})</span>
+				</span>
+				<span class="inline-flex items-center gap-1.5">
+					<span class="h-2 w-2 rounded-full bg-yellow"></span>
+					Pendente: <strong class="num">{brl(r.vendas.comissao_pendente)}</strong>
+					<span class="text-fg-dim">({r.vendas.pendentes})</span>
+				</span>
+				{#if r.vendas.canceladas}<span class="inline-flex items-center gap-1.5 text-fg-dim">
+						<span class="h-2 w-2 rounded-full bg-red opacity-60"></span>
+						Cancelada: <span class="num line-through">{brl(r.vendas.comissao_cancelada)}</span>
+						({r.vendas.canceladas})
+					</span>{/if}
+			</div>
+		</div>
+	{/if}
 	<p class="mt-2 text-[12px] text-fg-dim">
 		{#if r.vendas_ultima}Vendas atualizadas em {dataHoraBR(r.vendas_ultima)} ({r.vendas_ultima_msg}).
 			Atualizam sozinhas a cada 2 horas.{:else}As vendas ainda não foram buscadas — clique em
 			“Atualizar vendas”. Depois atualizam sozinhas a cada 2 horas.{/if}
-		A Shopee confirma a comissão só depois da entrega; até lá o valor é estimado.
+		Conversão: {pct(r.vendas.qtd, r.cliques_periodo)} dos cliques. As compras aparecem aqui assim que
+		feitas (a Shopee informa na hora pela API; o painel dela pode demorar algumas horas). Até o pedido
+		ser concluído a comissão é <strong>pendente</strong> e ainda pode cair por cancelamento ou devolução.
+		Canceladas ficam fora dos totais.
 	</p>
 
 	{#if variasLojas()}
@@ -290,6 +362,80 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if r.lista_vendas?.length}
+		<section class="card mt-4 min-w-0">
+			<div
+				class="flex flex-col gap-2 border-b border-line-soft px-4 py-3 sm:flex-row sm:items-center sm:px-5"
+			>
+				<h2 class="section-title flex-1">Vendas do período</h2>
+				<div
+					class="-mx-4 flex [scrollbar-width:none] gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0 [&>*]:shrink-0"
+				>
+					{#each [['', 'Todas'], ['pendente', 'Pendentes'], ['confirmada', 'Confirmadas'], ['cancelada', 'Canceladas']] as [v, l] (v)}
+						<button
+							class="chip {filtroVendas === v ? 'on' : ''}"
+							onclick={() => {
+								filtroVendas = v as typeof filtroVendas;
+								paginaVendas = 1;
+							}}
+						>
+							{l}
+						</button>
+					{/each}
+				</div>
+			</div>
+			{#if !vendasFiltradas.length}
+				<EmptyState icon="sacola" title="Nenhuma venda com esse status no período" />
+			{:else}
+				<ul class="divide-y divide-[var(--border-soft)]">
+					{#each vendasFiltradas.slice((paginaVendas - 1) * POR_PAGINA_VENDAS, paginaVendas * POR_PAGINA_VENDAS) as v (v.id)}
+						{@const s = situacao(v)}
+						<li class="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+							<div class="min-w-0 flex-1">
+								<div class="truncate text-[13px] {v.cancelada ? 'text-fg-dim line-through' : ''}">
+									{v.qtd > 1 ? `${v.qtd}× ` : ''}{v.item_nome}
+								</div>
+								<div class="truncate text-[11.5px] text-fg-dim">
+									{dataHoraBR(v.data_compra)}{v.canal ? ` · ${v.canal}` : ''}{v.pedido_id
+										? ` · pedido ${v.pedido_id}`
+										: ''}
+								</div>
+							</div>
+							<span
+								class="hidden shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold sm:inline {s.classe}"
+								title={s.titulo}
+							>
+								{s.rotulo}
+							</span>
+							<div class="w-24 shrink-0 text-right">
+								<div
+									class="num text-[13px] font-semibold {v.cancelada
+										? 'text-fg-dim line-through'
+										: ''}"
+								>
+									{brl(v.comissao)}
+								</div>
+								<div class="num text-[11px] text-fg-dim">
+									<span class="sm:hidden {s.classe} rounded px-1 font-semibold" title={s.titulo}>
+										{s.rotulo}
+									</span><span class="hidden sm:inline">de {brl(v.valor)}</span>
+								</div>
+							</div>
+						</li>
+					{/each}
+				</ul>
+				<div class="px-4 pb-3 sm:px-5">
+					<Paginacao
+						pagina={paginaVendas}
+						total={vendasFiltradas.length}
+						porPagina={POR_PAGINA_VENDAS}
+						onmudar={(p) => (paginaVendas = p)}
+					/>
+				</div>
+			{/if}
+		</section>
+	{/if}
 
 	<div class="mt-4 grid gap-4 lg:grid-cols-2">
 		<section class="card min-w-0">

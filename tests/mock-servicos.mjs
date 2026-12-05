@@ -100,7 +100,7 @@ function shopee(req, res, corpo) {
 						orders: [
 							{
 								orderId: 'PED1',
-								orderStatus: 'PENDING',
+								orderStatus: estado.vendaConcluida ? 'COMPLETED' : 'PENDING',
 								items: [
 									{
 										itemId: 22334455667,
