@@ -41,6 +41,18 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
 - **Modo automático (opcional):** depois de cada busca automática, ofertas com categoria com canal e acima dos filtros (desconto, comissão, "só se o preço caiu") entram sozinhas na fila do canal da categoria, respeitando janela, intervalo, trava de duplicata e um **máximo por canal por dia**. No histórico aparecem como "Modo automático agendou".
 - **Avisos no celular (ntfy):** WhatsApp caiu/voltou (checado a cada 5 min, só na mudança), post que não saiu depois de 3 tentativas (ou expirou com o WhatsApp fora), busca automática com erro e vendas novas. Tópico com botão "gerar" (nome difícil), token opcional guardado só no servidor e botão de teste.
 
+### Agente de IA (operador da fila)
+
+Menu **Agente de IA**. Ligado, ele roda a cada _N_ horas (e antes, se algum canal ficar quase sem fila) e:
+
+1. **Diagnostica** até quando a fila de cada canal está coberta; se todos têm post para a meta (ex.: 12h), para aí sem gastar IA.
+2. **Confere o estoque** da base para cada canal com falta (categorias do canal, desconto/comissão mínimos, sem repetir no canal por _X_ dias; ofertas nunca postadas primeiro).
+3. **Busca nas lojas** se o estoque não basta: a IA escolhe as palavras-chave de cada categoria (até o máximo de buscas).
+4. **Categoriza** as ofertas novas sem categoria.
+5. **Escolhe e agenda**: a IA ordena as candidatas de cada canal seguindo as **instruções do afiliado** (texto livre) e o agente agenda no próximo horário livre até cobrir a meta, respeitando janela, intervalo, limite diário e trava de duplicata. Opcional: texto de cada post com IA.
+
+Sem chave de IA (ou se a IA falhar) segue pelas regras (palavras da categoria, categoria automática e nota). Cada execução fica no **diário** com o passo a passo; **Simular agora** mostra o que faria sem gravar nada. Se não conseguir cobrir a meta, avisa no ntfy. Enquanto ligado, substitui a busca automática e o modo automático. Plano: `PLANO_AGENTE=0` desliga.
+
 ### Mercado Livre
 
 - **Dados pela API oficial**, que desde 2025 exige token em tudo. O afiliado cria uma aplicação em [developers.mercadolivre.com.br](https://developers.mercadolivre.com.br/devcenter) com a URI de redirect `https://SEU-DOMINIO/api/app/ml/callback`, cola o App ID e o Secret Key em Configurações → Mercado Livre e clica em **Conectar conta** (OAuth). O token (6 h) se renova sozinho.
@@ -96,6 +108,7 @@ Os limites do plano vêm de variáveis no `.env` da instância, que o SaaS Hub p
 | `PLANO_VENDAS=0`      | desliga o relatório de compras fechadas                           |
 | `PLANO_RESERVA=0`     | desliga o número reserva                                          |
 | `PLANO_ALERTAS=0`     | desliga os alertas de preço da vitrine                            |
+| `PLANO_AGENTE=0`      | desliga o agente de IA                                            |
 
 Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POSTS_DIA=40; PLANO_AUTOMATICO=0; PLANO_VENDAS=0; PLANO_RESERVA=0`), **Pro** (`PLANO_MAX_CANAIS=10; PLANO_MAX_USUARIOS=3; PLANO_RESERVA=0`) e **Agência** (sem variáveis). Teste: `npm run test:plano`.
 

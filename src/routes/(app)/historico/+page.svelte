@@ -35,6 +35,7 @@
 		'oferta.excluir': 'Excluiu ofertas',
 		'oferta.descartar': 'Descartou ofertas',
 		'oferta.pesquisa': 'Importou da Pesquisa avançada',
+		'agente.rodar': 'Pediu execução do agente de IA',
 		'fonte.ler': 'Leu fonte',
 		'config.segredo': 'Alterou credencial',
 		'configuracoes.editar': 'Alterou configurações',

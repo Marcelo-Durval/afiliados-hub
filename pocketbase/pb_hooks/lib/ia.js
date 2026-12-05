@@ -84,7 +84,12 @@ function exemplos(app) {
 	return out;
 }
 
-function chamarClaude(app, cfg, prompt) {
+/** Instruções do post (com o tom de voz do afiliado). */
+function sistemaPadrao(cfg) {
+	return SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : '');
+}
+
+function chamarClaude(app, cfg, prompt, sis) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const chave = u.segredo(app, 'ia_key');
 	if (!chave) throw new BadRequestError('Informe a chave da API do Claude em Configurações → Textos e IA.');
@@ -93,7 +98,7 @@ function chamarClaude(app, cfg, prompt) {
 		model: modeloId,
 		max_tokens: 4000,
 		output_config: { effort: 'low' }, // texto curto: pouco raciocínio, resposta rápida
-		system: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : ''),
+		system: sis || sistemaPadrao(cfg),
 		messages: [{ role: 'user', content: prompt }]
 	};
 	const headers = {
@@ -142,13 +147,13 @@ function lerJson(res) {
 	}
 }
 
-function chamarGemini(app, cfg, prompt) {
+function chamarGemini(app, cfg, prompt, sis) {
 	const chave = chaveDo(app, 'gemini');
 	if (!chave) throw new BadRequestError('Informe a chave da API do Gemini em Configurações → Textos e IA.');
 	const modeloId = (cfg.getString('ia_modelo_gemini') || 'gemini-flash-latest').replace(/^models\//, '').trim();
 	if (!/^[\w.\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo do Gemini inválido.');
 	const corpo = {
-		systemInstruction: { parts: [{ text: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : '') }] },
+		systemInstruction: { parts: [{ text: sis || sistemaPadrao(cfg) }] },
 		contents: [{ role: 'user', parts: [{ text: prompt }] }],
 		// folga para o "raciocínio" dos modelos que pensam antes de responder (conta nos tokens de saída)
 		generationConfig: { maxOutputTokens: 8192, temperature: 0.9 }
@@ -188,14 +193,14 @@ function chamarGemini(app, cfg, prompt) {
 }
 
 /** ChatGPT pela API Responses da OpenAI (funciona com os modelos atuais, com ou sem raciocínio). */
-function chamarOpenAI(app, cfg, prompt) {
+function chamarOpenAI(app, cfg, prompt, sis) {
 	const chave = chaveDo(app, 'openai');
 	if (!chave) throw new BadRequestError('Informe a chave da API da OpenAI (ChatGPT) em Configurações → Textos e IA.');
 	const modeloId = (cfg.getString('ia_modelo_openai') || 'gpt-5-mini').trim();
 	if (!/^[\w.:\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo da OpenAI inválido.');
 	const corpo = {
 		model: modeloId,
-		instructions: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : ''),
+		instructions: sis || sistemaPadrao(cfg),
 		input: prompt,
 		// folga para o raciocínio dos modelos que pensam antes de responder (conta nos tokens de saída)
 		max_output_tokens: 8000,
@@ -243,7 +248,7 @@ function chamarOpenAI(app, cfg, prompt) {
  * OpenRouter: uma chave para vários modelos (GPT, Claude, Gemini, Llama…),
  * no formato chat/completions da OpenAI. "openrouter/auto" deixa o OpenRouter escolher.
  */
-function chamarOpenRouter(app, cfg, prompt) {
+function chamarOpenRouter(app, cfg, prompt, sis) {
 	const chave = chaveDo(app, 'openrouter');
 	if (!chave) throw new BadRequestError('Informe a chave do OpenRouter em Configurações → Textos e IA.');
 	const modeloId = (cfg.getString('ia_modelo_openrouter') || 'openrouter/auto').trim();
@@ -251,7 +256,7 @@ function chamarOpenRouter(app, cfg, prompt) {
 	const corpo = {
 		model: modeloId,
 		messages: [
-			{ role: 'system', content: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : '') },
+			{ role: 'system', content: sis || sistemaPadrao(cfg) },
 			{ role: 'user', content: prompt }
 		],
 		// folga para modelos que raciocinam antes de responder
@@ -434,4 +439,45 @@ function textoPara(app, oferta, opcoes) {
 	return { texto, reaproveitado: false };
 }
 
-module.exports = { disponivel, textoPara, modelosGemini, modelosOpenAI, modelosOpenRouter, provedor, SISTEMA };
+/**
+ * Pergunta genérica para o provedor escolhido (usada pelo agente). Devolve o texto.
+ * Os erros são os mesmos da geração de posts (chave, crédito, modelo...).
+ */
+function perguntar(app, sistema, prompt) {
+	const cfg = require(`${__hooks}/lib/util.js`).config(app);
+	const prov = provedor(cfg);
+	if (prov === 'gemini') return chamarGemini(app, cfg, prompt, sistema);
+	if (prov === 'openai') return chamarOpenAI(app, cfg, prompt, sistema);
+	if (prov === 'openrouter') return chamarOpenRouter(app, cfg, prompt, sistema);
+	return chamarClaude(app, cfg, prompt, sistema);
+}
+
+/** Igual a `perguntar`, mas lê a resposta como JSON (tolera ```json e texto em volta). */
+function perguntarJson(app, sistema, prompt) {
+	const txt = perguntar(app, sistema + '\nResponda APENAS com JSON válido, sem comentários nem texto fora do JSON.', prompt);
+	const limpo = String(txt)
+		.replace(/^\s*```(?:json)?/i, '')
+		.replace(/```\s*$/, '')
+		.trim();
+	try {
+		return JSON.parse(limpo);
+	} catch (_) {}
+	const ini = limpo.search(/[\[{]/);
+	const fim = Math.max(limpo.lastIndexOf('}'), limpo.lastIndexOf(']'));
+	if (ini >= 0 && fim > ini) {
+		try {
+			return JSON.parse(limpo.slice(ini, fim + 1));
+		} catch (_) {}
+	}
+	throw new BadRequestError('A IA respondeu fora do formato esperado.');
+}
+
+/** Tem chave do provedor escolhido? (o agente funciona sem IA, só com regras) */
+function temChave(app) {
+	return !!chaveDo(app, provedor(require(`${__hooks}/lib/util.js`).config(app)));
+}
+
+module.exports = {
+	perguntar,
+	perguntarJson,
+	temChave, disponivel, textoPara, modelosGemini, modelosOpenAI, modelosOpenRouter, provedor, SISTEMA };

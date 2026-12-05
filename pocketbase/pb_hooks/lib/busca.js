@@ -10,6 +10,8 @@ function rodar(app, forcar) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const cfg = u.config(app);
 	if (!forcar && !cfg.getBool('busca_ativa')) return { rodou: false, mensagem: 'Busca automática desligada.' };
+	// com o agente de IA ligado, é ele quem decide o que buscar (e quando)
+	if (!forcar && cfg.getBool('agente_ativo') && require(`${__hooks}/lib/plano.js`).atual().agente) return { rodou: false, mensagem: 'O agente de IA está cuidando das buscas.' };
 	const ultima = u.lerData(cfg, 'busca_ultima');
 	const intervalo = Math.max(1, cfg.getInt('busca_intervalo_horas') || 6);
 	if (!forcar && ultima && Date.now() - ultima.getTime() < intervalo * 3600000 - 5 * 60000) {

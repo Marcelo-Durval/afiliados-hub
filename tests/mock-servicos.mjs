@@ -482,6 +482,48 @@ export function iniciar() {
 				const b = JSON.parse(corpo);
 				estado.ia = estado.ia || [];
 				estado.ia.push({ body: b, beta: req.headers['anthropic-beta'] || '' });
+				// Tarefas do agente operador: responde JSON
+				const pergunta = JSON.stringify(b.messages || []);
+				const tarefa = (pergunta.match(/\[tarefa:(\w+)\]/) || [])[1];
+				if (tarefa) {
+					estado.agenteIa = estado.agenteIa || [];
+					estado.agenteIa.push(tarefa);
+					let resposta = {};
+					if (estado.agenteIaQuebrada) {
+						resposta = 'não sei responder em JSON';
+					} else if (tarefa === 'palavras') {
+						const cat = (pergunta.match(/\\"categoria\\":\\"([a-z0-9]{15})\\"/) || [])[1];
+						resposta = { buscas: [{ categoria: cat, palavra: 'fone agente' }] };
+					} else if (tarefa === 'categorizar') {
+						const cat = (pergunta.match(/Categorias: \[\{\\"id\\":\\"([a-z0-9]{15})\\"/) || [])[1];
+						const prods = pergunta.split('Produtos:')[1] || '';
+						const ids = [...prods.matchAll(/\\"id\\":\\"([a-z0-9]{15})\\"/g)].map((m) => m[1]);
+						resposta = { itens: ids.map((id) => ({ id, categoria: cat })) };
+					} else if (tarefa === 'escolher') {
+						const ids = [...pergunta.matchAll(/\\"id\\":\\"([a-z0-9]{15})\\"/g)].map((m) => m[1]);
+						resposta = {
+							ordem: ids.reverse(),
+							observacao: 'Escolhi as de maior desconto primeiro (teste).'
+						};
+					}
+					return json(res, 200, {
+						id: 'msg_agente',
+						type: 'message',
+						role: 'assistant',
+						model: b.model,
+						stop_reason: 'end_turn',
+						content: [
+							{
+								type: 'text',
+								text:
+									typeof resposta === 'string'
+										? resposta
+										: '```json\n' + JSON.stringify(resposta) + '\n```'
+							}
+						],
+						usage: { input_tokens: 900, output_tokens: 120 }
+					});
+				}
 				return json(res, 200, {
 					id: 'msg_teste',
 					type: 'message',

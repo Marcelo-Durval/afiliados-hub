@@ -38,6 +38,7 @@
 		{ href: '/relampago', label: 'Relâmpago', icon: 'raio', loja: 'shopee' },
 		{ href: '/categorias', label: 'Categorias e canais', icon: 'tag' },
 		{ href: '/fila', label: 'Programação', icon: 'fila' },
+		{ href: '/agente', label: 'Agente de IA', icon: 'robo' },
 		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos' },
 		{ href: '/whatsapp', label: 'WhatsApp e grupos', icon: 'whatsapp' },
 		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios' },

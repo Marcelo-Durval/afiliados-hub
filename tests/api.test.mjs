@@ -3168,6 +3168,130 @@ await passo(
 	}
 );
 
+await passo(
+	'agente de IA: simula sem gravar (IA falhou → regras), executa e enche a fila sozinho',
+	async () => {
+		const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json
+			.items[0];
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{
+				ia_provedor: 'claude',
+				ia_ativa: true,
+				ia_limite_mes: 0,
+				agente_desconto_min: 0,
+				agente_comissao_min: 0,
+				agente_horizonte_horas: 12,
+				agente_max_posts: 4,
+				agente_max_buscas: 1,
+				agente_repetir_dias: 0,
+				agente_instrucoes: 'Prefira produtos baratos.'
+			},
+			dono
+		);
+		await req('POST', '/api/app/segredos', { ia_key: 'sk-teste' }, dono);
+		// fila vazia em todos os canais
+		const listarAgendados = async () =>
+			(
+				await req(
+					'GET',
+					'/api/collections/posts/records?perPage=500&filter=' +
+						encodeURIComponent('status="agendado"'),
+					null,
+					dono
+				)
+			).json.items;
+		for (const post of await listarAgendados())
+			await req('POST', `/api/app/posts/${post.id}/acao`, { acao: 'cancelar' }, dono);
+		const contarPosts = async () =>
+			(await req('GET', '/api/collections/posts/records?perPage=1', null, dono)).json.totalItems;
+		const execucoes = async () =>
+			(
+				await req(
+					'GET',
+					'/api/collections/agente_execucoes/records?sort=-created&perPage=5',
+					null,
+					dono
+				)
+			).json;
+		const esperarExecucao = async (antes) => {
+			for (let i = 0; i < 90; i++) {
+				const r = await execucoes();
+				if (r.totalItems > antes) return r.items[0];
+				await new Promise((ok) => setTimeout(ok, 1000));
+			}
+			throw new Error('o agente não rodou em 90 s');
+		};
+
+		const sit = await req('GET', '/api/app/agente', null, dono);
+		assert.equal(sit.status, 200, sit.txt);
+		assert.ok(sit.json.canais.length >= 1, 'canais com categoria de destino');
+		assert.ok(
+			sit.json.canais.every((c) => c.horas === 0),
+			'fila vazia'
+		);
+		assert.equal(sit.json.com_ia, true);
+
+		// 1. simulação, com a IA respondendo lixo → segue pelas regras e não grava nada
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ agenteIaQuebrada: true, agenteIa: [] })
+		});
+		const postsAntes = await contarPosts();
+		const n0 = (await execucoes()).totalItems;
+		const pedido = await req('POST', '/api/app/agente/rodar', { modo: 'simular' }, dono);
+		assert.equal(pedido.status, 200, pedido.txt);
+		const sim = await esperarExecucao(n0);
+		assert.equal(sim.modo, 'simular');
+		assert.equal(sim.gatilho, 'manual');
+		assert.ok(['ok', 'parcial'].includes(sim.status), JSON.stringify(sim));
+		assert.ok(sim.agendados >= 1, 'simulação mostra o que agendaria: ' + sim.resumo);
+		assert.ok(
+			sim.passos.some((x) => x.etapa === 'ia' && /regras/.test(x.texto)),
+			'IA fora do formato → regras'
+		);
+		assert.equal(await contarPosts(), postsAntes, 'simulação não grava posts');
+
+		// 2. execução de verdade, com a IA escolhendo
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ agenteIaQuebrada: false, agenteIa: [] })
+		});
+		const n1 = (await execucoes()).totalItems;
+		await req('POST', '/api/app/agente/rodar', { modo: 'executar' }, dono);
+		const ex = await esperarExecucao(n1);
+		assert.equal(ex.modo, 'executar');
+		assert.ok(['ok', 'parcial'].includes(ex.status), JSON.stringify(ex));
+		assert.ok(ex.agendados >= 1 && ex.agendados <= 4, 'respeita o máximo de posts: ' + ex.resumo);
+		assert.ok(ex.chamadas_ia >= 1);
+		const estado = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		assert.ok(estado.agenteIa.includes('escolher'), 'IA ordenou as candidatas');
+		const ia = estado.ia.filter((x) => JSON.stringify(x.body).includes('[tarefa:'));
+		assert.match(JSON.stringify(ia[0].body.system || ''), /Prefira produtos baratos/);
+		const agendados = await listarAgendados();
+		assert.equal(agendados.length, ex.agendados);
+		assert.ok(
+			agendados.every((x) => x.criado_por === ''),
+			'posts automáticos'
+		);
+		const depois = await req('GET', '/api/app/agente', null, dono);
+		assert.ok(
+			depois.json.canais.some((c) => c.horas > 0),
+			'fila coberta'
+		);
+
+		// diário só para a equipe; pedir execução exige poder editar
+		assert.equal(
+			(await req('GET', '/api/collections/agente_execucoes/records')).json.totalItems,
+			0,
+			'sem login não vê o diário'
+		);
+		for (const post of agendados)
+			await req('POST', `/api/app/posts/${post.id}/acao`, { acao: 'cancelar' }, dono);
+	}
+);
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	for (const a of [
 		'post.agendar',

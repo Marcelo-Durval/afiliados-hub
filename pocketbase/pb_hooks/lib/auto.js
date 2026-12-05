@@ -12,6 +12,8 @@ function rodar(app, ofertaIds) {
 	const cfg = u.config(app);
 	if (!cfg.getBool('auto_ativo') || !ofertaIds || !ofertaIds.length) return { agendados: 0 };
 	if (!require(`${__hooks}/lib/plano.js`).atual().automatico) return { agendados: 0 };
+	// com o agente de IA ligado, a fila é dele (evita os dois agendarem a mesma coisa)
+	if (cfg.getBool('agente_ativo') && require(`${__hooks}/lib/plano.js`).atual().agente) return { agendados: 0 };
 	const descMin = cfg.getFloat('auto_desconto_min');
 	const comMin = cfg.getFloat('auto_comissao_min');
 	const soQueda = cfg.getBool('auto_so_queda');

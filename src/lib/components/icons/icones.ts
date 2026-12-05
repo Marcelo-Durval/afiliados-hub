@@ -51,7 +51,8 @@ import {
 	Share2,
 	Bell,
 	DatabaseZap,
-	Download
+	Download,
+	Bot
 } from '@lucide/svelte';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -109,5 +110,6 @@ export const ICONES: Record<string, any> = {
 	compartilhar: Share2,
 	sino: Bell,
 	pesquisa: DatabaseZap,
-	baixar: Download
+	baixar: Download,
+	robo: Bot
 };
