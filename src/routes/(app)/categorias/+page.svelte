@@ -171,55 +171,72 @@
 		/>
 	</div>
 {:else}
-	<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-		{#each categorias as c (c.id)}
-			<button
-				class="card flex flex-col p-4 text-left transition hover:border-[rgba(var(--accent-rgb),.4)] {c.ativa ===
-				false
-					? 'opacity-60'
-					: ''}"
-				disabled={!ehDono()}
-				onclick={() => abrir(c)}
-			>
-				<div class="flex items-center gap-2">
-					<span class="h-3 w-3 shrink-0 rounded-full" style="background: {c.cor || 'var(--accent)'}"
-					></span>
-					<h3 class="heading min-w-0 flex-1 truncate font-bold">{c.nome}</h3>
-					{#if c.ativa === false}<span class="text-[11.5px] text-fg-dim">desativada</span>{/if}
-					{#if contagem[c.id]}<span
-							class="chip"
-							style="cursor:default; padding: 1px 8px; font-size: 11px"
-						>
-							{contagem[c.id]} nova(s)
-						</span>{/if}
-				</div>
-				<div class="mt-3 text-[12px] text-fg-dim">Publica em</div>
-				{#if c.expand?.destinos?.length}
-					<div class="mt-1 flex flex-wrap gap-1.5">
-						{#each c.expand.destinos as d (d.id)}
-							<span
-								class="inline-flex items-center gap-1 text-[13px] font-semibold"
-								class:text-red={!d.ativo}
-							>
-								<Icon
-									nome={d.tipo === 'canal' ? 'canal' : 'whatsapp'}
-									size={14}
-								/>{d.nome}{#if !d.ativo}<span class="text-[11px] font-normal">
-										(desativado)
-									</span>{/if}
+	<div class="card overflow-hidden">
+		<table class="tabela-m table">
+			<thead>
+				<tr>
+					<th>Categoria</th>
+					<th>Publica em</th>
+					<th class="w-40">Modelo de post</th>
+					<th class="w-28 text-right">Palavras</th>
+					<th class="w-28 text-right">Novas</th>
+					<th class="w-12"><span class="sr-only">Editar</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each categorias as c (c.id)}
+					<tr
+						class="{ehDono() ? 'click' : ''} {c.ativa === false ? 'opacity-60' : ''}"
+						onclick={() => ehDono() && abrir(c)}
+					>
+						<td class="m-titulo">
+							<span class="inline-flex items-center gap-2">
+								<span
+									class="h-2.5 w-2.5 shrink-0 rounded-full"
+									style="background: {c.cor || 'var(--accent)'}"
+								></span>
+								<span class="font-semibold">{c.nome}</span>
+								{#if c.ativa === false}<span class="selo">desativada</span>{/if}
 							</span>
-						{/each}
-					</div>
-				{:else}
-					<div class="mt-1 text-[13px] font-semibold text-yellow">Nenhum canal escolhido</div>
-				{/if}
-				<div class="mt-3 truncate text-[12px] text-fg-dim">
-					Modelo: {c.expand?.modelo?.nome || 'padrão'} · palavras: {c.palavras
-						? c.palavras.split(',').length
-						: 0}
-				</div>
-			</button>
-		{/each}
+						</td>
+						<td class="m-info">
+							{#if c.expand?.destinos?.length}
+								<span class="inline-flex flex-wrap gap-x-3 gap-y-1">
+									{#each c.expand.destinos as d (d.id)}
+										<span class="inline-flex items-center gap-1.5" class:text-red={!d.ativo}>
+											<Icon
+												nome={d.tipo === 'canal' ? 'canal' : 'whatsapp'}
+												size={13}
+											/>{d.nome}{#if !d.ativo}<span class="text-[11px]"> (desativado) </span>{/if}
+										</span>
+									{/each}
+								</span>
+							{:else}
+								<span class="inline-flex items-center gap-1.5 font-semibold text-yellow">
+									<Icon nome="alert" size={13} /> Nenhum canal
+								</span>
+							{/if}
+						</td>
+						<td class="m-oculto text-fg-muted">{c.expand?.modelo?.nome || 'Padrão'}</td>
+						<td class="m-oculto num text-right text-fg-muted">
+							{c.palavras ? c.palavras.split(',').filter((x: string) => x.trim()).length : 0}
+						</td>
+						<td class="m-fim num text-right">
+							{#if contagem[c.id]}<a
+									href="/ofertas"
+									class="selo selo-borda"
+									onclick={(e) => e.stopPropagation()}
+								>
+									{contagem[c.id]} nova(s)
+								</a>{:else}<span class="text-fg-dim">—</span>{/if}
+						</td>
+						<td class="m-oculto text-right text-fg-dim">
+							{#if ehDono()}<Icon nome="pencil" size={14} />{/if}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
 	</div>
 {/if}
 

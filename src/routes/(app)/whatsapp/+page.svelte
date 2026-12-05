@@ -12,6 +12,7 @@
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import ParearWhatsapp from '$lib/components/ParearWhatsapp.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import Ajuda from '$lib/components/ui/Ajuda.svelte';
 
 	let wa = $state<any>(null);
 	let qr = $state('');
@@ -404,6 +405,9 @@
 	>
 		<span class="flex items-center gap-2 px-1 text-[13px] font-semibold text-fg-muted">
 			<Icon nome="canal" size={16} /> Canal
+			<Ajuda
+				texto="O número conectado precisa ser dono ou admin do canal para postar. No canal: ⋮ → Informações do canal → Convidar admins."
+			/>
 		</span>
 		<input
 			class="input flex-1"
@@ -412,10 +416,6 @@
 		/>
 		<button class="btn" disabled={ocupado || !linkCanal.trim()}>Adicionar canal</button>
 	</form>
-	<p class="-mt-3 mb-5 px-1 text-[12px] text-fg-dim">
-		O número conectado precisa ser <b>dono ou admin</b> do canal para postar. No canal: ⋮ → Informações
-		do canal → Convidar admins.
-	</p>
 {/if}
 
 <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
