@@ -411,6 +411,10 @@
 			toast(erroMsg(e), 'error');
 		}
 	}
+	// linhas abertas (texto, links e linha do tempo)
+	let abertos = $state<string[]>([]);
+	const alternar = (id: string) =>
+		(abertos = abertos.includes(id) ? abertos.filter((x) => x !== id) : [...abertos, id]);
 </script>
 
 <PageHeader title="Programação" subtitle="Fila de envio por grupo — atualiza sozinha">
@@ -588,165 +592,243 @@
 						? ' (continua na próxima página)'
 						: ''}
 				</h2>
-				<div class="card divide-y divide-[var(--border-soft)]">
-					{#each lista as p (p.id)}
-						<div class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start">
-							<div class="flex min-w-0 flex-1 gap-3">
-								<div class="w-14 shrink-0 text-center">
-									<div class="mono text-[15px] font-bold">
-										{new Date(p.agendado_para.replace(' ', 'T')).toLocaleTimeString('pt-BR', {
-											hour: '2-digit',
-											minute: '2-digit'
-										})}
-									</div>
-									{#if p.status === 'agendado'}<div class="text-[10.5px] text-fg-dim">
-											{quando(p.agendado_para)}
-										</div>{/if}
-								</div>
-								{#if p.expand?.oferta?.imagem_url}<Thumb
-										src={p.expand.oferta.imagem_url}
-										class="h-12 w-12 shrink-0 rounded-lg object-cover"
-									/>{/if}
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-[13.5px] font-semibold">{p.expand?.oferta?.titulo}</div>
-									<div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12px] text-fg-dim">
-										{#if variasLojas()}<PlataformaBadge
-												id={p.expand?.oferta?.plataforma}
-												curto
-											/>{/if}
-										<span class="inline-flex items-center gap-1">
+				<div class="card overflow-hidden">
+					<table class="tabela-m table">
+						<thead>
+							<tr>
+								<th class="w-20">Horário</th>
+								<th>Produto</th>
+								<th class="w-56">Canal</th>
+								<th class="w-20 text-right">Cliques</th>
+								<th class="w-28">Situação</th>
+								<th class="w-36 text-right"><span class="sr-only">Ações</span></th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each lista as p (p.id)}
+								{@const aberto = abertos.includes(p.id)}
+								{@const alerta = p.status === 'cancelado' || atrasado(p) || !!p.erro}
+								<tr class="click" onclick={() => alternar(p.id)}>
+									<td class="m-valor align-top">
+										<div class="mono text-[14px] font-bold">
+											{new Date(p.agendado_para.replace(' ', 'T')).toLocaleTimeString('pt-BR', {
+												hour: '2-digit',
+												minute: '2-digit'
+											})}
+										</div>
+										{#if p.status === 'agendado'}<div class="text-[11px] font-normal text-fg-dim">
+												{quando(p.agendado_para)}
+											</div>{/if}
+									</td>
+									<td class="m-titulo">
+										<div class="flex min-w-0 items-center gap-2.5">
+											<Thumb
+												src={p.expand?.oferta?.imagem_url}
+												class="hidden h-9 w-9 shrink-0 rounded-md object-cover sm:block"
+											/>
+											<div class="min-w-0">
+												<div class="truncate font-semibold" title={p.expand?.oferta?.titulo}>
+													{p.expand?.oferta?.titulo}
+												</div>
+												<div
+													class="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-normal text-fg-dim"
+												>
+													{#if variasLojas()}<PlataformaBadge
+															id={p.expand?.oferta?.plataforma}
+															curto
+														/>{/if}
+													{#if alerta}<span
+															class="inline-flex items-center gap-1 {p.status === 'cancelado'
+																? 'text-fg-muted'
+																: p.status === 'agendado' && !atrasado(p)
+																	? 'text-yellow'
+																	: 'text-red'}"
+														>
+															<Icon nome="circle-alert" size={12} />
+															{p.status === 'cancelado'
+																? 'cancelado'
+																: atrasado(p)
+																	? 'atrasado'
+																	: 'ver aviso'}
+														</span>{/if}
+													{#if p.enviado_em}<span>saiu {dataHoraBR(p.enviado_em)}</span>{/if}
+												</div>
+											</div>
+										</div>
+									</td>
+									<td class="m-info">
+										<span class="inline-flex min-w-0 items-center gap-1.5">
 											<Icon
 												nome={p.expand?.grupo?.tipo === 'canal' ? 'canal' : 'whatsapp'}
-												size={12}
-											/>{p.expand?.grupo?.nome}
+												size={13}
+											/>
+											<span class="truncate">{p.expand?.grupo?.nome}</span>
 										</span>
-										{#if p.expand?.criado_por}<span>
-												· por {p.expand.criado_por.name || p.expand.criado_por.email}
-											</span>{/if}
-										{#if p.enviado_em}<span>· saiu {dataHoraBR(p.enviado_em)}</span>{/if}
-									</div>
-									{#if p.status === 'cancelado'}
-										<p class="mt-1 text-[12px] text-fg-muted">
-											{#if p.cancelado_em}
-												Cancelado por {p.expand?.cancelado_por?.name ||
-													p.expand?.cancelado_por?.email ||
-													'um usuário'} em {dataHoraBR(p.cancelado_em)}{p.motivo_cancelamento
-													? ` — ${p.motivo_cancelamento}`
-													: '.'}
-											{:else if p.motivo_cancelamento}
-												{p.motivo_cancelamento}
-											{:else}
-												Cancelado — veja quem foi em Histórico.
-											{/if}
-										</p>
-									{/if}
-									{#if atrasado(p)}
-										<p class="mt-1 text-[12px] text-red">
-											Atrasado — {situacao?.motivo || 'aguardando a vez na fila de envio.'}
-										</p>
-									{/if}
-									{#if p.erro}<p
-											class="mt-1 text-[12px] {p.status === 'agendado'
-												? 'text-yellow'
-												: 'text-red'}"
-										>
-											{avisoPost(p)}
-										</p>{/if}
-									{#if p.expand?.link}
-										<div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
-											<a
-												href={p.expand.link.destino}
-												target="_blank"
-												rel="noopener"
-												class="hidden max-w-[260px] truncate sm:inline"
-												title="Link de afiliado"
-											>
-												{p.expand.link.destino}
-											</a>
-											<button
-												class="btn btn-ghost btn-sm"
-												title="Copiar link de afiliado"
-												onclick={() => copiar(p.expand.link.destino)}
-											>
-												<Icon nome="copy" size={12} /> Afiliado
-											</button>
-											{#if linkBase}
-												<button
-													class="btn btn-ghost btn-sm"
-													title="Copiar link curto (conta cliques)"
-													onclick={() => copiar(`${linkBase}/r/${p.expand.link.codigo}`)}
-												>
-													<Icon nome="copy" size={12} /> Curto
-												</button>
+									</td>
+									<td class="m-oculto num text-right text-fg-muted">
+										{p.expand?.link ? p.expand.link.cliques || 0 : '—'}
+									</td>
+									<td class="m-oculto"><StatusBadge status={p.status} /></td>
+									<td class="m-fim">
+										<div class="flex items-center justify-end gap-1">
+											{#if podeEditar()}
+												{#if p.status === 'agendado' || p.status === 'erro'}
+													<button
+														class="btn btn-ghost btn-icon btn-sm"
+														title="Editar"
+														onclick={(e) => {
+															e.stopPropagation();
+															abrirEdicao(p);
+														}}
+													>
+														<Icon nome="pencil" size={14} />
+													</button>
+													<button
+														class="btn btn-ghost btn-icon btn-sm"
+														title="Enviar agora"
+														onclick={(e) => {
+															e.stopPropagation();
+															acao(p, 'agora');
+														}}
+													>
+														<Icon nome="send" size={14} />
+													</button>
+													<button
+														class="btn btn-ghost btn-icon btn-sm"
+														title="Cancelar este post"
+														onclick={(e) => {
+															e.stopPropagation();
+															pedirCancelamento(p);
+														}}
+													>
+														<Icon nome="ban" size={14} />
+													</button>
+												{:else if p.status === 'enviado'}
+													<button
+														class="btn btn-ghost btn-sm"
+														onclick={(e) => {
+															e.stopPropagation();
+															acao(p, 'reenviar');
+														}}
+													>
+														<Icon nome="refresh" size={13} /> Reenviar
+													</button>
+												{:else if p.status === 'cancelado'}
+													<button
+														class="btn btn-ghost btn-sm"
+														onclick={(e) => {
+															e.stopPropagation();
+															acao(p, 'agora');
+														}}
+													>
+														<Icon nome="send" size={13} /> Enviar
+													</button>
+												{/if}
 											{/if}
 											<span
-												class="inline-flex items-center gap-1 text-fg-dim"
-												title="Cliques neste link"
+												class="inline-flex text-fg-dim transition-transform {aberto
+													? 'rotate-90'
+													: ''}"
+												aria-hidden="true"
 											>
-												<Icon nome="clique" size={12} />{p.expand.link.cliques || 0}
+												<Icon nome="chevron" size={15} />
 											</span>
 										</div>
-									{/if}
-									{#if Array.isArray(p.eventos) && p.eventos.length > 1}
-										<details class="mt-1">
-											<summary class="cursor-pointer text-[12px] text-fg-dim">
-												Linha do tempo ({p.eventos.length})
-											</summary>
-											<ul class="mt-1 space-y-0.5 text-[12px] text-fg-muted">
-												{#each p.eventos as ev, k (k)}
-													<li>
-														<span class="mono text-fg-dim">{dataHoraBR(ev.em)}</span>
-														{descreverEvento(ev)}
-													</li>
-												{/each}
-											</ul>
-										</details>
-									{/if}
-									<details class="mt-1">
-										<summary class="cursor-pointer text-[12px] text-fg-dim">Ver texto</summary>
-										<pre
-											class="mt-1 rounded-lg bg-surface-3 p-2.5 text-[12.5px] break-words whitespace-pre-wrap">{p.texto}</pre>
-									</details>
-								</div>
-							</div>
-							<div class="flex shrink-0 items-center gap-1.5 sm:pt-0.5">
-								<StatusBadge status={p.status} />
-								{#if podeEditar()}
-									{#if p.status === 'agendado' || p.status === 'erro'}
-										<button
-											class="btn btn-ghost btn-icon"
-											title="Editar"
-											onclick={() => abrirEdicao(p)}
-										>
-											<Icon nome="pencil" size={15} />
-										</button>
-										<button
-											class="btn btn-ghost btn-icon"
-											title="Enviar agora"
-											onclick={() => acao(p, 'agora')}
-										>
-											<Icon nome="send" size={15} />
-										</button>
-										<button
-											class="btn btn-ghost btn-icon"
-											title="Cancelar este post"
-											onclick={() => pedirCancelamento(p)}
-										>
-											<Icon nome="ban" size={15} />
-										</button>
-									{:else if p.status === 'enviado'}
-										<button class="btn btn-ghost btn-sm" onclick={() => acao(p, 'reenviar')}>
-											<Icon nome="refresh" size={13} /> Reenviar
-										</button>
-									{:else if p.status === 'cancelado'}
-										<button class="btn btn-ghost btn-sm" onclick={() => acao(p, 'agora')}>
-											<Icon nome="send" size={13} /> Enviar agora
-										</button>
-									{/if}
+									</td>
+								</tr>
+								{#if aberto}
+									<tr class="detalhe">
+										<td colspan="6" class="m-linha bg-surface-2">
+											<div class="grid gap-4 py-1 lg:grid-cols-[1fr_320px]">
+												<div class="min-w-0 space-y-2">
+													{#if p.status === 'cancelado'}
+														<p class="text-[12.5px] text-fg-muted">
+															{#if p.cancelado_em}
+																Cancelado por {p.expand?.cancelado_por?.name ||
+																	p.expand?.cancelado_por?.email ||
+																	'um usuário'} em {dataHoraBR(
+																	p.cancelado_em
+																)}{p.motivo_cancelamento ? ` — ${p.motivo_cancelamento}` : '.'}
+															{:else if p.motivo_cancelamento}
+																{p.motivo_cancelamento}
+															{:else}
+																Cancelado — veja quem foi em Histórico.
+															{/if}
+														</p>
+													{/if}
+													{#if atrasado(p)}
+														<p class="text-[12.5px] text-red">
+															Atrasado — {situacao?.motivo || 'aguardando a vez na fila de envio.'}
+														</p>
+													{/if}
+													{#if p.erro}<p
+															class="text-[12.5px] {p.status === 'agendado'
+																? 'text-yellow'
+																: 'text-red'}"
+														>
+															{avisoPost(p)}
+														</p>{/if}
+													<pre
+														class="rounded-lg border border-line-soft bg-surface p-3 text-[12.5px] break-words whitespace-pre-wrap">{p.texto}</pre>
+												</div>
+												<div class="space-y-3 text-[12.5px]">
+													{#if p.expand?.link}
+														<div>
+															<div class="label-caps mb-1">Links</div>
+															<div class="flex flex-wrap gap-1.5">
+																<button
+																	class="btn btn-ghost btn-sm"
+																	title={p.expand.link.destino}
+																	onclick={() => copiar(p.expand.link.destino)}
+																>
+																	<Icon nome="copy" size={12} /> Copiar link de afiliado
+																</button>
+																{#if linkBase}
+																	<button
+																		class="btn btn-ghost btn-sm"
+																		title="Link curto (conta cliques)"
+																		onclick={() => copiar(`${linkBase}/r/${p.expand.link.codigo}`)}
+																	>
+																		<Icon nome="copy" size={12} /> Copiar link curto
+																	</button>
+																{/if}
+																<a
+																	class="btn btn-ghost btn-sm"
+																	href={p.expand.link.destino}
+																	target="_blank"
+																	rel="noopener"
+																>
+																	<Icon nome="externo" size={12} /> Abrir
+																</a>
+															</div>
+														</div>
+													{/if}
+													{#if p.expand?.criado_por}
+														<div class="text-fg-muted">
+															Agendado por {p.expand.criado_por.name || p.expand.criado_por.email}
+														</div>
+													{/if}
+													{#if Array.isArray(p.eventos) && p.eventos.length}
+														<div>
+															<div class="label-caps mb-1">Linha do tempo</div>
+															<ul class="space-y-0.5 text-fg-muted">
+																{#each p.eventos as ev, k (k)}
+																	<li>
+																		<span class="mono text-fg-dim">{dataHoraBR(ev.em)}</span>
+																		{descreverEvento(ev)}
+																	</li>
+																{/each}
+															</ul>
+														</div>
+													{/if}
+												</div>
+											</div>
+										</td>
+									</tr>
 								{/if}
-							</div>
-						</div>
-					{/each}
+							{/each}
+						</tbody>
+					</table>
 				</div>
 			</section>
 		{/each}

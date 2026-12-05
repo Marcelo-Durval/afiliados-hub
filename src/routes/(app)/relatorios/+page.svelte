@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '$lib/pocketbase';
-	import { podeEditar, noPlano, ehDono, appState, variasLojas } from '$lib/state.svelte';
+	import { podeEditar, noPlano, ehDono, appState, variasLojas, tem } from '$lib/state.svelte';
 	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import { nomePlataforma } from '$lib/plataformas';
 	import { pb } from '$lib/pocketbase';
@@ -278,12 +278,13 @@
 								</td>
 								<td class="num text-right">{st?.posts || 0}</td>
 								<td class="num text-right">{st?.cliques || 0}</td>
-								{#if l.id === 'shopee'}
+								{#if tem(l.id, 'conversoes')}
 									<td class="num text-right">{r.vendas.qtd}</td>
 									<td class="num text-right">{brl(r.vendas.comissao)}</td>
 								{:else}
 									<td colspan="2" class="text-right text-[12px] text-fg-dim">
-										no portal de afiliados do {nomePlataforma(l.id)}
+										no painel de afiliados {nomePlataforma(l.id) === 'Mercado Livre' ? 'do' : 'da'}
+										{nomePlataforma(l.id)}
 									</td>
 								{/if}
 							</tr>

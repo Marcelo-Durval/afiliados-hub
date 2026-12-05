@@ -37,11 +37,73 @@
 				expand: 'oferta,grupo'
 			});
 			proximos = r.items;
+			montarAtencao();
 			if (ehDono()) await montarPassos();
 		} catch (e) {
 			erro = erroMsg(e);
 		}
 	});
+
+	/** O que precisa da pessoa agora: cada item leva direto para onde se resolve. */
+	type Atencao = {
+		id: string;
+		nivel: 'erro' | 'aviso';
+		titulo: string;
+		texto: string;
+		href?: string;
+	};
+	let atencao = $state<Atencao[]>([]);
+	async function montarAtencao() {
+		const itens: Atencao[] = [];
+		if (wa && wa.status !== 'WORKING')
+			itens.push({
+				id: 'wa',
+				nivel: 'erro',
+				titulo: 'WhatsApp desconectado',
+				texto: 'Os posts agendados não saem até conectar.',
+				href: '/whatsapp'
+			});
+		if (plataformas.length && !plataformas.some((p) => p.configurada))
+			itens.push({
+				id: 'loja',
+				nivel: 'aviso',
+				titulo: 'Nenhuma loja configurada',
+				texto: ehDono()
+					? 'Conecte uma loja em Configurações → Lojas.'
+					: 'Peça ao dono para conectar uma loja.',
+				href: ehDono() ? '/configuracoes?aba=lojas' : undefined
+			});
+		try {
+			const [comErro, agente] = await Promise.all([
+				pb.collection('posts').getList(1, 1, { filter: "status = 'erro'", fields: 'id' }),
+				api<any>('agente').catch(() => null)
+			]);
+			if (comErro.totalItems)
+				itens.push({
+					id: 'erro',
+					nivel: 'erro',
+					titulo: `${comErro.totalItems} post(s) com erro`,
+					texto: 'Veja o motivo e reenvie ou cancele.',
+					href: '/fila?aba=erro'
+				});
+			const vazios = (agente?.canais || []).filter((c: any) => !c.agendados);
+			if (vazios.length)
+				itens.push({
+					id: 'fila',
+					nivel: 'aviso',
+					titulo: `${vazios.length} canal(is) sem nada na fila`,
+					texto: vazios
+						.slice(0, 3)
+						.map((c: any) => c.nome)
+						.join(', ')
+						.concat(vazios.length > 3 ? '…' : ''),
+					href: agente?.ativo ? '/agente' : '/ofertas'
+				});
+		} catch {
+			/* sem esses dados: mostra o resto */
+		}
+		atencao = itens;
+	}
 
 	// atalho: lê o link copiado (ex.: “Copiar link” no app da Shopee) e abre o produto
 	async function colarLink() {
@@ -197,33 +259,33 @@
 
 {#if erro}<p class="mb-4 text-red">{erro}</p>{/if}
 
-{#if plataformas.length && !plataformas.some((p) => p.configurada)}
-	<a
-		href={ehDono() ? '/configuracoes' : undefined}
-		class="card mb-4 flex items-center gap-3 px-4 py-3"
-		style="border-color: rgba(var(--yellow-rgb), .4)"
-	>
-		<span class="text-yellow"><Icon nome="alert" /></span>
-		<span class="text-[13.5px] text-fg-muted">
-			<b class="text-fg">Nenhuma loja configurada.</b>
-			{ehDono()
-				? 'Conecte a Shopee, o Mercado Livre ou a Amazon em Configurações → Lojas.'
-				: 'Peça ao dono para conectar a Shopee, o Mercado Livre ou a Amazon.'}
-		</span>
-	</a>
-{/if}
-{#if wa && wa.status !== 'WORKING'}
-	<a
-		href="/whatsapp"
-		class="card mb-4 flex items-center gap-3 px-4 py-3"
-		style="border-color: rgba(var(--red-rgb), .35)"
-	>
-		<span class="text-red"><Icon nome="whatsapp" /></span>
-		<span class="text-[13.5px] text-fg-muted">
-			<b class="text-fg">WhatsApp desconectado.</b> Os posts agendados não saem até conectar.
-		</span>
-		<span class="ml-auto"><StatusBadge status={wa.status} /></span>
-	</a>
+{#if atencao.length}
+	<section class="card mb-4">
+		<h2 class="section-title border-b border-line-soft px-5 py-3">Precisa da sua atenção</h2>
+		<ul class="divide-y divide-[var(--border-soft)]">
+			{#each atencao as a (a.id)}
+				<li>
+					<svelte:element
+						this={a.href ? 'a' : 'div'}
+						href={a.href}
+						class="flex items-center gap-3 px-5 py-2.5 text-[13px] {a.href
+							? 'hover:bg-surface-2'
+							: ''}"
+					>
+						<span
+							class="h-2 w-2 shrink-0 rounded-full"
+							style="background: var({a.nivel === 'erro' ? '--red' : '--yellow'})"
+						></span>
+						<span class="min-w-0 flex-1">
+							<span class="font-semibold text-fg">{a.titulo}</span>
+							<span class="block truncate text-[12px] text-fg-dim">{a.texto}</span>
+						</span>
+						{#if a.href}<span class="text-fg-dim"><Icon nome="chevron" size={15} /></span>{/if}
+					</svelte:element>
+				</li>
+			{/each}
+		</ul>
+	</section>
 {/if}
 
 <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">

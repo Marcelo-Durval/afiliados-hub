@@ -6,7 +6,6 @@
 	import { podeEditar, variasLojas } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { brl, erroMsg, paraInputLocal } from '$lib/format';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
@@ -138,18 +137,6 @@
 	}
 </script>
 
-<PageHeader
-	title={variasLojas() ? 'Relâmpago da Shopee' : 'Relâmpago'}
-	subtitle="Garimpe as melhores ofertas da Shopee com filtros, escolha e agende"
->
-	{#snippet actions()}
-		<button class="btn" disabled={buscando} onclick={buscar}>
-			<Icon nome="refresh" size={15} />
-			{buscando ? 'Buscando…' : 'Atualizar'}
-		</button>
-	{/snippet}
-</PageHeader>
-
 <section class="card mb-4 space-y-3 p-3 sm:p-4">
 	<form
 		class="flex gap-2"
@@ -228,7 +215,7 @@
 				buscar();
 			}}
 		>
-			⏳ Termina hoje
+			<Icon nome="ampulheta" size={14} /> Termina hoje
 		</button>
 		<button
 			class="chip {f.so_oficiais ? 'on' : ''}"
@@ -354,7 +341,8 @@
 					{#if o.oferta_fim && o.oferta_fim > agora}<span
 							class="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 text-[11px] font-semibold text-white"
 						>
-							⏳ {terminaEm(o.oferta_fim)}
+							<Icon nome="ampulheta" size={12} class="inline" />
+							{terminaEm(o.oferta_fim)}
 						</span>{/if}
 				</div>
 				<div class="flex flex-1 flex-col p-2.5">
@@ -365,21 +353,22 @@
 							</div>{/if}
 						<div class="num text-[15px] font-bold" style="color: #ee4d2d">{brl(o.preco)}</div>
 						<div class="mt-0.5 truncate text-[11px] text-fg-dim">
-							{o.vendas} vendidos{#if o.avaliacao}
-								· ★ {Number(o.avaliacao).toFixed(1)}{/if}
+							{Number(o.vendas || 0).toLocaleString('pt-BR')} vendidos{#if o.avaliacao}
+								{' · '}★ {Number(o.avaliacao).toFixed(1)}{/if}
 						</div>
 						<div class="truncate text-[11px] text-accent">
 							comissão {o.comissao_taxa}%{#if o.comissao_valor}
-								· {brl(o.comissao_valor)}{/if}
+								{' · '}{brl(o.comissao_valor)}{/if}
 						</div>
 						<div class="mt-1 flex flex-wrap gap-1 text-[10.5px]">
-							{#if o.categoria_nome}<span
-									class="chip"
-									style="cursor:default; padding: 0 6px; font-size: 10.5px"
-								>
+							{#if o.categoria_nome}<span class="selo selo-borda">
 									{o.categoria_nome}
 								</span>{/if}
-							{#if o.loja_oficial}<span class="font-semibold text-blue">Oficial</span>{/if}
+							{#if o.loja_oficial}<span
+									class="inline-flex items-center gap-0.5 font-semibold text-blue"
+								>
+									<Icon nome="oficial" size={11} />Oficial
+								</span>{/if}
 							{#if o.ja_existe}<span class="text-fg-dim">já em Ofertas</span>{/if}
 						</div>
 					</div>

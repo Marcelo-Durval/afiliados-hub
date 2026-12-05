@@ -7,6 +7,7 @@
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import Ajuda from '$lib/components/ui/Ajuda.svelte';
 
 	/**
 	 * Fontes de ofertas: canais (de outros afiliados) que a conta segue. O sistema
@@ -98,12 +99,16 @@
 		class="flex flex-col gap-3 border-b border-line-soft px-4 py-3.5 sm:flex-row sm:items-center sm:px-5"
 	>
 		<div class="min-w-0 flex-1">
-			<h2 class="section-title">Fontes de ofertas</h2>
-			<p class="text-[12.5px] text-fg-dim">
-				Canais de outros afiliados que você segue: as ofertas postadas lá entram como “Novas” com o <b>
-					seu
-				</b> link de afiliado (o texto e o link deles não são usados). Lidas a cada 10 min.
-			</p>
+			<h2 class="section-title flex items-center gap-1">
+				Canais seguidos
+				<Ajuda>
+					As ofertas postadas nesses canais entram como “Novas” com o <b>seu</b> link de afiliado (o texto
+					e o link deles não são usados). Os canais são lidos a cada 10 minutos.
+				</Ajuda>
+			</h2>
+			{#if !conectado}<p class="text-[12.5px] text-fg-dim">
+					Conecte o WhatsApp para adicionar canais.
+				</p>{/if}
 		</div>
 		{#if ehDono()}
 			<button

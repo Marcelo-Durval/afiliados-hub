@@ -20,8 +20,10 @@ Stack: SvelteKit 5 (SPA estática) + Tailwind v4, servida pelo **PocketBase** (A
                               (conta o clique e redireciona para o link de afiliado)
 ```
 
+**Navegação:** Painel (com “Precisa da sua atenção”) · **Ofertas** (abas *Minha base*, *Buscar nas lojas*, *Relâmpago* e *Fontes*) · **Publicação** (Programação, Categorias, Modelos de post, WhatsApp e canais) · **Automação** (Agente de IA) · **Resultados** (Relatórios, Alertas da vitrine) · **Conta** (Configurações, Equipe, Histórico). Cada loja declara o que oferece (`RECURSOS` em `lib/plataformas/index.js`: busca sem palavra, categorias da loja, comissão, vendas, nota, frete, relâmpago, conversões, Sub ID, Pix) e as telas e regras perguntam pelo recurso, não pelo nome da loja.
+
 1. **Ofertas** chegam de três jeitos: **busca automática** (palavras-chave + desconto/comissão mínimos, a cada N horas), **busca manual** e **link colado** (`shopee.com.br/...-i.<loja>.<item>`, `/product/<loja>/<item>` ou link encurtado). Entram como **Novas** e ganham **categoria automática** pelas palavras do título.
-2. **Categorias e canais:** cada categoria (cadastro próprio, com cor, palavras para classificar sozinho e modelo de post) aponta para o **canal de destino** — normalmente um canal por categoria. A oferta é classificada automaticamente pelo título (ou na mão, direto no card) e, ao agendar, **o canal da categoria já vem marcado**; dá para selecionar várias ofertas e **agendar todas no canal de cada categoria** de uma vez. Oferta sem categoria ou categoria sem canal não é agendada (o sistema avisa o que falta). Só o dono muda para onde cada categoria vai; o editor classifica.
+2. **Categorias:** cada categoria (cadastro próprio, com cor, palavras para classificar sozinho e modelo de post) aponta para o **canal de destino** — normalmente um canal por categoria. A oferta é classificada automaticamente pelo título (ou na mão, direto no card) e, ao agendar, **o canal da categoria já vem marcado**; dá para selecionar várias ofertas e **agendar todas no canal de cada categoria** de uma vez. Oferta sem categoria ou categoria sem canal não é agendada (o sistema avisa o que falta). Só o dono muda para onde cada categoria vai; o editor classifica.
 3. A equipe **aprova** e abre **Agendar**: ajusta descrição curta, cupom e categoria, escolhe o **texto** e os **grupos**, e o **horário** (próximo horário livre, agora ou data escolhida). A prévia mostra o post como chega no WhatsApp.
 4. Ao agendar, o servidor gera **um link de afiliado por grupo** (`generateShortLink` com `subId` = grupo — as vendas ficam separadas por grupo no painel da Shopee) e um **link curto próprio** (`/r/<código>`) que vai no post.
 5. O **despacho** (cron a cada minuto) envia um post por vez: em grupo simula "digitando…" (canal publica direto), envio com prévia de link, **pausa aleatória** entre envios. Falhou? Tenta de novo em 5 min (até 3 vezes). WhatsApp desconectado por mais de 3 h? O post atrasado vira erro em vez de sair fora de hora.
@@ -69,18 +71,18 @@ Sem chave de IA (ou se a IA falhar) segue pelas regras (palavras da categoria, c
 - **Dados pela Creators API**, a API oficial do Associados que substituiu a PA-API 5 (desligada em 2026). Em Associates Central → Ferramentas → Creators API o afiliado cria uma credencial e cola em Configurações → Amazon: **Credential ID**, **Secret** (guardado só no servidor), **versão da credencial** (3.x usa Login with Amazon; 2.x, Cognito; o Brasil fica nas Américas, 3.1 ou 2.1) e a **tag de associado** (`…-20`). O token (1 h) é renovado sozinho.
 - **Acesso:** a Amazon só libera a API para contas com vendas qualificadas recentes. Sem isso a API responde `InvalidAssociate` e a tela explica.
 - **Colar link:** `/dp/`, `/gp/product/` e links curtos (`amzn.to`, `a.co`). Vêm título, foto, preço da oferta vencedora (buy box), preço "de", desconto, nota, vendedor ("vendido pela Amazon" conta como loja oficial) e o fim da oferta relâmpago.
-- **Busca:** só com palavra-chave, 10 por página e até 10 páginas (limite da API). Entra na busca manual, na **pesquisa avançada**, na **busca automática** (Configurações → Busca e automático) e no **agente de IA**.
+- **Busca:** só com palavra-chave, 10 por página e até 10 páginas (limite da API). Entra na busca manual, na **pesquisa avançada**, na **busca automática** (Configurações → Automação clássica) e no **agente de IA**.
 - **Link de afiliado:** `https://www.amazon.com.br/dp/ASIN?tag=SUA-TAG` (troca a tag de quem compartilhou). Não há Sub ID por canal.
 - **A Amazon não informa comissão nem vendas pela API:** como no ML, esses filtros não barram ofertas da Amazon. Vendas só no painel do Associados.
 - Também vale na **conferência de preço antes de enviar** e no botão Compartilhar do celular. Ainda não: Fontes e alertas da vitrine.
 
 ### Relâmpago
 
-Tela para garimpar ofertas com filtros no estilo da Oferta Relâmpago do app da Shopee — categoria, desconto (30%+, 50%+, 70%+), faixa de preço, comissão, nota, loja oficial e **⏳ termina hoje** (pelo fim da promoção de cada item) — com ordenação por desconto, vendas, comissão, preço ou "termina primeiro". Nada é gravado até escolher: marque as ofertas e **Só importar** ou **Agendar** (no canal da categoria, no próximo horário livre ou a partir de um horário). A API de afiliados não tem uma lista própria de Oferta Relâmpago; a tela usa a busca de ofertas (várias páginas) e filtra.
+Aba de Ofertas para garimpar ofertas com filtros no estilo da Oferta Relâmpago do app da Shopee — categoria, desconto (30%+, 50%+, 70%+), faixa de preço, comissão, nota, loja oficial e **⏳ termina hoje** (pelo fim da promoção de cada item) — com ordenação por desconto, vendas, comissão, preço ou "termina primeiro". Nada é gravado até escolher: marque as ofertas e **Só importar** ou **Agendar** (no canal da categoria, no próximo horário livre ou a partir de um horário). A API de afiliados não tem uma lista própria de Oferta Relâmpago; a tela usa a busca de ofertas (várias páginas) e filtra.
 
 ### Fontes de ofertas (canais que você segue)
 
-Canais (ou grupos) de outros afiliados que o número conectado **segue** viram fonte de ofertas já filtradas (WhatsApp e grupos → _Fontes de ofertas_ → escolher entre os canais seguidos, ou colar o link de convite).
+Canais (ou grupos) de outros afiliados que o número conectado **segue** viram fonte de ofertas já filtradas (Ofertas → aba _Fontes_ → escolher entre os canais seguidos, ou colar o link de convite).
 
 - A cada 10 minutos o sistema lê as mensagens novas, pega os links da Shopee (completos ou encurtados), identifica o produto pela API e cria a oferta com o **seu link de afiliado**. O link e o texto de quem postou nunca são reaproveitados — o post sai com os seus modelos.
 - O **cupom** citado na mensagem ("Cupom: ACHEI10") é aproveitado; links da Amazon/Mercado Livre ficam para quando essas integrações chegarem.
@@ -211,8 +213,8 @@ Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS
 
 1. **Configurações → Shopee:** App ID e Secret (painel de afiliados da Shopee → Open API) → _Salvar e testar_.
 2. **Configurações → Endereço dos links curtos:** o domínio público do painel (já vem de `APP_ORIGIN`).
-3. **WhatsApp e grupos → Conectar:** leia o QR code — ou use **Código no celular** (digita o número, o painel mostra um código de 8 letras e no WhatsApp: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone) — com um **número dedicado** (nunca o pessoal) e torne esse número **admin do canal** (no canal: ⋮ → Informações do canal → Convidar admins) → cole o **link do canal** em _Adicionar canal_. Grupos: _Buscar grupos_ → ative os que recebem ofertas.
-4. **Categorias e canais:** escolha o canal de cada categoria (e ajuste as palavras de classificação).
+3. **WhatsApp e canais → Conectar:** leia o QR code — ou use **Código no celular** (digita o número, o painel mostra um código de 8 letras e no WhatsApp: Aparelhos conectados → Conectar aparelho → Conectar com número de telefone) — com um **número dedicado** (nunca o pessoal) e torne esse número **admin do canal** (no canal: ⋮ → Informações do canal → Convidar admins) → cole o **link do canal** em _Adicionar canal_. Grupos: _Buscar grupos_ → ative os que recebem ofertas.
+4. **Categorias:** escolha o canal de cada categoria (e ajuste as palavras de classificação).
 5. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
 
 ## Novas lojas

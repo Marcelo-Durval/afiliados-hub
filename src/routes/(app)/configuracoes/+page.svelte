@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { beforeNavigate } from '$app/navigation';
+	import Ajuda from '$lib/components/ui/Ajuda.svelte';
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
 	import { appState, noPlano, carregarPlataformas } from '$lib/state.svelte';
@@ -107,7 +109,7 @@
 
 	const ABAS_CFG = [
 		['lojas', 'Lojas'],
-		['busca', 'Busca e automático'],
+		['busca', 'Automação clássica'],
 		['envio', 'Envio'],
 		['textos', 'Textos e IA'],
 		['marca', 'Marca, vitrine e alertas'],
@@ -239,87 +241,119 @@
 		}
 	}
 
+	/** Campos salvos pelo botão Salvar (os segredos vão à parte). */
+	const CAMPOS = [
+		'auto_ativo',
+		'auto_desconto_min',
+		'auto_comissao_min',
+		'auto_so_queda',
+		'auto_max_dia',
+		'ntfy_ativo',
+		'ntfy_url',
+		'ntfy_topico',
+		'ntfy_whatsapp',
+		'ntfy_erros',
+		'ntfy_vendas',
+		'nome_empresa',
+		'link_base',
+		'shopee_app_id',
+		'busca_ativa',
+		'busca_palavras',
+		'busca_desconto_min',
+		'busca_comissao_min',
+		'busca_intervalo_horas',
+		'busca_ordem',
+		'envio_inicio',
+		'envio_fim',
+		'envio_intervalo_min',
+		'envio_pausa_min_seg',
+		'envio_pausa_max_seg',
+		'duplicata_horas',
+		'envio_validar',
+		'envio_tolerancia_pct',
+		'busca_avaliacao_min',
+		'busca_vendas_min',
+		'busca_so_oficiais',
+		'bloqueio_lojas',
+		'bloqueio_palavras',
+		'auto_score_min',
+		'envio_max_dia',
+		'envio_horarios',
+		'busca_paginas',
+		'busca_so_categorias',
+		'parcelas_auto',
+		'parcelas_max',
+		'parcela_minima',
+		'parcelas_sem_juros',
+		'parcela_formato',
+		'shopee_pix_desconto',
+		'envio_intervalo_max',
+		'envio_formato',
+		'ia_ativa',
+		'ia_modelo',
+		'ia_provedor',
+		'ia_modelo_gemini',
+		'ia_modelo_openai',
+		'ia_modelo_openrouter',
+		'ia_tom',
+		'ia_limite_mes',
+		'cor_marca',
+		'vitrine_ativa',
+		'vitrine_titulo',
+		'vitrine_texto',
+		'aquecimento_ativo',
+		'aquecimento_inicial',
+		'aquecimento_passo',
+		'ml_client_id',
+		'busca_ml',
+		'busca_amazon',
+		'amazon_credential_id',
+		'amazon_versao',
+		'amazon_tag',
+		'alertas_ativo',
+		'alerta_queda_min',
+		'alerta_max_cliente',
+		'alerta_mensagem'
+	];
+
+	const retrato = (c: any) => (c ? JSON.stringify(CAMPOS.map((k) => c[k] ?? null)) : '');
+	let salvo = $state('');
+	const segredosNovos = $derived(
+		[
+			novaChaveGemini,
+			novaChaveOpenai,
+			novaChaveOpenrouter,
+			novaChaveIa,
+			novoToken,
+			novoSecretAmazon,
+			novoSecret
+		].some((x) => x.trim())
+	);
+	/** Tem alteração que ainda não foi salva? */
+	const sujo = $derived(!!cfg && (retrato(cfg) !== salvo || segredosNovos));
+	$effect(() => {
+		if (cfg && !salvo) salvo = retrato(cfg);
+	});
+	async function descartar() {
+		cfg = await pb.collection('configuracoes').getFirstListItem('');
+		salvo = retrato(cfg);
+		novaChaveGemini = novaChaveOpenai = novaChaveOpenrouter = novaChaveIa = '';
+		novoToken = novoSecretAmazon = novoSecret = '';
+	}
+	beforeNavigate((nav) => {
+		if (sujo && !confirm('Há alterações não salvas nas Configurações. Sair mesmo assim?'))
+			nav.cancel();
+	});
+
 	async function salvar() {
 		salvando = true;
 		try {
-			const campos = [
-				'auto_ativo',
-				'auto_desconto_min',
-				'auto_comissao_min',
-				'auto_so_queda',
-				'auto_max_dia',
-				'ntfy_ativo',
-				'ntfy_url',
-				'ntfy_topico',
-				'ntfy_whatsapp',
-				'ntfy_erros',
-				'ntfy_vendas',
-				'nome_empresa',
-				'link_base',
-				'shopee_app_id',
-				'busca_ativa',
-				'busca_palavras',
-				'busca_desconto_min',
-				'busca_comissao_min',
-				'busca_intervalo_horas',
-				'busca_ordem',
-				'envio_inicio',
-				'envio_fim',
-				'envio_intervalo_min',
-				'envio_pausa_min_seg',
-				'envio_pausa_max_seg',
-				'duplicata_horas',
-				'envio_validar',
-				'envio_tolerancia_pct',
-				'busca_avaliacao_min',
-				'busca_vendas_min',
-				'busca_so_oficiais',
-				'bloqueio_lojas',
-				'bloqueio_palavras',
-				'auto_score_min',
-				'envio_max_dia',
-				'envio_horarios',
-				'busca_paginas',
-				'busca_so_categorias',
-				'parcelas_auto',
-				'parcelas_max',
-				'parcela_minima',
-				'parcelas_sem_juros',
-				'parcela_formato',
-				'shopee_pix_desconto',
-				'envio_intervalo_max',
-				'envio_formato',
-				'ia_ativa',
-				'ia_modelo',
-				'ia_provedor',
-				'ia_modelo_gemini',
-				'ia_modelo_openai',
-				'ia_modelo_openrouter',
-				'ia_tom',
-				'ia_limite_mes',
-				'cor_marca',
-				'vitrine_ativa',
-				'vitrine_titulo',
-				'vitrine_texto',
-				'aquecimento_ativo',
-				'aquecimento_inicial',
-				'aquecimento_passo',
-				'ml_client_id',
-				'busca_ml',
-				'busca_amazon',
-				'amazon_credential_id',
-				'amazon_versao',
-				'amazon_tag',
-				'alertas_ativo',
-				'alerta_queda_min',
-				'alerta_max_cliente',
-				'alerta_mensagem'
-			];
 			const dados: Record<string, unknown> = {};
-			for (const c of campos) dados[c] = cfg[c];
+			for (const c of CAMPOS) dados[c] = cfg[c];
 			if (Number(dados.envio_pausa_max_seg) < Number(dados.envio_pausa_min_seg))
 				dados.envio_pausa_max_seg = dados.envio_pausa_min_seg;
 			cfg = await pb.collection('configuracoes').update(cfg.id, dados);
+			salvo = retrato(cfg);
 			appState.config = cfg;
 			if (novaChaveGemini.trim()) {
 				await api('segredos', { gemini_key: novaChaveGemini.trim() });
@@ -445,11 +479,36 @@
 	}
 </script>
 
+<svelte:window
+	onbeforeunload={(e) => {
+		if (sujo) e.preventDefault();
+	}}
+/>
+
 <PageHeader title="Configurações" subtitle="Lojas, busca automática, regras de envio e vitrine">
-	{#snippet actions()}<button class="btn" disabled={salvando || !cfg} onclick={salvar}>
-			Salvar
+	{#snippet actions()}<button class="btn" disabled={salvando || !sujo} onclick={salvar}>
+			{salvando ? 'Salvando…' : sujo ? 'Salvar' : 'Salvo'}
 		</button>{/snippet}
 </PageHeader>
+
+{#if sujo}
+	<div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 lg:bottom-6 lg:pl-64">
+		<div
+			class="card flex items-center gap-3 px-4 py-2.5 shadow-2xl"
+			style="background: var(--surface)"
+			role="status"
+		>
+			<span class="h-2 w-2 shrink-0 rounded-full bg-[var(--yellow,#d97706)]"></span>
+			<span class="text-[13px] font-semibold whitespace-nowrap">Alterações não salvas</span>
+			<button class="btn btn-ghost btn-sm" disabled={salvando} onclick={descartar}>
+				Descartar
+			</button>
+			<button class="btn btn-sm" disabled={salvando} onclick={salvar}>
+				{salvando ? 'Salvando…' : 'Salvar'}
+			</button>
+		</div>
+	</div>
+{/if}
 
 {#if appState.plano?.nome || appState.plano?.max_canais || appState.plano?.max_usuarios || appState.plano?.max_posts_dia}
 	<section class="card mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 px-5 py-3 text-[13px]">
@@ -493,15 +552,16 @@
 					<h2 class="section-title flex items-center gap-2">
 						<PlataformaBadge id="shopee" curto /> Shopee
 						<span class="text-[12px] font-normal text-fg-dim">Open API de afiliados</span>
+						<Ajuda>
+							No painel de afiliados da Shopee, menu Open API, peça o acesso e copie o App ID e o
+							Secret.
+						</Ajuda>
 					</h2>
 					{#if cfg.shopee_app_id && temSecret}<span class="text-teal">
 							<Icon nome="circle-check" size={16} />
 						</span>{/if}
 				</div>
-				<p class="text-[12.5px] text-fg-dim">
-					No painel de afiliados da Shopee, menu Open API, peça o acesso e copie o App ID e o
-					Secret.
-				</p>
+
 				<Field label="App ID">
 					<input class="input mono" bind:value={cfg.shopee_app_id} autocomplete="off" />
 				</Field>
@@ -528,40 +588,50 @@
 				<div class="flex items-center justify-between">
 					<h2 class="section-title flex items-center gap-2">
 						<PlataformaBadge id="mercadolivre" curto /> Mercado Livre
+						<Ajuda>
+							Os dados (título, foto, preço e desconto) vêm da API oficial do Mercado Livre, que
+							exige um app conectado à conta. O link de afiliado usa a sua etiqueta do Programa de
+							Afiliados — o ML não tem API de afiliados nem Sub ID por canal (vendas só no portal
+							deles).
+						</Ajuda>
 					</h2>
 					{#if ml?.conectado && ml?.matt_word}<span class="text-teal">
 							<Icon nome="check" size={16} />
 						</span>{/if}
 				</div>
-				<p class="text-[12.5px] text-fg-dim">
-					Os dados (título, foto, preço e desconto) vêm da API oficial do Mercado Livre, que exige
-					um app conectado à conta. O link de afiliado usa a sua etiqueta do Programa de Afiliados —
-					o ML não tem API de afiliados nem Sub ID por canal (vendas só no portal deles).
-				</p>
-				<ol class="list-decimal space-y-1 pl-5 text-[12.5px] text-fg-muted">
-					<li>
-						Em <a
-							href="https://developers.mercadolivre.com.br/devcenter"
-							target="_blank"
-							rel="noopener"
-						>
-							developers.mercadolivre.com.br → Minhas aplicações
-						</a>, crie uma aplicação com a URI de redirect:
-						<code class="mono break-all">
-							{ml?.redirect || 'preencha o Endereço público em Geral'}
-						</code>
-					</li>
-					<li>Cole o App ID e o Secret Key abaixo e clique em Conectar conta.</li>
-					<li>
-						No <a
-							href="https://www.mercadolivre.com.br/afiliados/linkbuilder"
-							target="_blank"
-							rel="noopener"
-						>
-							Gerador de links
-						</a> do portal de afiliados, gere um link de qualquer produto e cole em “Etiqueta”.
-					</li>
-				</ol>
+
+				<details
+					class="rounded-lg border border-line-soft px-3 py-2"
+					open={!(ml?.conectado && ml?.matt_word)}
+				>
+					<summary class="cursor-pointer text-[12.5px] font-semibold text-fg-muted">
+						Como configurar
+					</summary>
+					<ol class="mt-2 list-decimal space-y-1 pl-5 text-[12.5px] text-fg-muted">
+						<li>
+							Em <a
+								href="https://developers.mercadolivre.com.br/devcenter"
+								target="_blank"
+								rel="noopener"
+							>
+								developers.mercadolivre.com.br → Minhas aplicações
+							</a>, crie uma aplicação com a URI de redirect:
+							<code class="mono break-all">
+								{ml?.redirect || 'preencha o Endereço público em Geral'}
+							</code>
+						</li>
+						<li>Cole o App ID e o Secret Key abaixo e clique em Conectar conta.</li>
+						<li>
+							No <a
+								href="https://www.mercadolivre.com.br/afiliados/linkbuilder"
+								target="_blank"
+								rel="noopener"
+							>
+								Gerador de links
+							</a> do portal de afiliados, gere um link de qualquer produto e cole em “Etiqueta”.
+						</li>
+					</ol>
+				</details>
 				<div class="grid gap-3 sm:grid-cols-2">
 					<Field label="App ID">
 						<input class="input mono" bind:value={cfg.ml_client_id} autocomplete="off" />
@@ -613,7 +683,7 @@
 					<p class="text-[12px] text-fg-dim">
 						Para a busca automática também procurar no Mercado Livre, marque em
 						<button class="text-accent underline" onclick={() => irPara('busca')}>
-							Busca e automático
+							Automação clássica
 						</button>.
 					</p>
 				</div>
@@ -622,27 +692,33 @@
 				<div class="flex items-center justify-between">
 					<h2 class="section-title flex items-center gap-2">
 						<PlataformaBadge id="amazon" curto /> Amazon
+						<Ajuda>
+							Dados (título, foto, preço, desconto e nota) pela Creators API, a API oficial do
+							Associados Amazon (substituiu a PA-API). O link leva a sua tag de associado. A Amazon
+							só libera a API para contas com vendas qualificadas recentes, não informa comissão nem
+							vendas, e não tem Sub ID por canal.
+						</Ajuda>
 					</h2>
 					{#if amazonPronta}<span class="text-teal"><Icon nome="check" size={16} /></span>{/if}
 				</div>
-				<p class="text-[12.5px] text-fg-dim">
-					Dados (título, foto, preço, desconto e nota) pela Creators API, a API oficial do
-					Associados Amazon (substituiu a PA-API). O link leva a sua tag de associado. A Amazon só
-					libera a API para contas com vendas qualificadas recentes, não informa comissão nem
-					vendas, e não tem Sub ID por canal.
-				</p>
-				<ol class="list-decimal space-y-1 pl-5 text-[12.5px] text-fg-muted">
-					<li>
-						No <a href="https://associados.amazon.com.br" target="_blank" rel="noopener">
-							Associados Amazon
-						</a>, vá em Ferramentas → Creators API e crie uma credencial.
-					</li>
-					<li>
-						Copie o Credential ID, o Secret (aparece uma vez só) e a versão da credencial (ex.:
-						3.1).
-					</li>
-					<li>Informe a sua tag de associado do Brasil (termina em -20).</li>
-				</ol>
+
+				<details class="rounded-lg border border-line-soft px-3 py-2" open={!amazonPronta}>
+					<summary class="cursor-pointer text-[12.5px] font-semibold text-fg-muted">
+						Como configurar
+					</summary>
+					<ol class="mt-2 list-decimal space-y-1 pl-5 text-[12.5px] text-fg-muted">
+						<li>
+							No <a href="https://associados.amazon.com.br" target="_blank" rel="noopener">
+								Associados Amazon
+							</a>, vá em Ferramentas → Creators API e crie uma credencial.
+						</li>
+						<li>
+							Copie o Credential ID, o Secret (aparece uma vez só) e a versão da credencial (ex.:
+							3.1).
+						</li>
+						<li>Informe a sua tag de associado do Brasil (termina em -20).</li>
+					</ol>
+				</details>
 				<div class="grid gap-3 sm:grid-cols-2">
 					<Field label="Credential ID">
 						<input class="input mono" bind:value={cfg.amazon_credential_id} autocomplete="off" />
@@ -683,7 +759,26 @@
 		</div>
 	{/if}
 	{#if aba === 'busca'}
-		<div class="grid items-start gap-4 lg:grid-cols-2">
+		<div
+			class="card mb-4 flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center"
+			style="border-color: rgba(var(--accent-rgb), .35)"
+		>
+			<span class="text-accent"><Icon nome="robo" size={20} /></span>
+			<p class="min-w-0 flex-1 text-[13px] text-fg-muted">
+				{#if cfg.agente_ativo}
+					<b class="text-fg">O Agente de IA está ligado</b> e cuida da busca e do agendamento: as opções
+					abaixo ficam paradas enquanto ele estiver ligado (os filtros de qualidade continuam valendo).
+				{:else}
+					<b class="text-fg">Prefira o Agente de IA.</b> Ele busca, categoriza e agenda para a fila de
+					cada canal nunca ficar vazia — com ou sem chave de IA. Esta é a automação antiga, por regras
+					fixas.
+				{/if}
+			</p>
+			<a class="btn btn-sm shrink-0" href="/agente">
+				{cfg.agente_ativo ? 'Ver o agente' : 'Conhecer o agente'}
+			</a>
+		</div>
+		<div class="grid items-start gap-4 lg:grid-cols-2 {cfg.agente_ativo ? 'opacity-60' : ''}">
 			<section class="card card-pad space-y-3">
 				<div class="flex items-center justify-between">
 					<h2 class="section-title">Busca automática</h2>

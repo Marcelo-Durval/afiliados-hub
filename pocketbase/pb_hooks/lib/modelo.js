@@ -184,7 +184,7 @@ function ofertaParaObjeto(rec) {
 	try {
 		const cfg = require(`${__hooks}/lib/util.js`).config($app);
 		o.parcela_formato = cfg.getString('parcela_formato') || 'completo';
-		if (o.plataforma === 'shopee' || !o.plataforma) o.pix_pct = cfg.getFloat('shopee_pix_desconto');
+		if (require(`${__hooks}/lib/plataformas/index.js`).tem(o.plataforma, 'pix')) o.pix_pct = cfg.getFloat('shopee_pix_desconto');
 		if (o.parcelas < 2 && cfg.getBool('parcelas_auto') && o.preco > 0) {
 			const max = cfg.getInt('parcelas_max') || 12;
 			const min = cfg.getFloat('parcela_minima');

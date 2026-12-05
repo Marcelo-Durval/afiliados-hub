@@ -336,7 +336,7 @@
 				{#if !sit.canais.length}
 					<p class="text-[13px] text-fg-dim">
 						Nenhum canal ativo recebe de categoria. Em
-						<a class="underline" href="/categorias">Categorias e canais</a>, escolha o canal de cada
+						<a class="underline" href="/categorias">Categorias</a>, escolha o canal de cada
 						categoria.
 					</p>
 				{:else}

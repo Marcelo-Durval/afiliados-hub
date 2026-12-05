@@ -13,15 +13,9 @@ routerAdd('GET', '/api/app/plataformas', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e);
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
-	const cfg = u.config(e.app);
-	const ok = {
-		shopee: !!(cfg.getString('shopee_app_id') && u.segredo(e.app, 'shopee_secret')),
-		mercadolivre: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word'),
-		amazon: require(`${__hooks}/lib/plataformas/amazon.js`).configurada(e.app)
-	};
 	return e.json(
 		200,
-		reg.CATALOGO.map((p) => Object.assign({}, p, { configurada: !!ok[p.id] }))
+		reg.CATALOGO.map((p) => Object.assign({}, p, { configurada: reg.pronta(e.app, p.id) }))
 	);
 });
 
@@ -32,15 +26,16 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	const b = u.corpo(e);
 	const ofertas = require(`${__hooks}/lib/ofertas.js`);
 	const pid = b.plataforma || 'shopee';
-	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(pid);
+	const reg = require(`${__hooks}/lib/plataformas/index.js`);
+	const plat = reg.obter(pid);
 	const filtros = ofertas.filtrosDaConfig(u.config(e.app), {
 		descontoMin: b.desconto_min != null ? b.desconto_min : null,
 		comissaoMin: b.comissao_min != null ? b.comissao_min : null
 	});
-	const catShopee = pid === 'shopee' && /^\d+$/.test(String(b.shopee_cat || '')) ? String(b.shopee_cat) : '';
+	const catShopee = reg.tem(pid, 'categorias_loja') && /^\d+$/.test(String(b.shopee_cat || '')) ? String(b.shopee_cat) : '';
 	// meta: busca página após página até juntar `minimo` ofertas que passam nos filtros
 	const minimo = Math.min(200, Math.max(1, Number(b.minimo || 50)));
-	const maxPaginas = pid === 'mercadolivre' || pid === 'amazon' ? 10 : 20;
+	const maxPaginas = reg.tem(pid, 'busca_vazia') ? 20 : 10;
 	const extra = { origem: 'busca', palavra: b.palavra || '', usuario: user.id, categoria: b.categoria || '' };
 	const total = { novas: 0, atualizadas: 0, ignoradas: 0, motivos: {}, ids: [] };
 	const info = catShopee ? plat.infoCategoria(catShopee) : null;

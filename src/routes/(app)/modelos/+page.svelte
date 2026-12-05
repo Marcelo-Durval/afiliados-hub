@@ -231,7 +231,7 @@
 {/if}
 
 <p class="mt-5 text-[12.5px] text-fg-dim">
-	Para usar um modelo só numa categoria, escolha-o em <a href="/categorias">Categorias e canais</a>.
+	Para usar um modelo só numa categoria, escolha-o em <a href="/categorias">Categorias</a>.
 </p>
 
 <Modal bind:open={aberto} title={form.id ? 'Editar modelo' : 'Novo modelo'} size="xl">

@@ -12,7 +12,6 @@
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import ParearWhatsapp from '$lib/components/ParearWhatsapp.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
-	import FontesOfertas from '$lib/components/FontesOfertas.svelte';
 
 	let wa = $state<any>(null);
 	let qr = $state('');
@@ -419,8 +418,6 @@
 	</p>
 {/if}
 
-<FontesOfertas conectado={wa?.status === 'WORKING'} />
-
 <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
 	<h2 class="section-title">
 		Canais e grupos <span class="text-[13px] font-normal text-fg-dim">
@@ -528,7 +525,7 @@
 				Categorias que publicam aqui: <b class="text-fg-muted">
 					{catsDe(edit.id).join(', ') || 'nenhuma'}
 				</b>. Para mudar, use
-				<a href="/categorias">Categorias e canais</a>.
+				<a href="/categorias">Categorias</a>.
 			</p>
 			<div class="grid grid-cols-2 gap-3">
 				<Field label="Modelo de post">

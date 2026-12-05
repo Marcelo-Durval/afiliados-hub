@@ -282,15 +282,14 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 	const fim = u.lerData(oferta, 'oferta_fim');
 	if (fim && fim.getTime() < Date.now()) return { ok: false, motivo: 'A promoção já terminou — não enviado.' };
 	const plataforma = oferta.getString('plataforma');
-	const nomePlat = plataforma === 'mercadolivre' ? 'do Mercado Livre' : plataforma === 'amazon' ? 'da Amazon' : 'da Shopee';
-	if (plataforma === 'shopee' && (!cfg.getString('shopee_app_id') || !u.segredo(app, 'shopee_secret'))) return { ok: true };
-	if (plataforma === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) return { ok: true };
-	if (plataforma === 'amazon' && !require(`${__hooks}/lib/plataformas/amazon.js`).configurada(app)) return { ok: true };
-	if (plataforma !== 'shopee' && plataforma !== 'mercadolivre' && plataforma !== 'amazon') return { ok: true };
+	const regP = require(`${__hooks}/lib/plataformas/index.js`);
+	const nomePlat = regP.de(plataforma || 'shopee');
+	// sem como ler a loja (não configurada ou loja desconhecida): envia sem conferir
+	if (!regP.podeLer(app, plataforma || 'shopee')) return { ok: true };
 	// referência: o preço que está escrito no post (ou o da oferta, em posts antigos)
 	const precoAntes = p.getFloat('preco_texto') || oferta.getFloat('preco');
 	if (!cache[ofertaId]) {
-		const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(plataforma);
+		const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(plataforma || 'shopee');
 		const dados = plat.produtoOuNulo(app, oferta.getString('item_id'), oferta.getString('shop_id'));
 		if (!dados) cache[ofertaId] = { sumiu: true };
 		else {

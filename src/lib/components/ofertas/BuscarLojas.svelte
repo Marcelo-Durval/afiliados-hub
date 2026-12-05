@@ -2,11 +2,12 @@
 	import { decidirLimite } from '$lib/limite.svelte';
 	import { onMount } from 'svelte';
 	import { pb, api } from '$lib/pocketbase';
-	import { appState, podeEditar } from '$lib/state.svelte';
+	import { appState, podeEditar, tem } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { brl, erroMsg, paraInputLocal } from '$lib/format';
-	import { nomePlataforma } from '$lib/plataformas';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import { nomePlataforma, listaDeLojas, type Recursos } from '$lib/plataformas';
+	import Preco from '$lib/components/oferta/Preco.svelte';
+	import Dados from '$lib/components/oferta/Dados.svelte';
 	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 	import Carregando from '$lib/components/ui/Carregando.svelte';
 	import Paginacao from '$lib/components/ui/Paginacao.svelte';
@@ -46,9 +47,16 @@
 
 	const prontas = $derived(appState.plataformas.filter((p) => p.configurada).map((p) => p.id));
 	const lojasUsadas = $derived(c.lojas.length ? c.lojas : prontas);
-	const comShopee = $derived(lojasUsadas.includes('shopee'));
-	const comML = $derived(lojasUsadas.includes('mercadolivre'));
-	const comAmazon = $derived(lojasUsadas.includes('amazon'));
+	const com = (r: keyof Recursos) => lojasUsadas.some((id) => tem(id, r));
+	const comCategoriaLoja = $derived(com('categorias_loja'));
+	const comComissao = $derived(com('comissao'));
+	const comVendas = $derived(com('vendas'));
+	const comNota = $derived(com('avaliacao'));
+	const comRelampago = $derived(com('relampago'));
+	const comFrete = $derived(com('frete'));
+	const comBuscaVazia = $derived(com('busca_vazia'));
+	// lojas da seleção que não informam comissão/vendas: os produtos delas passam nesses filtros
+	const semDados = $derived(lojasUsadas.filter((id) => !tem(id, 'comissao')));
 
 	let resultado = $state<any>(null);
 	let pesquisando = $state(false);
@@ -75,8 +83,8 @@
 	let seq = 0;
 	async function pesquisar(ev?: SubmitEvent) {
 		ev?.preventDefault();
-		if ((comML || comAmazon) && !comShopee && !c.palavra.trim()) {
-			toast('Mercado Livre e Amazon só pesquisam com palavra-chave.', 'warning');
+		if (!comBuscaVazia && !c.palavra.trim()) {
+			toast(`${listaDeLojas(lojasUsadas)}: só pesquisa com palavra-chave.`, 'warning');
 			return;
 		}
 		try {
@@ -347,11 +355,6 @@
 	const semCategoria = $derived(!catGeral && itensMarcados.some((o: any) => !o.categoria));
 </script>
 
-<PageHeader
-	title="Pesquisa avançada"
-	subtitle="Monte as condições, consulte as lojas como um banco de produtos e importe só o que quiser"
-/>
-
 {#if !podeEditar()}
 	<div class="card">
 		<EmptyState
@@ -405,17 +408,17 @@
 			>
 				Loja oficial
 			</button>
-			{#if comShopee}<button
+			{#if comRelampago}<button
 					type="button"
 					class="chip {c.termina_hoje ? 'on' : ''}"
 					onclick={() => (c.termina_hoje = !c.termina_hoje)}
 				>
-					⏳ Termina hoje
+					<Icon nome="ampulheta" size={14} /> Termina hoje
 				</button>{/if}
-			{#if comML}<button
+			{#if comFrete}<button
 					type="button"
 					class="chip {c.frete_gratis ? 'on' : ''}"
-					title="Só no Mercado Livre"
+					title="Só nas lojas que informam frete"
 					onclick={() => (c.frete_gratis = !c.frete_gratis)}
 				>
 					Frete grátis
@@ -446,8 +449,8 @@
 				class="grid grid-cols-2 gap-3 border-t border-line-soft pt-3 sm:grid-cols-4 lg:grid-cols-6"
 			>
 				<label class="col-span-2 block">
-					<span class="field-label">Categoria da Shopee</span>
-					<select class="input" bind:value={c.shopee_cat} disabled={!comShopee}>
+					<span class="field-label">Categoria da loja</span>
+					<select class="input" bind:value={c.shopee_cat} disabled={!comCategoriaLoja}>
 						<option value="">Todas</option>
 						{#each catsShopee as g (g.id)}
 							<optgroup label={g.nome}>
@@ -496,7 +499,7 @@
 						max="99"
 						step="0.5"
 						bind:value={c.comissao_min}
-						disabled={!comShopee}
+						disabled={!comComissao}
 					/>
 				</label>
 				<label class="block">
@@ -507,7 +510,7 @@
 						min="0"
 						step="0.5"
 						bind:value={c.comissao_valor_min}
-						disabled={!comShopee}
+						disabled={!comComissao}
 					/>
 				</label>
 				<label class="block">
@@ -518,7 +521,7 @@
 						min="0"
 						step="10"
 						bind:value={c.vendas_min}
-						disabled={!comShopee}
+						disabled={!comVendas}
 					/>
 				</label>
 				<label class="block">
@@ -530,7 +533,7 @@
 						max="5"
 						step="0.1"
 						bind:value={c.nota_min}
-						disabled={!comShopee}
+						disabled={!comNota}
 					/>
 				</label>
 				<label class="block">
@@ -538,12 +541,10 @@
 					<input class="input" bind:value={c.excluir} placeholder="capa, suporte" />
 				</label>
 				<div class="col-span-2 flex items-end gap-2 sm:col-span-4 lg:col-span-6">
-					{#if comML || comAmazon}<p class="flex-1 text-[11.5px] text-fg-dim">
-							{comML && comAmazon
-								? 'Mercado Livre e Amazon não informam comissão nem vendas (os produtos deles passam nesses filtros).'
-								: comAmazon
-									? 'A Amazon não informa comissão nem vendas (os produtos dela passam nesses filtros); 10 por página.'
-									: 'O Mercado Livre não informa comissão, vendas nem nota (os produtos dele passam nesses filtros) e vai até ~60 produtos.'}
+					{#if semDados.length && semDados.length < lojasUsadas.length}<p
+							class="flex-1 text-[11.5px] text-fg-dim"
+						>
+							{listaDeLojas(semDados)} não informa comissão nem vendas: os produtos passam nesses filtros.
 						</p>{:else}<span class="flex-1"></span>{/if}
 					<button type="button" class="btn btn-ghost btn-sm shrink-0" onclick={limpar}>
 						Limpar filtros
@@ -570,7 +571,7 @@
 					<strong class="text-fg">{resultado.total}</strong> produto(s) nas condições, de {resultado.analisadas}
 					analisados
 					{#each Object.entries(resultado.lojas) as [id, l] (id)}
-						<span class="whitespace-nowrap">
+						{' '}<span class="whitespace-nowrap">
 							· {nomePlataforma(id)}: {(l as any).encontradas}{#if (l as any).erro}
 								<span class="text-red" title={(l as any).erro}>(falhou)</span>{/if}
 						</span>
@@ -655,41 +656,10 @@
 									>
 										{o.titulo}
 									</a>
-									<div class="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-										{#if o.preco_de > o.preco}<span class="text-[11.5px] text-fg-dim line-through">
-												{brl(o.preco_de)}
-											</span>{/if}
-										<span class="num text-[15px] font-bold">{brl(o.preco)}</span>
-										{#if o.desconto}<span
-												class="chip"
-												style="cursor:default; padding: 1px 7px; font-size: 11px; background: var(--teal-soft); color: var(--teal-text); border-color: transparent"
-											>
-												-{Math.round(o.desconto)}%
-											</span>{/if}
+									<div class="mt-1">
+										<Preco preco={o.preco} precoDe={o.preco_de} desconto={o.desconto} />
 									</div>
-									<div class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-fg-dim">
-										<PlataformaBadge id={o.plataforma} curto />
-										<span class="truncate">
-											{o.loja ||
-												nomePlataforma(
-													o.plataforma
-												)}{#if o.vendas !== null && o.vendas !== undefined}
-												· {Number(o.vendas).toLocaleString('pt-BR')} vendidos{/if}{#if o.avaliacao}
-												· ★ {Number(o.avaliacao).toFixed(1)}{/if}{#if o.frete_gratis}
-												· frete grátis{/if}
-										</span>
-									</div>
-									<div class="mt-0.5 flex flex-wrap gap-x-2 text-[11.5px]">
-										{#if o.comissao_taxa !== null && o.comissao_taxa !== undefined}<span
-												class="text-accent"
-											>
-												comissão {o.comissao_taxa}%{#if o.comissao_valor}
-													({brl(o.comissao_valor)}){/if}
-											</span>{/if}
-										{#if o.loja_oficial}<span class="font-semibold text-blue">
-												Loja oficial
-											</span>{/if}
-									</div>
+									<div class="mt-0.5"><Dados {o} /></div>
 								</div>
 							</div>
 							<div class="mt-2 flex items-center gap-2">

@@ -27,7 +27,12 @@
 	function acharLink(...partes: (string | null)[]): string {
 		for (const p of partes) {
 			const m = /https?:\/\/[^\s]+/i.exec(p || '');
-			if (m && /shopee\.com\.br|shope\.ee|mercadoli[bv]re\.|meli\.la|amazon\.com\.br|amzn\.to|\ba\.co\//i.test(m[0]))
+			if (
+				m &&
+				/shopee\.com\.br|shope\.ee|mercadoli[bv]re\.|meli\.la|amazon\.com\.br|amzn\.to|\ba\.co\//i.test(
+					m[0]
+				)
+			)
 				return m[0].replace(/[.,;)]+$/, '');
 		}
 		return '';

@@ -30,22 +30,22 @@
 		dono?: boolean;
 		edita?: boolean;
 		loja?: string;
+		grupo: string;
 	};
+	// menu em grupos: operação do dia a dia em cima, administração embaixo
 	const NAV: Item[] = [
-		{ href: '/', label: 'Painel', icon: 'painel' },
-		{ href: '/ofertas', label: 'Ofertas', icon: 'ofertas' },
-		{ href: '/pesquisa', label: 'Pesquisa avançada', icon: 'pesquisa', edita: true },
-		{ href: '/relampago', label: 'Relâmpago', icon: 'raio', loja: 'shopee' },
-		{ href: '/categorias', label: 'Categorias e canais', icon: 'tag' },
-		{ href: '/fila', label: 'Programação', icon: 'fila' },
-		{ href: '/agente', label: 'Agente de IA', icon: 'robo' },
-		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos' },
-		{ href: '/whatsapp', label: 'WhatsApp e grupos', icon: 'whatsapp' },
-		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios' },
-		{ href: '/alertas', label: 'Alertas da vitrine', icon: 'sino' },
-		{ href: '/usuarios', label: 'Equipe', icon: 'usuarios', dono: true },
-		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true },
-		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true }
+		{ href: '/', label: 'Painel', icon: 'painel', grupo: '' },
+		{ href: '/ofertas', label: 'Ofertas', icon: 'ofertas', grupo: '' },
+		{ href: '/fila', label: 'Programação', icon: 'fila', grupo: 'Publicação' },
+		{ href: '/categorias', label: 'Categorias', icon: 'tag', grupo: 'Publicação' },
+		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos', grupo: 'Publicação' },
+		{ href: '/whatsapp', label: 'WhatsApp e canais', icon: 'whatsapp', grupo: 'Publicação' },
+		{ href: '/agente', label: 'Agente de IA', icon: 'robo', grupo: 'Automação' },
+		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios', grupo: 'Resultados' },
+		{ href: '/alertas', label: 'Alertas da vitrine', icon: 'sino', grupo: 'Resultados' },
+		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true, grupo: 'Conta' },
+		{ href: '/usuarios', label: 'Equipe', icon: 'usuarios', dono: true, grupo: 'Conta' },
+		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true, grupo: 'Conta' }
 	];
 	const BOTTOM = ['/', '/ofertas', '/fila', '/relatorios'];
 
@@ -183,11 +183,14 @@
 				</div>
 			</div>
 			<nav class="flex-1 space-y-0.5 overflow-y-auto px-3">
-				{#each itens as i (i.href)}
+				{#each itens as i, k (i.href)}
+					{#if i.grupo && i.grupo !== itens[k - 1]?.grupo}
+						<div class="label-caps px-3 pt-4 pb-1 text-[10.5px]">{i.grupo}</div>
+					{/if}
 					<a
 						href={i.href}
 						onclick={() => (menuAberto = false)}
-						class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13.5px] font-semibold transition {ativo(
+						class="flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-semibold transition {ativo(
 							i.href
 						)
 							? 'bg-accent-soft text-accent'
@@ -266,10 +269,10 @@
 			</header>
 			{#if appState.demo}
 				<div
-					class="border-b border-line-soft px-4 py-2 text-center text-[12.5px] font-semibold"
-					style="background: var(--yellow-soft); color: var(--yellow)"
+					class="flex items-center justify-center gap-2 border-b border-line-soft px-4 py-1.5 text-[12px] text-fg-muted"
 				>
-					Modo demonstração — lojas e WhatsApp simulados, nada é enviado de verdade.
+					<span class="selo selo-borda">Demonstração</span>
+					Lojas e WhatsApp simulados: nada é enviado de verdade.
 				</div>
 			{/if}
 			<main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-28 sm:px-6 lg:pt-8 lg:pb-10">

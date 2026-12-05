@@ -312,7 +312,7 @@
 					{:else if !catAtual?.destinos?.length}
 						<p class="mb-2 text-[12.5px] text-yellow">
 							“{catAtual?.nome}” ainda não tem canal. Configure em
-							<a href="/categorias">Categorias e canais</a> ou marque abaixo.
+							<a href="/categorias">Categorias</a> ou marque abaixo.
 						</p>
 					{:else}
 						<p class="mb-2 text-[12.5px] text-fg-dim">

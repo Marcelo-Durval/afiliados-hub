@@ -52,7 +52,13 @@ import {
 	Bell,
 	DatabaseZap,
 	Download,
-	Bot
+	Bot,
+	TrendingDown,
+	Hourglass,
+	SquareCheck,
+	BadgeCheck,
+	Truck,
+	CircleQuestionMark
 } from '@lucide/svelte';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -102,6 +108,13 @@ export const ICONES: Record<string, any> = {
 	chevron: ChevronRight,
 	shuffle: Shuffle,
 	canal: Radio,
+	fonte: Radio,
+	queda: TrendingDown,
+	ampulheta: Hourglass,
+	marcar: SquareCheck,
+	oficial: BadgeCheck,
+	frete: Truck,
+	ajuda: CircleQuestionMark,
 	pause: Pause,
 	play: Play,
 	filtro: Filter,

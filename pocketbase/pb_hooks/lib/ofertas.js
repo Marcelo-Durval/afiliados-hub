@@ -97,9 +97,9 @@ function calcularScore(o) {
 	const aval = o.getFloat('avaliacao') >= 4 ? lim(o.getFloat('avaliacao') - 4, 1) * 10 : 0;
 	const queda = lim(o.getFloat('queda_pct'), 30) * 10;
 	const oficial = o.getBool('loja_oficial') ? 5 : 0;
-	// Mercado Livre e Amazon não informam comissão nem vendas: a nota sai do que informam
-	// (desconto 30 + queda 10 + oficial/vendido pela Amazon 5 + frete grátis 5 = 50), em escala de 0 a 100
-	if (o.getString('plataforma') === 'mercadolivre' || o.getString('plataforma') === 'amazon') {
+	// loja que não informa comissão nem vendas: a nota sai do que informa
+	// (desconto 30 + queda 10 + oficial/vendido pela loja 5 + frete grátis 5 = 50), em escala de 0 a 100
+	if (!require(`${__hooks}/lib/plataformas/index.js`).tem(o.getString('plataforma'), 'comissao')) {
 		return Math.round(((desconto + queda + oficial + (o.getBool('frete_gratis') ? 5 : 0)) / 50) * 100);
 	}
 	return Math.round(desconto + comissao + vendas + aval + queda + oficial);

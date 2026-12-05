@@ -16,13 +16,7 @@ function n(v) {
 
 /** Lojas configuradas nesta conta (mesma regra de /api/app/plataformas). */
 function lojasProntas(app) {
-	const u = require(`${__hooks}/lib/util.js`);
-	const cfg = u.config(app);
-	const lojas = [];
-	if (cfg.getString('shopee_app_id') && u.segredo(app, 'shopee_secret')) lojas.push('shopee');
-	if (require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app) && cfg.getString('ml_matt_word')) lojas.push('mercadolivre');
-	if (require(`${__hooks}/lib/plataformas/amazon.js`).configurada(app)) lojas.push('amazon');
-	return lojas;
+	return require(`${__hooks}/lib/plataformas/index.js`).prontas(app, false);
 }
 
 /** A oferta passa nas condições? Dado que a loja não informa (null) não barra. */
@@ -85,14 +79,14 @@ function pesquisar(app, c) {
 		const plat = reg.obter(loja);
 		const info = { analisadas: 0, encontradas: 0, erro: '' };
 		lojas[loja] = info;
-		if (loja !== 'shopee' && !palavra) {
-			info.erro = `${loja === 'amazon' ? 'A Amazon' : 'O Mercado Livre'} só pesquisa com palavra-chave.`;
+		if (!reg.tem(loja, 'busca_vazia') && !palavra) {
+			info.erro = `${reg.nome(loja)}: só pesquisa com palavra-chave.`;
 			avisos.push(info.erro);
 			continue;
 		}
 		// o Mercado Livre consulta o preço de cada produto: menos páginas para não demorar demais
 		const maxPg = loja === 'mercadolivre' ? Math.min(paginas, 3) : paginas;
-		const infoCat = loja === 'shopee' && catShopee ? plat.infoCategoria(catShopee) : null;
+		const infoCat = reg.tem(loja, 'categorias_loja') && catShopee ? plat.infoCategoria(catShopee) : null;
 		for (let pg = 1; pg <= maxPg; pg++) {
 			let r;
 			try {
@@ -100,15 +94,15 @@ function pesquisar(app, c) {
 					palavra,
 					ordem,
 					pagina: pg,
-					limite: loja === 'shopee' ? 50 : 20,
-					categoria: loja === 'shopee' ? catShopee : '',
+					limite: reg.tem(loja, 'busca_vazia') ? 50 : 20,
+					categoria: reg.tem(loja, 'categorias_loja') ? catShopee : '',
 					nomeCategoria: infoCat ? infoCat.nome : ''
 				});
 			} catch (err) {
 				const msg = String((err && err.message) || err).slice(0, 200);
 				if (pg === 1) {
 					info.erro = msg;
-					avisos.push(`${loja === 'shopee' ? 'Shopee' : 'Mercado Livre'}: ${msg}`);
+					avisos.push(`${reg.nome(loja)}: ${msg}`);
 				} else console.log('[pesquisa]', loja, 'parou na página', pg, msg);
 				break;
 			}

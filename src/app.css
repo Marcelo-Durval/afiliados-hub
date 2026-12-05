@@ -403,6 +403,27 @@ textarea::placeholder {
 		background: var(--border-soft);
 		margin: 14px 0;
 	}
+	/* selo pequeno (desconto, nota, status de dado) */
+	.selo {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 1px 6px;
+		border-radius: 6px;
+		font: 600 11px var(--font-body);
+		line-height: 16px;
+		background: var(--surface-5, var(--surface));
+		color: var(--text-muted);
+		white-space: nowrap;
+	}
+	.selo-desconto {
+		background: var(--teal-soft);
+		color: var(--teal-text);
+	}
+	.selo-borda {
+		background: transparent;
+		border: 1px solid var(--border);
+	}
 	/* abas sublinhadas (visões de uma tela) */
 	.abas {
 		display: flex;
@@ -516,6 +537,11 @@ textarea::placeholder {
 	.tabela-m thead,
 	.tabela-grade thead {
 		display: none;
+	}
+	.tabela-m,
+	.tabela-m tbody {
+		display: block;
+		width: 100%;
 	}
 	.tabela-m tbody tr {
 		display: flex;
