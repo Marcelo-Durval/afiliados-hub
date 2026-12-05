@@ -383,7 +383,11 @@ await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async ()
 		dono
 	);
 	assert.equal(outra.status, 400);
-	assert.match(outra.json.message, /Configurações → Amazon/, 'Amazon sem credencial: diz onde configurar');
+	assert.match(
+		outra.json.message,
+		/Configurações → Amazon/,
+		'Amazon sem credencial: diz onde configurar'
+	);
 });
 
 await passo(
@@ -3360,7 +3364,8 @@ await passo(
 				agente_max_posts: 4,
 				agente_max_buscas: 1,
 				agente_repetir_dias: 0,
-				agente_instrucoes: 'Prefira produtos baratos.'
+				agente_instrucoes: 'Prefira produtos baratos.',
+				agente_modelo: 'claude-sonnet-5-5'
 			},
 			dono
 		);
@@ -3443,6 +3448,14 @@ await passo(
 		assert.ok(estado.agenteIa.includes('escolher'), 'IA ordenou as candidatas');
 		const ia = estado.ia.filter((x) => JSON.stringify(x.body).includes('[tarefa:'));
 		assert.match(JSON.stringify(ia[0].body.system || ''), /Prefira produtos baratos/);
+		assert.ok(
+			ia.every((x) => x.body.model === 'claude-sonnet-5-5'),
+			'agente usa o modelo próprio'
+		);
+		assert.equal(
+			(await req('GET', '/api/app/agente', null, dono)).json.modelo_agente,
+			'claude-sonnet-5-5'
+		);
 		const agendados = await listarAgendados();
 		assert.equal(agendados.length, ex.agendados);
 		assert.ok(
@@ -3461,8 +3474,38 @@ await passo(
 			0,
 			'sem login não vê o diário'
 		);
+		// cancelar o único post de uma oferta → ela volta para "Novas"
+		const unico = agendados.find(
+			(x) => agendados.filter((y) => y.oferta === x.oferta).length === 1
+		);
+		const outrosDaOferta = unico
+			? (
+					await req(
+						'GET',
+						'/api/collections/posts/records?perPage=1&filter=' +
+							encodeURIComponent(
+								`oferta="${unico.oferta}" && id!="${unico.id}" && (status="agendado" || status="enviando" || status="enviado")`
+							),
+						null,
+						dono
+					)
+				).json.totalItems
+			: 1;
+		if (unico && !outrosDaOferta) {
+			const rc = await req('POST', `/api/app/posts/${unico.id}/acao`, { acao: 'cancelar' }, dono);
+			assert.equal(rc.json.voltou_para_novas, true, rc.txt);
+			const of = await req('GET', `/api/collections/ofertas/records/${unico.oferta}`, null, dono);
+			assert.equal(of.json.status, 'nova');
+		}
 		for (const post of agendados)
-			await req('POST', `/api/app/posts/${post.id}/acao`, { acao: 'cancelar' }, dono);
+			if (post !== unico)
+				await req('POST', `/api/app/posts/${post.id}/acao`, { acao: 'cancelar' }, dono);
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ agente_modelo: '' },
+			dono
+		);
 	}
 );
 

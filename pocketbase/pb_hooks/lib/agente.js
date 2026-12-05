@@ -41,7 +41,9 @@ function parametros(cfg) {
 		comissaoMin: cfg.getFloat('agente_comissao_min'),
 		repetirDias: Math.max(0, cfg.getInt('agente_repetir_dias')),
 		textoIa: cfg.getBool('agente_texto_ia'),
-		instrucoes: cfg.getString('agente_instrucoes').trim().slice(0, 2000)
+		instrucoes: cfg.getString('agente_instrucoes').trim().slice(0, 2000),
+		// modelo só do agente (vazio = o mesmo das legendas)
+		modelo: cfg.getString('agente_modelo').trim()
 	};
 }
 
@@ -175,7 +177,7 @@ function executar(app, gatilho, modoForcado) {
 		if (!comIa) return null;
 		tot.chamadas_ia++;
 		try {
-			return ia.perguntarJson(app, sistema(p), prompt);
+			return ia.perguntarJson(app, sistema(p), prompt, p.modelo);
 		} catch (err) {
 			log('ia', `IA indisponível em "${rotulo}" (${String((err && err.message) || err).slice(0, 200)}) — segui pelas regras.`);
 			return null;
@@ -544,6 +546,14 @@ function situacao(app) {
 		no_plano: require(`${__hooks}/lib/plano.js`).atual().agente,
 		com_ia: require(`${__hooks}/lib/ia.js`).temChave(app),
 		provedor: require(`${__hooks}/lib/ia.js`).provedor(cfg),
+		modelo_agente: p.modelo,
+		modelo_legendas: (() => {
+			const prov = require(`${__hooks}/lib/ia.js`).provedor(cfg);
+			if (prov === 'gemini') return cfg.getString('ia_modelo_gemini') || 'gemini-flash-latest';
+			if (prov === 'openai') return cfg.getString('ia_modelo_openai') || 'automático (mini mais recente)';
+			if (prov === 'openrouter') return cfg.getString('ia_modelo_openrouter') || 'openrouter/auto';
+			return cfg.getString('ia_modelo') || 'claude-opus-5-5';
+		})(),
 		rodando: !!(rodando && agora - rodando.getTime() < TRAVA_MIN * 60000),
 		pedido: !!U.lerData(cfg, 'agente_pedido'),
 		ultima: ultima ? ultima.toISOString() : '',

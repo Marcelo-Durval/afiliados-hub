@@ -327,7 +327,9 @@
 			}
 			toast(
 				{
-					cancelar: 'Post cancelado.',
+					cancelar: r?.voltou_para_novas
+						? 'Post cancelado. A oferta voltou para “Novas” (não tinha outro post).'
+						: 'Post cancelado.',
 					agora: 'Vai sair no próximo minuto.',
 					reenviar: 'Reenvio na fila.',
 					editar: 'Post atualizado.'

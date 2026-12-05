@@ -91,11 +91,12 @@ function sistemaPadrao(cfg) {
 	return SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : '');
 }
 
-function chamarClaude(app, cfg, prompt, sis) {
+function chamarClaude(app, cfg, prompt, sis, modelo) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const chave = u.segredo(app, 'ia_key');
 	if (!chave) throw new BadRequestError('Informe a chave da API do Claude em Configurações → Textos e IA.');
-	const modeloId = cfg.getString('ia_modelo') || 'claude-opus-5-5';
+	const modeloId = String(modelo || cfg.getString('ia_modelo') || 'claude-opus-5-5').trim();
+	if (!/^[\w.:\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo do Claude inválido.');
 	const corpo = {
 		model: modeloId,
 		max_tokens: 4000,
@@ -149,10 +150,10 @@ function lerJson(res) {
 	}
 }
 
-function chamarGemini(app, cfg, prompt, sis) {
+function chamarGemini(app, cfg, prompt, sis, modelo) {
 	const chave = chaveDo(app, 'gemini');
 	if (!chave) throw new BadRequestError('Informe a chave da API do Gemini em Configurações → Textos e IA.');
-	const modeloId = (cfg.getString('ia_modelo_gemini') || 'gemini-flash-latest').replace(/^models\//, '').trim();
+	const modeloId = String(modelo || cfg.getString('ia_modelo_gemini') || 'gemini-flash-latest').replace(/^models\//, '').trim();
 	if (!/^[\w.\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo do Gemini inválido.');
 	const corpo = {
 		systemInstruction: { parts: [{ text: sis || sistemaPadrao(cfg) }] },
@@ -195,10 +196,11 @@ function chamarGemini(app, cfg, prompt, sis) {
 }
 
 /** ChatGPT pela API Responses da OpenAI (funciona com os modelos atuais, com ou sem raciocínio). */
-function chamarOpenAI(app, cfg, prompt, sis) {
+function chamarOpenAI(app, cfg, prompt, sis, modelo) {
 	const chave = chaveDo(app, 'openai');
 	if (!chave) throw new BadRequestError('Informe a chave da API da OpenAI (ChatGPT) em Configurações → Textos e IA.');
-	const modeloId = (cfg.getString('ia_modelo_openai') || 'gpt-5-mini').trim();
+	const escolhido = String(modelo || cfg.getString('ia_modelo_openai') || '').trim();
+	const modeloId = !escolhido || escolhido === 'auto' ? modeloOpenAIAutomatico(app) : escolhido;
 	if (!/^[\w.:\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo da OpenAI inválido.');
 	const corpo = {
 		model: modeloId,
@@ -250,10 +252,10 @@ function chamarOpenAI(app, cfg, prompt, sis) {
  * OpenRouter: uma chave para vários modelos (GPT, Claude, Gemini, Llama…),
  * no formato chat/completions da OpenAI. "openrouter/auto" deixa o OpenRouter escolher.
  */
-function chamarOpenRouter(app, cfg, prompt, sis) {
+function chamarOpenRouter(app, cfg, prompt, sis, modelo) {
 	const chave = chaveDo(app, 'openrouter');
 	if (!chave) throw new BadRequestError('Informe a chave do OpenRouter em Configurações → Textos e IA.');
-	const modeloId = (cfg.getString('ia_modelo_openrouter') || 'openrouter/auto').trim();
+	const modeloId = String(modelo || cfg.getString('ia_modelo_openrouter') || 'openrouter/auto').trim();
 	if (!/^[\w.:\/\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo do OpenRouter inválido.');
 	const corpo = {
 		model: modeloId,
@@ -324,6 +326,33 @@ function modelosOpenRouter(app) {
 	const saidaFinal = lista.map((m) => ({ id: m.id, nome: m.nome, descricao: m.descricao }));
 	if (!saidaFinal.some((m) => m.id === 'openrouter/auto')) saidaFinal.unshift({ id: 'openrouter/auto', nome: 'Automático (o OpenRouter escolhe)', descricao: '' });
 	return saidaFinal;
+}
+
+/**
+ * ChatGPT "automático": o modelo mini mais recente que a chave pode usar (lista da
+ * própria OpenAI, guardada por 24 h). Assim o padrão não envelhece. Sem lista: gpt-5-mini.
+ */
+function modeloOpenAIAutomatico(app) {
+	const RESERVA = 'gpt-5-mini';
+	try {
+		const salvo = JSON.parse($app.store().get('openai_auto') || 'null');
+		if (salvo && salvo.id && Date.now() - salvo.em < 24 * 3600000) return salvo.id;
+	} catch (_) {}
+	let id = RESERVA;
+	try {
+		const lista = modelosOpenAI(app); // já vem do mais novo para o mais antigo
+		const semData = (m) => !/-\d{4}-\d{2}-\d{2}$|-\d{4}$/.test(m.id); // apelido, não versão datada
+		const mini = lista.filter((m) => /mini/i.test(m.id) && !/nano/i.test(m.id) && semData(m));
+		const qualquer = lista.filter((m) => !/nano/i.test(m.id) && semData(m));
+		if (mini.length) id = mini[0].id;
+		else if (qualquer.length) id = qualquer[0].id;
+	} catch (_) {
+		return RESERVA;
+	}
+	try {
+		$app.store().set('openai_auto', JSON.stringify({ id: id, em: Date.now() }));
+	} catch (_) {}
+	return id;
 }
 
 /** Modelos de texto da OpenAI que a chave pode usar. */
@@ -445,18 +474,20 @@ function textoPara(app, oferta, opcoes) {
  * Pergunta genérica para o provedor escolhido (usada pelo agente). Devolve o texto.
  * Os erros são os mesmos da geração de posts (chave, crédito, modelo...).
  */
-function perguntar(app, sistema, prompt) {
+/** Pergunta livre ao provedor escolhido. `modelo` (opcional) troca o modelo só nesta chamada. */
+function perguntar(app, sistema, prompt, modelo) {
 	const cfg = require(`${__hooks}/lib/util.js`).config(app);
 	const prov = provedor(cfg);
-	if (prov === 'gemini') return chamarGemini(app, cfg, prompt, sistema);
-	if (prov === 'openai') return chamarOpenAI(app, cfg, prompt, sistema);
-	if (prov === 'openrouter') return chamarOpenRouter(app, cfg, prompt, sistema);
-	return chamarClaude(app, cfg, prompt, sistema);
+	const m = String(modelo || '').trim();
+	if (prov === 'gemini') return chamarGemini(app, cfg, prompt, sistema, m);
+	if (prov === 'openai') return chamarOpenAI(app, cfg, prompt, sistema, m);
+	if (prov === 'openrouter') return chamarOpenRouter(app, cfg, prompt, sistema, m);
+	return chamarClaude(app, cfg, prompt, sistema, m);
 }
 
 /** Igual a `perguntar`, mas lê a resposta como JSON (tolera ```json e texto em volta). */
-function perguntarJson(app, sistema, prompt) {
-	const txt = perguntar(app, sistema + '\nResponda APENAS com JSON válido, sem comentários nem texto fora do JSON.', prompt);
+function perguntarJson(app, sistema, prompt, modelo) {
+	const txt = perguntar(app, sistema + '\nResponda APENAS com JSON válido, sem comentários nem texto fora do JSON.', prompt, modelo);
 	const limpo = String(txt)
 		.replace(/^\s*```(?:json)?/i, '')
 		.replace(/```\s*$/, '')

@@ -711,7 +711,7 @@
 				>
 					<StatusBadge status={o.status} />
 					<span
-						class="hidden text-[11px] whitespace-nowrap text-fg-dim xl:inline"
+						class="hidden text-[11px] whitespace-nowrap text-fg-dim 2xl:inline"
 						title="Atualizada"
 					>
 						{relativo(o.updated)}
@@ -758,7 +758,7 @@
 							>
 								<Icon nome="raio" size={15} />
 							</button>
-							<button class="btn btn-sm" onclick={() => abrirAgendar(o)}>
+							<button class="btn btn-sm shrink-0" onclick={() => abrirAgendar(o)}>
 								<Icon nome="fila" size={14} /> Agendar
 							</button>
 						{/if}

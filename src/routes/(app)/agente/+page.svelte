@@ -27,12 +27,21 @@
 		no_plano: boolean;
 		com_ia: boolean;
 		provedor: string;
+		modelo_agente?: string;
+		modelo_legendas?: string;
 		rodando: boolean;
 		pedido: boolean;
 		ultima: string;
 		proxima: string;
 		horizonte: number;
 		canais: Canal[];
+	};
+
+	const SUGESTOES: Record<string, string[]> = {
+		claude: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+		gemini: ['gemini-pro-latest', 'gemini-flash-latest'],
+		openai: ['gpt-5', 'gpt-5-mini'],
+		openrouter: ['anthropic/claude-sonnet-5.5', 'google/gemini-pro-latest', 'openai/gpt-5']
 	};
 
 	const PROVEDOR: Record<string, string> = {
@@ -168,7 +177,8 @@
 				agente_comissao_min: Number(cfg.agente_comissao_min) || 0,
 				agente_repetir_dias: Number(cfg.agente_repetir_dias) || 0,
 				agente_texto_ia: !!cfg.agente_texto_ia,
-				agente_instrucoes: cfg.agente_instrucoes || ''
+				agente_instrucoes: cfg.agente_instrucoes || '',
+				agente_modelo: (cfg.agente_modelo || '').trim()
 			};
 			cfg = await pb.collection('configuracoes').update(cfg.id, dados);
 			if (appState.config) Object.assign(appState.config, dados);
@@ -451,6 +461,23 @@
 							maxlength="2000"
 							bind:value={cfg.agente_instrucoes}
 							placeholder="Opcional"></textarea>
+					</Field>
+					<Field
+						label="Modelo do agente (opcional)"
+						hint={`Vazio = o mesmo das legendas (${sit?.modelo_legendas || 'padrão'}). Útil para deixar as legendas num modelo barato e o agente num mais forte. Precisa ser do mesmo provedor (${PROVEDOR[sit?.provedor || ''] || 'configurado em Configurações'}).`}
+					>
+						<input
+							class="input mono"
+							list="sugestoes-modelo-agente"
+							maxlength="200"
+							bind:value={cfg.agente_modelo}
+							placeholder={sit?.modelo_legendas || 'mesmo das legendas'}
+						/>
+						<datalist id="sugestoes-modelo-agente">
+							{#each SUGESTOES[sit?.provedor || ''] || [] as m (m)}
+								<option value={m}></option>
+							{/each}
+						</datalist>
 					</Field>
 					<div class="grid grid-cols-2 gap-3">
 						<Field label="Rodar a cada (h)">

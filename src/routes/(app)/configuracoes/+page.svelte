@@ -1238,10 +1238,11 @@
 							label="Modelo"
 							hint={modelosOpenai.length
 								? 'Modelos liberados para a sua chave (mais novos primeiro).'
-								: 'Padrão: gpt-5-mini (barato e bom para textos curtos).'}
+								: 'Vazio = automático: usa o modelo mini mais recente liberado para a sua chave.'}
 						>
 							{#if modelosOpenai.length}
 								<select class="input" bind:value={cfg.ia_modelo_openai}>
+									<option value="">Automático (mini mais recente)</option>
 									{#if cfg.ia_modelo_openai && !modelosOpenai.some((m) => m.id === cfg.ia_modelo_openai)}
 										<option value={cfg.ia_modelo_openai}>{cfg.ia_modelo_openai}</option>
 									{/if}
@@ -1253,7 +1254,7 @@
 								<input
 									class="input mono"
 									bind:value={cfg.ia_modelo_openai}
-									placeholder="gpt-5-mini"
+									placeholder="automático"
 								/>
 							{/if}
 							<button

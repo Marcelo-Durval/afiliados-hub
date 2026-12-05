@@ -525,7 +525,20 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 	} catch (_) {}
 	if (b.acao === 'cancelar' && p.getString('motivo_cancelamento')) desc += ' — motivo: ' + p.getString('motivo_cancelamento');
 	u.auditar(e.app, user.id, 'post.' + b.acao, desc, p.id);
-	return e.json(200, { ok: true });
+	// cancelou o último post da oferta (nada agendado nem enviado): ela volta para "Novas"
+	let voltouParaNovas = false;
+	if (b.acao === 'cancelar') {
+		try {
+			const outros = e.app.countRecords('posts', $dbx.exp("oferta = {:o} AND status IN ('agendado', 'enviando', 'enviado')", { o: p.getString('oferta') }));
+			const of = e.app.findRecordById('ofertas', p.getString('oferta'));
+			if (!outros && of.getString('status') === 'aprovada') {
+				of.set('status', 'nova');
+				e.app.save(of);
+				voltouParaNovas = true;
+			}
+		} catch (_) {}
+	}
+	return e.json(200, { ok: true, voltou_para_novas: voltouParaNovas });
 });
 
 /**
