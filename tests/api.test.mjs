@@ -540,7 +540,7 @@ await passo('modelos do afiliado: trechos opcionais [[…]] e alternativas [[a||
 		{ oferta: ofertaId, modelo: mid('Campeão') },
 		dono
 	);
-	assert.match(camp2.json.texto, /💳 \*Por R\$ 59,90 à vista\*/);
+	assert.match(camp2.json.texto, /💳 \*Por R\$ 59,90\*/);
 	const garimpo = await req(
 		'POST',
 		'/api/app/posts/previa',
@@ -1833,6 +1833,45 @@ await passo(
 			'PATCH',
 			`/api/collections/configuracoes/records/${cfg.id}`,
 			{ parcelas_auto: false, parcela_formato: 'completo' },
+			dono
+		);
+
+		// Pix: a API só traz o preço normal; o "à vista" saiu dos modelos
+		const modelosPix = (await req('GET', '/api/collections/modelos/records?perPage=50', null, dono)).json
+			.items;
+		assert.ok(
+			modelosPix.every((m) => !JSON.stringify(m.variacoes).includes('à vista')),
+			'modelos não chamam o preço da API de "à vista"'
+		);
+		const textoPix = '💵 *Por [[{preco_pix} no Pix||{preco}]]*\n{pagamento}';
+		const semPix = await req(
+			'POST',
+			'/api/app/posts/previa',
+			{ oferta: ofertaId, texto: textoPix },
+			dono
+		);
+		assert.equal(semPix.json.texto, '💵 *Por R$ 59,90*\nR$ 59,90');
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ shopee_pix_desconto: 5 },
+			dono
+		);
+		const comPix = await req(
+			'POST',
+			'/api/app/posts/previa',
+			{ oferta: ofertaId, texto: textoPix },
+			dono
+		);
+		assert.equal(
+			comPix.json.texto,
+			'💵 *Por R$ 56,91 no Pix*\nR$ 56,91 no Pix',
+			'R$ 59,90 − 5% (arredonda para cima)'
+		);
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ shopee_pix_desconto: 0 },
 			dono
 		);
 

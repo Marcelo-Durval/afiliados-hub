@@ -342,8 +342,8 @@
 					Várias variações = o sistema sorteia uma a cada envio (mensagens menos repetidas). Linha
 					com campo vazio some; <b>[[ … ]]</b> some só o trecho (ex.:
 					<code>[[ (ou *{'{parcelamento}'}*)]]</code>) e <b>[[a||b]]</b> usa a primeira opção
-					completa (ex.: <code>[[{'{parcelamento}'}||{'{preco}'} à vista]]</code>). *negrito*,
-					_itálico_, ~riscado~ como no WhatsApp.
+					completa (ex.: <code>[[{'{parcelamento}'}||{'{preco_pix}'} no Pix||{'{preco}'}]]</code>).
+					*negrito*, _itálico_, ~riscado~ como no WhatsApp.
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-1.5">

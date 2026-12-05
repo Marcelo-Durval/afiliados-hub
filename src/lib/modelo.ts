@@ -6,7 +6,8 @@
 export const CAMPOS: { nome: string; descricao: string }[] = [
 	{ nome: 'titulo', descricao: 'Nome do produto' },
 	{ nome: 'descricao_curta', descricao: 'Descrição curta (você escreve)' },
-	{ nome: 'preco', descricao: 'Preço atual' },
+	{ nome: 'preco', descricao: 'Preço atual (o normal da loja, do cartão)' },
+	{ nome: 'preco_pix', descricao: 'Preço no Pix (se configurado o desconto do Pix)' },
 	{ nome: 'preco_de', descricao: 'Preço antes do desconto' },
 	{ nome: 'desconto', descricao: 'Desconto em %' },
 	{ nome: 'cupom', descricao: 'Cupom (se houver)' },
@@ -15,7 +16,7 @@ export const CAMPOS: { nome: string; descricao: string }[] = [
 	{ nome: 'vendas', descricao: 'Quantidade vendida' },
 	{ nome: 'avaliacao', descricao: 'Nota (ex.: 4,8)' },
 	{ nome: 'parcelamento', descricao: 'Ex.: 10x de R$ 29,90 sem juros (se informado)' },
-	{ nome: 'pagamento', descricao: 'Parcelamento, ou o preço à vista se não houver' },
+	{ nome: 'pagamento', descricao: 'Parcelamento; sem ele, o preço no Pix ou o preço' },
 	{ nome: 'link', descricao: 'Link com rastreio de cliques' }
 ];
 
@@ -24,6 +25,7 @@ export const EXEMPLO: Record<string, string> = {
 	descricao_curta: 'Bateria de 30h e som potente',
 	preco: 'R$ 59,90',
 	preco_de: 'R$ 99,90',
+	preco_pix: 'R$ 56,91',
 	desconto: '40%',
 	cupom: '',
 	loja: 'Loja Som',

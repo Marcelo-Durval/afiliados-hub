@@ -281,6 +281,7 @@
 				'parcela_minima',
 				'parcelas_sem_juros',
 				'parcela_formato',
+				'shopee_pix_desconto',
 				'envio_intervalo_max',
 				'envio_formato',
 				'ia_ativa',
@@ -943,7 +944,7 @@
 			</section>
 			<section class="card card-pad space-y-3">
 				<div class="flex items-center justify-between">
-					<h2 class="section-title">Preço parcelado</h2>
+					<h2 class="section-title">Preço parcelado e Pix</h2>
 					<label class="flex items-center gap-2 text-[13.5px]">
 						<input type="checkbox" bind:checked={cfg.parcelas_auto} /> Automático
 					</label>
@@ -991,6 +992,19 @@
 						</label>
 					</div>
 				</div>
+				<Field
+					label="Desconto extra no Pix da Shopee (%)"
+					hint={'A API da Shopee só informa o preço normal (o do cartão); o preço “no Pix” do app não vem. Com o %, o campo {preco_pix} mostra o preço no Pix (ex.: 5 → R$ 105,19 vira R$ 99,94). 0 = não mostra. Confira no app: o desconto do Pix pode variar.'}
+				>
+					<input
+						class="input"
+						type="number"
+						min="0"
+						max="30"
+						step="0.5"
+						bind:value={cfg.shopee_pix_desconto}
+					/>
+				</Field>
 			</section>
 		</div>
 	{/if}

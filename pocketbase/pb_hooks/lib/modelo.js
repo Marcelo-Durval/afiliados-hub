@@ -14,6 +14,7 @@ const CAMPOS = [
 	'descricao_curta',
 	'preco',
 	'preco_de',
+	'preco_pix',
 	'desconto',
 	'cupom',
 	'loja',
@@ -40,11 +41,16 @@ function variaveis(o, link) {
 	const precoDe = Number(o.preco_de || 0);
 	const temDe = precoDe > preco && preco > 0;
 	const desconto = Number(o.desconto || 0);
+	// Pix: as lojas não informam pela API; vem do % configurado (Shopee dá desconto extra no Pix)
+	const pix = Number(o.pix_pct || 0);
+	const precoPix = pix > 0 && preco > 0 ? brl(Math.ceil(Math.round(preco * (100 - pix) * 100) / 100 - 1e-6) / 100) : '';
+	const parc = parcelamento(preco, o.parcelas, o.parcela_sem_juros, o.parcela_formato);
 	return {
 		titulo: String(o.titulo || '').trim(),
 		descricao_curta: String(o.descricao_curta || '').trim(),
 		preco: preco > 0 ? brl(preco) : '',
 		preco_de: temDe ? brl(precoDe) : '',
+		preco_pix: precoPix,
 		desconto: desconto > 0 && temDe ? Math.round(desconto) + '%' : '',
 		cupom: String(o.cupom || '').trim(),
 		loja: String(o.loja || '').trim(),
@@ -52,8 +58,9 @@ function variaveis(o, link) {
 		vendas: Number(o.vendas || 0) > 0 ? String(o.vendas) : '',
 		avaliacao: Number(o.avaliacao || 0) > 0 ? Number(o.avaliacao).toFixed(1).replace('.', ',') : '',
 		plataforma: NOME_PLATAFORMA[o.plataforma] || '',
-		parcelamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros, o.parcela_formato),
-		pagamento: parcelamento(preco, o.parcelas, o.parcela_sem_juros, o.parcela_formato) || (preco > 0 ? brl(preco) + ' à vista' : ''),
+		parcelamento: parc,
+		// {preco} é o preço normal da loja (o do cartão), não "à vista"
+		pagamento: parc || (precoPix ? precoPix + ' no Pix' : preco > 0 ? brl(preco) : ''),
 		link: String(link || '')
 	};
 }
@@ -86,7 +93,7 @@ function preencher(trecho, vars) {
 
 /**
  * Regras: [[ trecho ]] é opcional — some só o trecho se um campo dele estiver vazio;
- * [[ a || b ]] usa a primeira alternativa completa (ex.: [[{parcelamento}||{preco} à vista]])
+ * [[ a || b ]] usa a primeira alternativa completa (ex.: [[{preco_pix} no Pix||{preco}]])
  * (ex.: "por {preco}[[ (ou *{parcelamento}*)]]"). Fora dos [[ ]], campo vazio
  * derruba a linha inteira (ex.: "🎟️ Cupom: {cupom}").
  */
@@ -177,6 +184,7 @@ function ofertaParaObjeto(rec) {
 	try {
 		const cfg = require(`${__hooks}/lib/util.js`).config($app);
 		o.parcela_formato = cfg.getString('parcela_formato') || 'completo';
+		if (o.plataforma === 'shopee' || !o.plataforma) o.pix_pct = cfg.getFloat('shopee_pix_desconto');
 		if (o.parcelas < 2 && cfg.getBool('parcelas_auto') && o.preco > 0) {
 			const max = cfg.getInt('parcelas_max') || 12;
 			const min = cfg.getFloat('parcela_minima');
