@@ -5,7 +5,13 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { pb } from '$lib/pocketbase';
-	import { appState, ehDono, carregarPlataformas, variasLojas } from '$lib/state.svelte';
+	import {
+		appState,
+		ehDono,
+		podeEditar,
+		carregarPlataformas,
+		variasLojas
+	} from '$lib/state.svelte';
 	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import { iniciais } from '$lib/format';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
@@ -17,10 +23,18 @@
 	let pronto = $state(false);
 	let menuAberto = $state(false);
 
-	type Item = { href: string; label: string; icon: string; dono?: boolean; loja?: string };
+	type Item = {
+		href: string;
+		label: string;
+		icon: string;
+		dono?: boolean;
+		edita?: boolean;
+		loja?: string;
+	};
 	const NAV: Item[] = [
 		{ href: '/', label: 'Painel', icon: 'painel' },
 		{ href: '/ofertas', label: 'Ofertas', icon: 'ofertas' },
+		{ href: '/pesquisa', label: 'Pesquisa avançada', icon: 'pesquisa', edita: true },
 		{ href: '/relampago', label: 'Relâmpago', icon: 'raio', loja: 'shopee' },
 		{ href: '/categorias', label: 'Categorias e canais', icon: 'tag' },
 		{ href: '/fila', label: 'Programação', icon: 'fila' },
@@ -38,6 +52,7 @@
 		NAV.filter(
 			(i) =>
 				(!i.dono || ehDono()) &&
+				(!i.edita || podeEditar()) &&
 				// tela de uma loja só some quando a loja não está ligada (e outra está)
 				(!i.loja ||
 					!appState.plataformas.some((p) => p.configurada) ||

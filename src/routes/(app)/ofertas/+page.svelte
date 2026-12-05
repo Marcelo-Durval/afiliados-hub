@@ -52,6 +52,8 @@
 		shopee_cat: '',
 		minimo: 50
 	});
+	// nicho: apaga as Novas que não vieram nesta busca (fica só o que a pessoa quer acompanhar)
+	let limparNovas = $state(false);
 	let catsShopee = $state<{ id: number; nome: string; sub: { id: number; nome: string }[] }[]>([]);
 
 	async function abrirBusca() {
@@ -214,6 +216,8 @@
 				plataforma: plataformaBusca
 			});
 			const achadas = r.novas + r.atualizadas;
+			let apagadas = 0;
+			if (limparNovas) apagadas = await apagarNovasFora(r.ids || []);
 			toast(
 				(r.categoria_nome ? `${r.categoria_nome}: ` : '') +
 					`${r.novas} nova(s), ${r.atualizadas} atualizada(s) de ${r.recebidas} encontradas em ${r.paginas} página(s).` +
@@ -226,7 +230,8 @@
 						: '') +
 					(r.parou_por_erro
 						? ' A Shopee parou de responder no meio; o que veio até ali foi gravado.'
-						: ''),
+						: '') +
+					(apagadas ? ` ${apagadas} Nova(s) antiga(s) excluída(s).` : ''),
 				'success',
 				9000
 			);
@@ -237,6 +242,70 @@
 			toast(erroMsg(e), 'error');
 		} finally {
 			buscando = false;
+		}
+	}
+
+	/** Exclui as ofertas "Novas" que não estão em `manter` (as da busca que acabou de rodar). */
+	async function apagarNovasFora(manter: string[]) {
+		const fica = new Set(manter);
+		const novas = await pb
+			.collection('ofertas')
+			.getFullList({ filter: "status = 'nova'", fields: 'id', batch: 1000 });
+		const ids = novas.map((x) => x.id).filter((id) => !fica.has(id));
+		let feitas = 0;
+		for (let i = 0; i < ids.length; i += 1000) {
+			const r = await api('ofertas/lote', { acao: 'excluir', ids: ids.slice(i, i + 1000) });
+			feitas += r.feitas;
+		}
+		return feitas;
+	}
+
+	// marcar todas do filtro atual (não só as já carregadas na tela)
+	let marcandoTodas = $state(false);
+	async function marcarTodas() {
+		marcandoTodas = true;
+		try {
+			const r = await pb
+				.collection('ofertas')
+				.getFullList({ filter: filtro(), fields: 'id', batch: 1000 });
+			marcadas = r.map((x) => x.id);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			marcandoTodas = false;
+		}
+	}
+
+	// excluir / descartar as marcadas (pede confirmação)
+	let acaoLote = $state<'' | 'excluir' | 'descartar'>('');
+	let executandoLote = $state(false);
+	async function executarLote() {
+		const acao = acaoLote;
+		if (!acao) return;
+		executandoLote = true;
+		let feitas = 0;
+		let mantidas = 0;
+		try {
+			for (let i = 0; i < marcadas.length; i += 1000) {
+				const r = await api('ofertas/lote', { acao, ids: marcadas.slice(i, i + 1000) });
+				feitas += r.feitas;
+				mantidas += r.mantidas;
+			}
+			toast(
+				`${feitas} oferta(s) ${acao === 'excluir' ? 'excluída(s)' : 'descartada(s)'}.` +
+					(mantidas
+						? ` ${mantidas} não foram excluídas porque já têm post agendado ou enviado — use Descartar nelas.`
+						: ''),
+				mantidas ? 'warning' : 'success',
+				mantidas ? 9000 : 4000
+			);
+			marcadas = [];
+			acaoLote = '';
+			carregar(1);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			executandoLote = false;
 		}
 	}
 
@@ -457,6 +526,20 @@
 		>
 			📡 Das fontes
 		</button>
+		{#if podeEditar() && total > 0}
+			<button
+				class="chip"
+				disabled={marcandoTodas}
+				title="Marca todas as ofertas deste filtro (não só as que aparecem na tela)"
+				onclick={() => (marcadas.length >= total ? (marcadas = []) : marcarTodas())}
+			>
+				☑ {marcandoTodas
+					? 'Marcando…'
+					: marcadas.length >= total
+						? 'Desmarcar todas'
+						: `Marcar todas (${total})`}
+			</button>
+		{/if}
 	</div>
 	<div class="grid flex-1 grid-cols-2 gap-2 sm:flex sm:flex-row lg:justify-end">
 		<input
@@ -581,7 +664,7 @@
 					</div>
 				</div>
 				<div class="flex items-center gap-2 border-t border-line-soft px-3 py-2">
-					{#if podeEditar() && o.status !== 'descartada'}
+					{#if podeEditar()}
 						<input type="checkbox" aria-label="Selecionar" bind:group={marcadas} value={o.id} />
 					{/if}
 					<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background: {corCat(o.categoria)}"
@@ -681,9 +764,35 @@
 			style="background: var(--surface)"
 		>
 			<span class="text-[13px] font-semibold whitespace-nowrap">{marcadas.length} selec.</span>
+			{#if marcadas.length < total}
+				<button
+					class="btn btn-ghost btn-sm hidden sm:inline-flex"
+					disabled={marcandoTodas}
+					onclick={marcarTodas}
+				>
+					Todas ({total})
+				</button>
+			{/if}
 			<button class="btn btn-ghost btn-sm" onclick={() => (marcadas = [])}>Limpar</button>
+			{#if status !== 'descartada'}
+				<button
+					class="btn btn-ghost btn-icon btn-sm"
+					title="Descartar as marcadas"
+					aria-label="Descartar as marcadas"
+					onclick={() => (acaoLote = 'descartar')}
+				>
+					<Icon nome="ban" size={15} />
+				</button>
+			{/if}
 			<button
-				class="btn btn-sm"
+				class="btn btn-ghost btn-sm text-red"
+				title="Excluir as marcadas"
+				onclick={() => (acaoLote = 'excluir')}
+			>
+				<Icon nome="trash" size={14} /> <span class="hidden sm:inline">Excluir</span>
+			</button>
+			<button
+				class="btn btn-sm {status === 'descartada' ? 'hidden' : ''}"
 				disabled={agendandoLote}
 				onclick={() => {
 					loteHorario = paraInputLocal(new Date(Date.now() + 10 * 60000).toISOString());
@@ -698,6 +807,41 @@
 		</div>
 	</div>
 {/if}
+
+<Modal
+	bind:open={() => !!acaoLote, (v) => !v && !executandoLote && (acaoLote = '')}
+	title={acaoLote === 'excluir'
+		? `Excluir ${marcadas.length} oferta(s)?`
+		: `Descartar ${marcadas.length} oferta(s)?`}
+	size="sm"
+>
+	{#if acaoLote === 'excluir'}
+		<p class="text-[13.5px]">
+			Elas saem da sua base. Se aparecerem de novo numa busca, voltam como <strong>Novas</strong>.
+		</p>
+		<p class="mt-2 text-[12.5px] text-fg-dim">
+			Ofertas que já têm post agendado ou enviado não são excluídas (para não apagar a programação,
+			o histórico e os cliques) — essas você pode descartar.
+		</p>
+	{:else}
+		<p class="text-[13.5px]">
+			Elas vão para <strong>Descartadas</strong> e as próximas buscas não as trazem de volta como Novas.
+			Dá para restaurar depois.
+		</p>
+	{/if}
+	{#snippet footer()}
+		<button class="btn btn-ghost" disabled={executandoLote} onclick={() => (acaoLote = '')}>
+			Cancelar
+		</button>
+		<button
+			class="btn {acaoLote === 'excluir' ? 'btn-danger' : ''}"
+			disabled={executandoLote}
+			onclick={executarLote}
+		>
+			{executandoLote ? 'Aguarde…' : acaoLote === 'excluir' ? 'Excluir' : 'Descartar'}
+		</button>
+	{/snippet}
+</Modal>
 
 <Modal
 	bind:open={loteAberto}
@@ -921,6 +1065,16 @@
 				O Mercado Livre não informa comissão, vendas nem nota — esses filtros não valem aqui.
 			</p>
 		{/if}
+		<label class="flex items-start gap-2 rounded-lg border border-line-soft p-2.5 text-[13px]">
+			<input type="checkbox" class="mt-0.5" bind:checked={limparNovas} />
+			<span>
+				Ficar só com o resultado desta busca
+				<span class="block text-[12px] text-fg-dim">
+					Exclui as ofertas que estão em “Novas” e não vieram agora — bom para acompanhar um nicho
+					só (ex.: só TVs). Aprovadas e descartadas não mudam.
+				</span>
+			</span>
+		</label>
 	</div>
 	{#snippet footer()}
 		<button class="btn btn-ghost" onclick={() => (buscaAberta = false)}>Cancelar</button>

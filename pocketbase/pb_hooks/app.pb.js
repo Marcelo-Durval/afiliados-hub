@@ -850,6 +850,80 @@ routerAdd('POST', '/api/app/shopee/importar-itens', (e) => {
 	return e.json(200, { ids, avisos });
 });
 
+/**
+ * Ações em várias ofertas de uma vez (tela Ofertas → marcar → Excluir/Descartar).
+ * Excluir apaga de vez (se a oferta aparecer de novo numa busca, volta como Nova);
+ * oferta que já tem post agendado ou enviado não é apagada, para não sumir com a
+ * programação, o histórico e os cliques — essas podem ser descartadas.
+ * Descartar: fica em "Descartadas" e as buscas não a trazem de volta como Nova.
+ */
+routerAdd('POST', '/api/app/ofertas/lote', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const acao = String(b.acao || '');
+	if (acao !== 'excluir' && acao !== 'descartar') throw new BadRequestError('Ação inválida.');
+	const vistos = {};
+	const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((id) => /^[a-z0-9]{15}$/.test(id) && !vistos[id] && (vistos[id] = true));
+	if (!ids.length) throw new BadRequestError('Selecione ao menos uma oferta.');
+	if (ids.length > 1000) throw new BadRequestError('No máximo 1000 ofertas por vez.');
+	let feitas = 0;
+	const mantidas = [];
+	e.app.runInTransaction((tx) => {
+		for (const id of ids) {
+			let rec;
+			try {
+				rec = tx.findRecordById('ofertas', id);
+			} catch (_) {
+				continue; // já não existe
+			}
+			if (acao === 'descartar') {
+				if (rec.getString('status') !== 'descartada') {
+					rec.set('status', 'descartada');
+					tx.save(rec);
+				}
+				feitas++;
+				continue;
+			}
+			let post = null;
+			try {
+				post = tx.findFirstRecordByFilter('posts', "oferta = {:o} && (status = 'agendado' || status = 'enviando' || status = 'enviado')", { o: id });
+			} catch (_) {}
+			if (post) {
+				mantidas.push({ id, titulo: rec.getString('titulo').slice(0, 80), status: post.getString('status') });
+				continue;
+			}
+			tx.delete(rec);
+			feitas++;
+		}
+	});
+	u.auditar(
+		e.app,
+		user.id,
+		acao === 'excluir' ? 'oferta.excluir' : 'oferta.descartar',
+		`${feitas} oferta(s) ${acao === 'excluir' ? 'excluída(s)' : 'descartada(s)'}` + (mantidas.length ? `, ${mantidas.length} mantida(s) por ter post agendado/enviado` : ''),
+		''
+	);
+	return e.json(200, { feitas, mantidas: mantidas.length, exemplos: mantidas.slice(0, 5) });
+});
+
+/** Pesquisa avançada: consulta as lojas com várias condições, sem gravar. */
+routerAdd('POST', '/api/app/pesquisa', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e, ['dono', 'editor']);
+	return e.json(200, require(`${__hooks}/lib/pesquisa.js`).pesquisar(e.app, u.corpo(e)));
+});
+
+/** Grava os produtos marcados na pesquisa avançada (depois a tela pode agendar os ids). */
+routerAdd('POST', '/api/app/pesquisa/importar', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	const r = require(`${__hooks}/lib/pesquisa.js`).importar(e.app, user, b.itens, { categoria: b.categoria, palavra: b.palavra });
+	u.auditar(e.app, user.id, 'oferta.pesquisa', `${r.ids.length} produto(s) importado(s) da pesquisa avançada (${r.novas} novo(s))`, '');
+	return e.json(200, r);
+});
+
 // ---------------------------------------------------------------- fontes (canais que a conta segue)
 
 routerAdd('GET', '/api/app/fontes/seguidos', (e) => {
@@ -916,7 +990,7 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 routerAdd('GET', '/api/app/segredos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), gemini_key: !!u.segredo(e.app, 'gemini_key'), openai_key: !!u.segredo(e.app, 'openai_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret') });
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), gemini_key: !!u.segredo(e.app, 'gemini_key'), openai_key: !!u.segredo(e.app, 'openai_key'), openrouter_key: !!u.segredo(e.app, 'openrouter_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret') });
 });
 
 routerAdd('POST', '/api/app/segredos', (e) => {
@@ -934,6 +1008,10 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 	if (b.gemini_key !== undefined) {
 		u.salvarSegredo(e.app, 'gemini_key', String(b.gemini_key || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Chave do Gemini ' + (b.gemini_key ? 'alterada' : 'removida'), '');
+	}
+	if (b.openrouter_key !== undefined) {
+		u.salvarSegredo(e.app, 'openrouter_key', String(b.openrouter_key || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Chave do OpenRouter ' + (b.openrouter_key ? 'alterada' : 'removida'), '');
 	}
 	if (b.openai_key !== undefined) {
 		u.salvarSegredo(e.app, 'openai_key', String(b.openai_key || '').trim());
@@ -960,6 +1038,11 @@ routerAdd('GET', '/api/app/ia/modelos-gemini', (e) => {
 routerAdd('GET', '/api/app/ia/modelos-openai', (e) => {
 	require(`${__hooks}/lib/util.js`).exigir(e, ['dono']);
 	return e.json(200, require(`${__hooks}/lib/ia.js`).modelosOpenAI(e.app));
+});
+
+routerAdd('GET', '/api/app/ia/modelos-openrouter', (e) => {
+	require(`${__hooks}/lib/util.js`).exigir(e, ['dono']);
+	return e.json(200, require(`${__hooks}/lib/ia.js`).modelosOpenRouter(e.app));
 });
 
 /** Compras fechadas: busca agora o relatório de conversões (padrão: últimos 30 dias). */

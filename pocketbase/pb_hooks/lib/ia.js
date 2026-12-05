@@ -2,7 +2,7 @@
 
 /**
  * Texto do post com IA — Claude (API de Mensagens), Google Gemini
- * (generateContent) ou ChatGPT (API Responses da OpenAI), via HTTP — o runtime dos hooks
+ * (generateContent), ChatGPT (API Responses da OpenAI) ou OpenRouter (chat/completions), via HTTP — o runtime dos hooks
  * do PocketBase não é Node, então o SDK oficial não roda aqui).
  *
  * A IA escreve com os campos {titulo} {preco} {preco_de} {cupom} {parcelamento}
@@ -14,14 +14,15 @@
 
 const URL_API = () => $os.getenv('IA_API_URL') || 'https://api.anthropic.com/v1/messages';
 const URL_OPENAI = () => ($os.getenv('OPENAI_API_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
+const URL_OPENROUTER = () => ($os.getenv('OPENROUTER_API_URL') || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
 const URL_GEMINI = () => ($os.getenv('GEMINI_API_URL') || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
 
 /** Provedor escolhido e a chave dele. */
 function provedor(cfg) {
 	const p = cfg.getString('ia_provedor');
-	return p === 'gemini' || p === 'openai' ? p : 'claude';
+	return p === 'gemini' || p === 'openai' || p === 'openrouter' ? p : 'claude';
 }
-const SEGREDO = { claude: 'ia_key', gemini: 'gemini_key', openai: 'openai_key' };
+const SEGREDO = { claude: 'ia_key', gemini: 'gemini_key', openai: 'openai_key', openrouter: 'openrouter_key' };
 function chaveDo(app, prov) {
 	return require(`${__hooks}/lib/util.js`).segredo(app, SEGREDO[prov] || 'ia_key');
 }
@@ -238,6 +239,86 @@ function chamarOpenAI(app, cfg, prompt) {
 	return texto;
 }
 
+/**
+ * OpenRouter: uma chave para vários modelos (GPT, Claude, Gemini, Llama…),
+ * no formato chat/completions da OpenAI. "openrouter/auto" deixa o OpenRouter escolher.
+ */
+function chamarOpenRouter(app, cfg, prompt) {
+	const chave = chaveDo(app, 'openrouter');
+	if (!chave) throw new BadRequestError('Informe a chave do OpenRouter em Configurações → Textos e IA.');
+	const modeloId = (cfg.getString('ia_modelo_openrouter') || 'openrouter/auto').trim();
+	if (!/^[\w.:\/\-]+$/.test(modeloId)) throw new BadRequestError('Código do modelo do OpenRouter inválido.');
+	const corpo = {
+		model: modeloId,
+		messages: [
+			{ role: 'system', content: SISTEMA + (cfg.getString('ia_tom') ? `\nTom de voz pedido pelo afiliado: ${cfg.getString('ia_tom')}` : '') },
+			{ role: 'user', content: prompt }
+		],
+		// folga para modelos que raciocinam antes de responder
+		max_tokens: 8000
+	};
+	let res;
+	try {
+		res = $http.send({
+			url: `${URL_OPENROUTER()}/chat/completions`,
+			method: 'POST',
+			body: JSON.stringify(corpo),
+			// identificação do app no painel do OpenRouter (opcional)
+			headers: { 'content-type': 'application/json', authorization: `Bearer ${chave}`, 'x-title': 'Afiliados Hub' },
+			timeout: 90
+		});
+	} catch (err) {
+		throw new BadRequestError('Não consegui falar com o OpenRouter (rede).');
+	}
+	const j = lerJson(res);
+	const msg = (j.error && j.error.message) || 'HTTP ' + res.statusCode;
+	if (res.statusCode === 401) throw new BadRequestError('Chave do OpenRouter inválida.');
+	if (res.statusCode === 402) throw new BadRequestError('A conta do OpenRouter está sem crédito. Adicione em openrouter.ai → Credits, ou use um modelo gratuito (":free").');
+	if (res.statusCode === 429) throw new BadRequestError('Limite de uso do OpenRouter atingido (nos modelos gratuitos o limite é menor) — tente em instantes.');
+	if ((res.statusCode === 400 || res.statusCode === 404) && /model/i.test(msg)) throw new BadRequestError(`O OpenRouter não encontrou o modelo "${modeloId}". Use "Carregar modelos" em Configurações.`);
+	if (res.statusCode >= 400) throw new BadRequestError(`OpenRouter: ${msg}`);
+	// erro do provedor por trás pode vir com 200 e "error" dentro da escolha
+	const escolha = (j.choices || [])[0] || {};
+	if (escolha.error) throw new BadRequestError(`OpenRouter: ${escolha.error.message || 'o modelo falhou'}`);
+	const conteudo = escolha.message && escolha.message.content;
+	const texto = (Array.isArray(conteudo) ? conteudo.map((c) => c.text || '').join('') : String(conteudo || '')).trim();
+	if (!texto) {
+		if (escolha.finish_reason === 'length') throw new BadRequestError('O modelo não terminou o texto (limite de tamanho). Tente outro modelo.');
+		throw new BadRequestError('A IA não devolveu texto.');
+	}
+	return texto;
+}
+
+/** Modelos do OpenRouter que respondem texto (a lista é pública). */
+function modelosOpenRouter(app) {
+	const chave = chaveDo(app, 'openrouter');
+	let res;
+	try {
+		res = $http.send({ url: `${URL_OPENROUTER()}/models`, method: 'GET', headers: chave ? { authorization: `Bearer ${chave}` } : {}, timeout: 30 });
+	} catch (err) {
+		throw new BadRequestError('Não consegui falar com o OpenRouter (rede).');
+	}
+	const j = lerJson(res);
+	if (res.statusCode >= 400) throw new BadRequestError(`OpenRouter: ${(j.error && j.error.message) || 'HTTP ' + res.statusCode}`);
+	const lista = [];
+	for (const m of j.data || []) {
+		const id = String(m.id || '');
+		if (!id) continue;
+		const saida = (m.architecture && m.architecture.output_modalities) || ['text'];
+		if (saida.indexOf('text') < 0 || saida.indexOf('image') >= 0) continue;
+		const p = m.pricing || {};
+		const entrada = Number(p.prompt) || 0;
+		const resp = Number(p.completion) || 0;
+		// preço por 1 milhão de tokens, em dólar
+		const descricao = !entrada && !resp ? 'grátis' : `US$ ${(entrada * 1e6).toFixed(2)} / ${(resp * 1e6).toFixed(2)} por 1M tokens`;
+		lista.push({ id, nome: String(m.name || id), descricao, criado: Number(m.created) || 0 });
+	}
+	lista.sort((a, b) => b.criado - a.criado || a.id.localeCompare(b.id));
+	const saidaFinal = lista.map((m) => ({ id: m.id, nome: m.nome, descricao: m.descricao }));
+	if (!saidaFinal.some((m) => m.id === 'openrouter/auto')) saidaFinal.unshift({ id: 'openrouter/auto', nome: 'Automático (o OpenRouter escolhe)', descricao: '' });
+	return saidaFinal;
+}
+
 /** Modelos de texto da OpenAI que a chave pode usar. */
 function modelosOpenAI(app) {
 	const chave = chaveDo(app, 'openai');
@@ -339,7 +420,7 @@ function textoPara(app, oferta, opcoes) {
 			`Informações do produto:\n${JSON.stringify(d, null, 2)}\n\n` +
 			(ex.length ? `Exemplos do estilo do canal (só como referência de tom e estrutura, não copie):\n\n${ex.join('\n\n---\n\n')}\n\n` : '') +
 			'Escreva um post novo para este produto.';
-		texto = prov === 'gemini' ? chamarGemini(app, cfg, prompt) : prov === 'openai' ? chamarOpenAI(app, cfg, prompt) : chamarClaude(app, cfg, prompt);
+		texto = prov === 'gemini' ? chamarGemini(app, cfg, prompt) : prov === 'openai' ? chamarOpenAI(app, cfg, prompt) : prov === 'openrouter' ? chamarOpenRouter(app, cfg, prompt) : chamarClaude(app, cfg, prompt);
 	}
 	if (texto.indexOf('{link}') < 0) texto = `${texto}\n\n👉 {link}`;
 
@@ -353,4 +434,4 @@ function textoPara(app, oferta, opcoes) {
 	return { texto, reaproveitado: false };
 }
 
-module.exports = { disponivel, textoPara, modelosGemini, modelosOpenAI, provedor, SISTEMA };
+module.exports = { disponivel, textoPara, modelosGemini, modelosOpenAI, modelosOpenRouter, provedor, SISTEMA };

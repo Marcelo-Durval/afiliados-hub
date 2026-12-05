@@ -44,6 +44,7 @@ const pb = spawn(
 			IA_API_URL: 'http://127.0.0.1:8787/v1/messages',
 			GEMINI_API_URL: 'http://127.0.0.1:8787/gemini/v1beta',
 			OPENAI_API_URL: 'http://127.0.0.1:8787/openai/v1',
+			OPENROUTER_API_URL: 'http://127.0.0.1:8787/openrouter/api/v1',
 			ML_API_URL: 'http://127.0.0.1:8787/ml',
 			ML_AUTH_URL: 'http://127.0.0.1:8787/mlauth',
 			HUB_ADMIN_EMAIL: 'dono@teste.com',
@@ -165,6 +166,7 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 		ia_key: false,
 		gemini_key: false,
 		openai_key: false,
+		openrouter_key: false,
 		ml_client_secret: false
 	});
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
@@ -2290,6 +2292,74 @@ await passo(
 			body: JSON.stringify({ openaiSemCredito: false })
 		});
 
+		// OpenRouter: uma chave para vários modelos (formato chat/completions)
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ ia_provedor: 'openrouter' },
+			dono
+		);
+		const semChaveOr = await req(
+			'POST',
+			'/api/app/ia/gerar',
+			{ oferta: ofertaId, novo: true },
+			dono
+		);
+		assert.equal(semChaveOr.status, 400);
+		assert.match(semChaveOr.json.message, /OpenRouter/);
+		const modsOr = await req('GET', '/api/app/ia/modelos-openrouter', null, dono);
+		assert.equal(modsOr.status, 200, modsOr.txt);
+		assert.deepEqual(
+			modsOr.json.map((m) => m.id),
+			['openrouter/auto', 'openai/gpt-5-mini', 'meta-llama/llama-3.3-70b-instruct:free'],
+			'só modelos que respondem texto (lista pública, nem precisa de chave)'
+		);
+		assert.match(modsOr.json[2].descricao, /grátis/);
+		await req('POST', '/api/app/segredos', { openrouter_key: 'sk-errada' }, dono);
+		assert.match(
+			(await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono)).json.message,
+			/inválida/
+		);
+		await req('POST', '/api/app/segredos', { openrouter_key: 'sk-or-teste' }, dono);
+		assert.equal((await req('GET', '/api/app/segredos', null, dono)).json.openrouter_key, true);
+		const gor = await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono);
+		assert.equal(gor.status, 200, gor.txt);
+		assert.match(gor.json.texto, /^🟣/);
+		const estR = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		const cr = estR.openrouter[estR.openrouter.length - 1];
+		assert.equal(cr.corpo.model, 'openrouter/auto', 'modelo padrão');
+		assert.equal(cr.corpo.messages[0].role, 'system');
+		assert.match(cr.corpo.messages[1].content, /Informações do produto/);
+		assert.equal(cr.headers['x-title'], 'Afiliados Hub');
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ ia_modelo_openrouter: 'x/sumiu' },
+			dono
+		);
+		assert.match(
+			(await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono)).json.message,
+			/Carregar modelos/
+		);
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ ia_modelo_openrouter: 'openrouter/auto' },
+			dono
+		);
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ openrouterSemCredito: true })
+		});
+		assert.match(
+			(await req('POST', '/api/app/ia/gerar', { oferta: ofertaId, novo: true }, dono)).json.message,
+			/sem crédito/
+		);
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ openrouterSemCredito: false })
+		});
+
 		await req(
 			'PATCH',
 			`/api/collections/configuracoes/records/${cfg.id}`,
@@ -2887,6 +2957,189 @@ await passo(
 			204
 		);
 		await ctl({ precoFone: '59.9' });
+	}
+);
+
+await passo(
+	'pesquisa avançada: consulta as lojas sem gravar, importa o marcado; excluir/descartar em lote',
+	async () => {
+		const contar = async () =>
+			(await req('GET', '/api/collections/ofertas/records?perPage=1', null, dono)).json.totalItems;
+		const antes = await contar();
+		const p = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: ['shopee', 'mercadolivre'], palavra: 'air fryer', paginas: 2 },
+			dono
+		);
+		assert.equal(p.status, 200, p.txt);
+		assert.ok(p.json.lojas.shopee && p.json.lojas.mercadolivre, p.txt);
+		assert.ok(p.json.itens.some((o) => o.plataforma === 'shopee'));
+		const ml = p.json.itens.find((o) => o.plataforma === 'mercadolivre');
+		assert.ok(ml, 'Mercado Livre na mesma tabela');
+		assert.equal(ml.comissao_taxa, null, 'sem dado de comissão no ML');
+		assert.equal(await contar(), antes, 'pesquisar não grava');
+
+		// condições
+		const caro = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: ['shopee'], preco_min: 100 },
+			dono
+		);
+		assert.ok(caro.json.itens.length >= 1);
+		assert.ok(
+			caro.json.itens.every((o) => o.preco >= 100),
+			'preço mínimo'
+		);
+		const sem = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: ['shopee'], excluir: 'panela, FONE' },
+			dono
+		);
+		assert.ok(
+			sem.json.itens.every((o) => !/panela|fone/i.test(o.titulo)),
+			'palavras excluídas'
+		);
+		const novos = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: ['shopee'], so_novos: true },
+			dono
+		);
+		assert.ok(
+			novos.json.itens.every((o) => !o.ja_existe),
+			'esconde o que já está na base'
+		);
+		const comi = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: ['shopee', 'mercadolivre'], palavra: 'air fryer', comissao_min: 99 },
+			dono
+		);
+		assert.ok(
+			comi.json.itens.every((o) => o.plataforma === 'mercadolivre'),
+			'comissão mínima barra a Shopee e não o ML (sem dado)'
+		);
+		const soMl = await req('POST', '/api/app/pesquisa', { lojas: ['mercadolivre'] }, dono);
+		assert.equal(soMl.status, 200);
+		assert.match(soMl.json.avisos.join(' '), /palavra-chave/);
+
+		// importa um produto que não está na base, já numa categoria
+		// tira da base um produto sem post (excluir) para importar de volta pela pesquisa
+		let fora = null;
+		for (const o of p.json.itens.filter((x) => x.oferta_id)) {
+			const r = await req(
+				'POST',
+				'/api/app/ofertas/lote',
+				{ acao: 'excluir', ids: [o.oferta_id] },
+				dono
+			);
+			if (r.json.feitas === 1) {
+				fora = o;
+				break;
+			}
+		}
+		fora = fora || p.json.itens.find((o) => !o.ja_existe);
+		assert.ok(fora, 'algum produto fora da base');
+		const lar = (
+			await req(
+				'GET',
+				'/api/collections/categorias/records?filter=' + encodeURIComponent('nome="Lar"'),
+				null,
+				dono
+			)
+		).json.items[0];
+		const imp = await req(
+			'POST',
+			'/api/app/pesquisa/importar',
+			{ itens: [fora], categoria: lar.id, palavra: 'air fryer' },
+			dono
+		);
+		assert.equal(imp.status, 200, imp.txt);
+		assert.equal(imp.json.ids.length, 1, imp.txt);
+		const id = imp.json.ids[0];
+		const of = async () => await req('GET', `/api/collections/ofertas/records/${id}`, null, dono);
+		let o = (await of()).json;
+		assert.equal(o.status, 'nova');
+		assert.equal(o.categoria, lar.id);
+		const depois = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: [fora.plataforma], palavra: 'air fryer' },
+			dono
+		);
+		assert.equal(
+			depois.json.itens.find((x) => x.item_id === fora.item_id)?.ja_existe,
+			'nova',
+			'a tabela mostra que já está na base'
+		);
+		assert.equal(
+			(
+				await req(
+					'POST',
+					'/api/app/pesquisa/importar',
+					{ itens: [{ plataforma: 'x', item_id: '1' }] },
+					dono
+				)
+			).json.avisos.length,
+			1,
+			'item inválido vira aviso'
+		);
+
+		// lote: descartar → importar de novo volta para Novas → excluir apaga
+		assert.equal(
+			(await req('POST', '/api/app/ofertas/lote', { acao: 'descartar', ids: [id] }, dono)).json
+				.feitas,
+			1
+		);
+		assert.equal((await of()).json.status, 'descartada');
+		await req('POST', '/api/app/pesquisa/importar', { itens: [fora] }, dono);
+		assert.equal((await of()).json.status, 'nova', 'a pessoa escolheu: volta para Novas');
+		const ex = await req('POST', '/api/app/ofertas/lote', { acao: 'excluir', ids: [id] }, dono);
+		assert.equal(ex.status, 200, ex.txt);
+		assert.deepEqual([ex.json.feitas, ex.json.mantidas], [1, 0]);
+		assert.equal((await of()).status, 404);
+
+		// oferta com post enviado/agendado não é excluída (programação, histórico e cliques)
+		const comPost = (
+			await req(
+				'GET',
+				'/api/collections/posts/records?perPage=1&filter=' +
+					encodeURIComponent("status='enviado' || status='agendado'"),
+				null,
+				dono
+			)
+		).json.items[0];
+		assert.ok(comPost, 'há post enviado/agendado');
+		const ex2 = await req(
+			'POST',
+			'/api/app/ofertas/lote',
+			{ acao: 'excluir', ids: [comPost.oferta] },
+			dono
+		);
+		assert.deepEqual([ex2.json.feitas, ex2.json.mantidas], [0, 1]);
+		assert.equal(
+			(await req('GET', `/api/collections/ofertas/records/${comPost.oferta}`, null, dono)).status,
+			200
+		);
+		assert.equal(
+			(await req('POST', '/api/app/ofertas/lote', { acao: 'apagar', ids: [id] }, dono)).status,
+			400
+		);
+		const ana = (
+			await req('POST', '/api/collections/users/auth-with-password', {
+				identity: 'ana@teste.com',
+				password: 'senha-123456'
+			})
+		).json.token;
+		assert.equal(
+			(await req('POST', '/api/app/ofertas/lote', { acao: 'excluir', ids: [comPost.oferta] }, ana))
+				.status,
+			403
+		);
+		assert.equal((await req('POST', '/api/app/pesquisa', {}, ana)).status, 403);
 	}
 );
 

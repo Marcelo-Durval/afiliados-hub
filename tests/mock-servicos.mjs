@@ -498,6 +498,78 @@ export function iniciar() {
 					usage: { input_tokens: 500, output_tokens: 80 }
 				});
 			}
+			// OpenRouter falso (chat/completions no formato da OpenAI + lista pública de modelos)
+			if (req.url.startsWith('/openrouter/api/v1/')) {
+				if (req.url === '/openrouter/api/v1/models') {
+					return json(res, 200, {
+						data: [
+							{
+								id: 'openai/gpt-5-mini',
+								name: 'OpenAI: GPT-5 Mini',
+								created: 1754000000,
+								pricing: { prompt: '0.00000025', completion: '0.000002' },
+								architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] }
+							},
+							{
+								id: 'meta-llama/llama-3.3-70b-instruct:free',
+								name: 'Meta: Llama 3.3 70B Instruct (free)',
+								created: 1733000000,
+								pricing: { prompt: '0', completion: '0' },
+								architecture: { input_modalities: ['text'], output_modalities: ['text'] }
+							},
+							{
+								id: 'google/gemini-2.5-flash-image',
+								name: 'Google: Nano Banana',
+								created: 1756000000,
+								pricing: { prompt: '0.0000003', completion: '0.0000025' },
+								architecture: {
+									input_modalities: ['text', 'image'],
+									output_modalities: ['image', 'text']
+								}
+							},
+							{
+								id: 'openai/gpt-image-1',
+								name: 'OpenAI: GPT Image',
+								created: 1757000000,
+								pricing: { prompt: '0.000005', completion: '0.00004' },
+								architecture: { input_modalities: ['text'], output_modalities: ['image'] }
+							}
+						]
+					});
+				}
+				if (req.headers['authorization'] !== 'Bearer sk-or-teste')
+					return json(res, 401, { error: { message: 'No auth credentials found', code: 401 } });
+				if (req.url === '/openrouter/api/v1/chat/completions') {
+					const b = JSON.parse(corpo);
+					if (b.model === 'x/sumiu')
+						return json(res, 400, {
+							error: { message: 'x/sumiu is not a valid model ID', code: 400 }
+						});
+					if (estado.openrouterSemCredito)
+						return json(res, 402, {
+							error: {
+								message: 'This request requires more credits, or fewer max_tokens.',
+								code: 402
+							}
+						});
+					estado.openrouter = estado.openrouter || [];
+					estado.openrouter.push({ corpo: b, headers: req.headers });
+					return json(res, 200, {
+						id: 'gen-teste',
+						model: b.model === 'openrouter/auto' ? 'openai/gpt-5-mini' : b.model,
+						choices: [
+							{
+								finish_reason: 'stop',
+								message: {
+									role: 'assistant',
+									content: '🟣 *{titulo}* por *{preco}*\n{link}\n_Preço pode mudar._'
+								}
+							}
+						],
+						usage: { prompt_tokens: 500, completion_tokens: 60 }
+					});
+				}
+			}
 			// OpenAI falsa (API Responses + lista de modelos)
 			if (req.url.startsWith('/openai/v1/')) {
 				if (req.headers['authorization'] !== 'Bearer sk-openai-teste')

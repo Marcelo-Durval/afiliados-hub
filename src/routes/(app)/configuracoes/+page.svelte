@@ -40,6 +40,28 @@
 		}
 	}
 	let carregandoModelos = $state(false);
+	let temChaveOpenrouter = $state(false);
+	let novaChaveOpenrouter = $state('');
+	let modelosOpenrouter = $state<{ id: string; nome: string; descricao: string }[]>([]);
+	async function carregarModelosOpenrouter() {
+		carregandoModelos = true;
+		try {
+			if (novaChaveOpenrouter.trim()) {
+				await api('segredos', { openrouter_key: novaChaveOpenrouter.trim() });
+				novaChaveOpenrouter = '';
+				temChaveOpenrouter = true;
+			}
+			modelosOpenrouter = await api('ia/modelos-openrouter');
+			toast(
+				`${modelosOpenrouter.length} modelo(s) no OpenRouter — digite no campo para filtrar.`,
+				'success'
+			);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			carregandoModelos = false;
+		}
+	}
 	async function carregarModelosGemini() {
 		carregandoModelos = true;
 		try {
@@ -103,6 +125,7 @@
 		temChaveIa = seg.ia_key;
 		temChaveGemini = seg.gemini_key;
 		temChaveOpenai = seg.openai_key;
+		temChaveOpenrouter = seg.openrouter_key;
 		carregarGoogle();
 		carregarMl();
 		// volta da autorização do Mercado Livre
@@ -265,6 +288,7 @@
 				'ia_provedor',
 				'ia_modelo_gemini',
 				'ia_modelo_openai',
+				'ia_modelo_openrouter',
 				'ia_tom',
 				'ia_limite_mes',
 				'cor_marca',
@@ -296,6 +320,11 @@
 				await api('segredos', { openai_key: novaChaveOpenai.trim() });
 				novaChaveOpenai = '';
 				temChaveOpenai = true;
+			}
+			if (novaChaveOpenrouter.trim()) {
+				await api('segredos', { openrouter_key: novaChaveOpenrouter.trim() });
+				novaChaveOpenrouter = '';
+				temChaveOpenrouter = true;
 			}
 			if (novaChaveIa.trim()) {
 				await api('segredos', { ia_key: novaChaveIa.trim() });
@@ -982,8 +1011,8 @@
 					texto gerado fica guardado na oferta e é reaproveitado.
 				</p>
 				<Field label="IA usada">
-					<div class="grid grid-cols-3 gap-1.5">
-						{#each [['claude', 'Claude', 'Anthropic'], ['gemini', 'Gemini', 'Google'], ['openai', 'ChatGPT', 'OpenAI']] as [id, nome, empresa] (id)}
+					<div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+						{#each [['claude', 'Claude', 'Anthropic'], ['gemini', 'Gemini', 'Google'], ['openai', 'ChatGPT', 'OpenAI'], ['openrouter', 'OpenRouter', 'Vários modelos']] as [id, nome, empresa] (id)}
 							<button
 								class="rounded-lg border px-3 py-2 text-left {(cfg.ia_provedor || 'claude') === id
 									? 'border-accent bg-accent-soft text-accent'
@@ -1024,6 +1053,21 @@
 							bind:value={novaChaveOpenai}
 							autocomplete="new-password"
 							placeholder={temChaveOpenai ? '••••••••••••' : 'sk-...'}
+						/>
+					</Field>
+				{:else if cfg.ia_provedor === 'openrouter'}
+					<Field
+						label="Chave do OpenRouter"
+						hint={temChaveOpenrouter
+							? 'Já configurada — preencha só para trocar.'
+							: 'Crie em openrouter.ai → Keys. Uma chave só dá acesso a GPT, Claude, Gemini, Llama, DeepSeek e outros (crédito pré-pago; os modelos “:free” não cobram). Fica guardada só no servidor.'}
+					>
+						<input
+							class="input mono"
+							type="password"
+							bind:value={novaChaveOpenrouter}
+							autocomplete="new-password"
+							placeholder={temChaveOpenrouter ? '••••••••••••' : 'sk-or-...'}
 						/>
 					</Field>
 				{:else}
@@ -1105,6 +1149,33 @@
 							>
 								<Icon nome="refresh" size={13} />
 								{carregandoModelos ? 'Carregando…' : 'Carregar modelos da conta'}
+							</button>
+						</Field>
+					{:else if cfg.ia_provedor === 'openrouter'}
+						<Field
+							label="Modelo"
+							hint={modelosOpenrouter.length
+								? 'Digite para filtrar (ex.: gpt, claude, gemini, free).'
+								: 'Padrão: openrouter/auto (o OpenRouter escolhe). Ou um código como openai/gpt-5-mini.'}
+						>
+							<input
+								class="input mono"
+								list="modelos-openrouter"
+								bind:value={cfg.ia_modelo_openrouter}
+								placeholder="openrouter/auto"
+							/>
+							<datalist id="modelos-openrouter">
+								{#each modelosOpenrouter as m (m.id)}
+									<option value={m.id}>{m.nome}{m.descricao ? ` — ${m.descricao}` : ''}</option>
+								{/each}
+							</datalist>
+							<button
+								class="btn btn-ghost btn-sm mt-1.5"
+								disabled={carregandoModelos}
+								onclick={carregarModelosOpenrouter}
+							>
+								<Icon nome="refresh" size={13} />
+								{carregandoModelos ? 'Carregando…' : 'Carregar modelos'}
 							</button>
 						</Field>
 					{:else}
