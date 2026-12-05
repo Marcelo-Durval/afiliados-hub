@@ -100,6 +100,10 @@
 	let linkEtiqueta = $state('');
 	let conectandoMl = $state(false);
 	let testandoMl = $state(false);
+	let temSecretAmazon = $state(false);
+	let novoSecretAmazon = $state('');
+	let testandoAmazon = $state(false);
+	const amazonPronta = $derived(!!appState.plataformas.find((p) => p.id === 'amazon')?.configurada);
 
 	const ABAS_CFG = [
 		['lojas', 'Lojas'],
@@ -126,6 +130,7 @@
 		temChaveGemini = seg.gemini_key;
 		temChaveOpenai = seg.openai_key;
 		temChaveOpenrouter = seg.openrouter_key;
+		temSecretAmazon = seg.amazon_secret;
 		carregarGoogle();
 		carregarMl();
 		// volta da autorização do Mercado Livre
@@ -301,6 +306,10 @@
 				'aquecimento_passo',
 				'ml_client_id',
 				'busca_ml',
+				'busca_amazon',
+				'amazon_credential_id',
+				'amazon_versao',
+				'amazon_tag',
 				'alertas_ativo',
 				'alerta_queda_min',
 				'alerta_max_cliente',
@@ -336,6 +345,11 @@
 				await api('segredos', { ntfy_token: novoToken.trim() });
 				novoToken = '';
 				temToken = true;
+			}
+			if (novoSecretAmazon.trim()) {
+				await api('segredos', { amazon_secret: novoSecretAmazon.trim() });
+				novoSecretAmazon = '';
+				temSecretAmazon = true;
 			}
 			if (novoSecret.trim()) {
 				await api('segredos', { shopee_secret: novoSecret.trim() });
@@ -399,6 +413,20 @@
 			toast(erroMsg(e), 'error');
 		} finally {
 			testando = false;
+		}
+	}
+
+	async function testarAmazon() {
+		testandoAmazon = true;
+		try {
+			await salvar();
+			await carregarPlataformas();
+			const r = await api('plataformas/amazon/testar', {});
+			toast(`Amazon OK — ${r.exemplo.slice(0, 80)}`, 'success');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			testandoAmazon = false;
 		}
 	}
 
@@ -590,6 +618,68 @@
 					</p>
 				</div>
 			</section>
+			<section class="card card-pad space-y-3">
+				<div class="flex items-center justify-between">
+					<h2 class="section-title flex items-center gap-2">
+						<PlataformaBadge id="amazon" curto /> Amazon
+					</h2>
+					{#if amazonPronta}<span class="text-teal"><Icon nome="check" size={16} /></span>{/if}
+				</div>
+				<p class="text-[12.5px] text-fg-dim">
+					Dados (título, foto, preço, desconto e nota) pela Creators API, a API oficial do
+					Associados Amazon (substituiu a PA-API). O link leva a sua tag de associado. A Amazon só
+					libera a API para contas com vendas qualificadas recentes, não informa comissão nem
+					vendas, e não tem Sub ID por canal.
+				</p>
+				<ol class="list-decimal space-y-1 pl-5 text-[12.5px] text-fg-muted">
+					<li>
+						No <a href="https://associados.amazon.com.br" target="_blank" rel="noopener">
+							Associados Amazon
+						</a>, vá em Ferramentas → Creators API e crie uma credencial.
+					</li>
+					<li>
+						Copie o Credential ID, o Secret (aparece uma vez só) e a versão da credencial (ex.:
+						3.1).
+					</li>
+					<li>Informe a sua tag de associado do Brasil (termina em -20).</li>
+				</ol>
+				<div class="grid gap-3 sm:grid-cols-2">
+					<Field label="Credential ID">
+						<input class="input mono" bind:value={cfg.amazon_credential_id} autocomplete="off" />
+					</Field>
+					<Field
+						label="Credential Secret"
+						hint={temSecretAmazon ? 'Já configurado — preencha só para trocar.' : ''}
+					>
+						<input
+							class="input mono"
+							type="password"
+							bind:value={novoSecretAmazon}
+							autocomplete="new-password"
+							placeholder={temSecretAmazon ? '••••••••••••' : ''}
+						/>
+					</Field>
+					<Field label="Versão da credencial" hint="Aparece junto da credencial no painel.">
+						<select class="input" bind:value={cfg.amazon_versao}>
+							{#each ['3.1', '2.1', '3.2', '3.3', '2.2', '2.3'] as v (v)}
+								<option value={v}>{v}</option>
+							{/each}
+						</select>
+					</Field>
+					<Field label="Tag de associado">
+						<input
+							class="input mono"
+							bind:value={cfg.amazon_tag}
+							placeholder="minhaloja-20"
+							autocomplete="off"
+						/>
+					</Field>
+				</div>
+				<button class="btn btn-sm" onclick={testarAmazon} disabled={testandoAmazon}>
+					<Icon nome="check" size={15} />
+					{testandoAmazon ? 'Testando…' : 'Salvar e testar conexão'}
+				</button>
+			</section>
 		</div>
 	{/if}
 	{#if aba === 'busca'}
@@ -625,6 +715,16 @@
 									(não conectado)
 								</span>{/if}
 						</label>
+						<label
+							class="flex items-center gap-2"
+							title={amazonPronta ? '' : 'Configure a Amazon na aba Lojas'}
+						>
+							<input type="checkbox" bind:checked={cfg.busca_amazon} disabled={!amazonPronta} />
+							Amazon
+							{#if !amazonPronta}<span class="text-[11.5px] text-fg-dim">
+									(não configurada)
+								</span>{/if}
+						</label>
 					</div>
 				</Field>
 				<div class="grid grid-cols-2 gap-3">
@@ -639,7 +739,7 @@
 					</Field>
 					<Field
 						label="Comissão mínima (%)"
-						hint={cfg.busca_ml ? 'Só Shopee (o ML não informa).' : ''}
+						hint={cfg.busca_ml || cfg.busca_amazon ? 'Só Shopee (ML e Amazon não informam).' : ''}
 					>
 						<input
 							class="input"
@@ -677,7 +777,7 @@
 							bind:value={cfg.busca_avaliacao_min}
 						/>
 					</Field>
-					<Field label="Vendas mínimas" hint={cfg.busca_ml ? 'Só Shopee.' : ''}>
+					<Field label="Vendas mínimas" hint={cfg.busca_ml || cfg.busca_amazon ? 'Só Shopee.' : ''}>
 						<input class="input" type="number" min="0" bind:value={cfg.busca_vendas_min} />
 					</Field>
 				</div>

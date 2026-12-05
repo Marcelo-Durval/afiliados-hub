@@ -57,7 +57,7 @@
 	let catsShopee = $state<{ id: number; nome: string; sub: { id: number; nome: string }[] }[]>([]);
 
 	async function abrirBusca() {
-		if (!shopeePronta && mlPronto) plataformaBusca = 'mercadolivre';
+		if (!lojasBusca.includes(plataformaBusca)) plataformaBusca = lojasBusca[0] || 'shopee';
 		buscaAberta = true;
 		if (!catsShopee.length) {
 			try {
@@ -72,6 +72,24 @@
 		!!appState.plataformas.find((p) => p.id === 'mercadolivre')?.configurada
 	);
 	const shopeePronta = $derived(!!appState.plataformas.find((p) => p.id === 'shopee')?.configurada);
+	const amazonPronta = $derived(!!appState.plataformas.find((p) => p.id === 'amazon')?.configurada);
+	/** Lojas ligadas para a busca manual (na ordem dos botões). */
+	const lojasBusca = $derived(
+		[
+			['shopee', shopeePronta],
+			['mercadolivre', mlPronto],
+			['amazon', amazonPronta]
+		]
+			.filter((x) => x[1])
+			.map((x) => x[0] as string)
+	);
+	const nomesLojas = $derived(
+		lojasBusca
+			.map((id) => nomeLoja(id))
+			.join(', ')
+			.replace(/, ([^,]*)$/, ' ou $1')
+	);
+	const soPalavra = $derived(plataformaBusca !== 'shopee');
 	let buscando = $state(false);
 
 	let agendarAberto = $state(false);
@@ -454,11 +472,13 @@
 		{#if podeEditar()}
 			<button class="btn" onclick={abrirBusca}>
 				<Icon nome="search" size={15} />
-				{mlPronto && shopeePronta
+				{lojasBusca.length > 1
 					? 'Buscar ofertas'
-					: mlPronto
+					: lojasBusca[0] === 'mercadolivre'
 						? 'Buscar no Mercado Livre'
-						: 'Buscar na Shopee'}
+						: lojasBusca[0] === 'amazon'
+							? 'Buscar na Amazon'
+							: 'Buscar na Shopee'}
 			</button>
 		{/if}
 	{/snippet}
@@ -473,8 +493,8 @@
 			<input
 				class="input pl-9"
 				bind:value={link}
-				placeholder={mlPronto
-					? 'Cole o link de um produto (Shopee ou Mercado Livre)'
+				placeholder={lojasBusca.length > 1
+					? `Cole o link de um produto (${nomesLojas})`
 					: 'Cole o link de um produto da Shopee'}
 			/>
 		</div>
@@ -572,8 +592,8 @@
 		<EmptyState
 			icon="ofertas"
 			title="Nenhuma oferta aqui"
-			text={mlPronto
-				? 'Busque ofertas na Shopee ou no Mercado Livre, cole um link, ou ligue a busca automática em Configurações.'
+			text={lojasBusca.length > 1
+				? `Busque ofertas (${nomesLojas}), cole um link, ou ligue a busca automática em Configurações.`
 				: 'Busque na Shopee, cole um link, ou ligue a busca automática em Configurações.'}
 		/>
 	</div>
@@ -626,9 +646,8 @@
 									</span>{/if}{o.loja ||
 									nomeLoja(
 										o.plataforma
-									)}{#if o.plataforma === 'mercadolivre'}{#if o.frete_gratis}{' · frete grátis'}{/if}{:else}
-									· {o.vendas || 0} vendidos{/if}{#if o.avaliacao}
-									· ★ {o.avaliacao.toFixed(1)}{/if}
+									)}{#if o.plataforma === 'mercadolivre'}{#if o.frete_gratis}{' · frete grátis'}{/if}{:else if o.plataforma !== 'amazon'}
+									{` · ${o.vendas || 0} vendidos`}{/if}{#if o.avaliacao}{` · ★ ${o.avaliacao.toFixed(1)}`}{/if}
 							</span>
 						</div>
 						<div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px]">
@@ -644,7 +663,7 @@
 							{#if o.loja_oficial}<span class="text-[11px] font-semibold text-blue">
 									Loja oficial
 								</span>{/if}
-							{#if o.plataforma !== 'mercadolivre'}<span class="text-accent">
+							{#if o.plataforma === 'shopee'}<span class="text-accent">
 									comissão {o.comissao_taxa}%{#if o.comissao_valor}{` (${brl(o.comissao_valor)})`}{/if}
 								</span>{/if}
 							{#if o.queda_pct > 0}
@@ -976,10 +995,13 @@
 	size="sm"
 >
 	<div class="space-y-3">
-		{#if mlPronto && shopeePronta}
+		{#if lojasBusca.length > 1}
 			<Field label="Onde buscar">
-				<div class="grid grid-cols-2 gap-1.5">
-					{#each ['shopee', 'mercadolivre'] as id (id)}
+				<div
+					class="grid gap-1.5"
+					style="grid-template-columns: repeat({lojasBusca.length}, minmax(0, 1fr))"
+				>
+					{#each lojasBusca as id (id)}
 						<button
 							class="flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[13px] font-semibold {plataformaBusca ===
 							id
@@ -995,10 +1017,12 @@
 			</Field>
 		{/if}
 		<Field
-			label={plataformaBusca === 'mercadolivre' ? 'Palavra-chave (obrigatória)' : 'Palavra-chave'}
+			label={soPalavra ? 'Palavra-chave (obrigatória)' : 'Palavra-chave'}
 			hint={plataformaBusca === 'mercadolivre'
 				? 'O Mercado Livre só busca com palavra (catálogo de produtos, até 20 por página).'
-				: 'Vazio = ofertas em destaque da Shopee.'}
+				: plataformaBusca === 'amazon'
+					? 'A Amazon só busca com palavra (10 por página, até 10 páginas).'
+					: 'Vazio = ofertas em destaque da Shopee.'}
 		>
 			<input class="input" bind:value={busca.palavra} placeholder="Ex.: fone bluetooth" />
 		</Field>
@@ -1062,7 +1086,9 @@
 			</Field>
 		{:else}
 			<p class="text-[12px] text-fg-dim">
-				O Mercado Livre não informa comissão, vendas nem nota — esses filtros não valem aqui.
+				{plataformaBusca === 'amazon'
+					? 'A Amazon não informa comissão nem vendas — esses filtros não valem aqui.'
+					: 'O Mercado Livre não informa comissão, vendas nem nota — esses filtros não valem aqui.'}
 			</p>
 		{/if}
 		<label class="flex items-start gap-2 rounded-lg border border-line-soft p-2.5 text-[13px]">
@@ -1080,7 +1106,7 @@
 		<button class="btn btn-ghost" onclick={() => (buscaAberta = false)}>Cancelar</button>
 		<button
 			class="btn"
-			disabled={buscando || (plataformaBusca === 'mercadolivre' && !busca.palavra.trim())}
+			disabled={buscando || (soPalavra && !busca.palavra.trim())}
 			onclick={buscar}
 		>
 			<Icon nome="search" size={15} />

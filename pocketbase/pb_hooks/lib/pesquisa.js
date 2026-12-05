@@ -21,6 +21,7 @@ function lojasProntas(app) {
 	const lojas = [];
 	if (cfg.getString('shopee_app_id') && u.segredo(app, 'shopee_secret')) lojas.push('shopee');
 	if (require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app) && cfg.getString('ml_matt_word')) lojas.push('mercadolivre');
+	if (require(`${__hooks}/lib/plataformas/amazon.js`).configurada(app)) lojas.push('amazon');
 	return lojas;
 }
 
@@ -59,7 +60,7 @@ function pesquisar(app, c) {
 	const ofertas = require(`${__hooks}/lib/ofertas.js`);
 	const prontas = lojasProntas(app);
 	const pedidas = (Array.isArray(c.lojas) && c.lojas.length ? c.lojas : prontas).filter((l) => prontas.indexOf(l) >= 0);
-	if (!pedidas.length) throw new BadRequestError('Nenhuma loja configurada para pesquisar. Ligue a Shopee ou o Mercado Livre em Configurações.');
+	if (!pedidas.length) throw new BadRequestError('Nenhuma loja configurada para pesquisar. Ligue a Shopee, o Mercado Livre ou a Amazon em Configurações.');
 	const palavra = String(c.palavra || '').trim().slice(0, 80);
 	const catShopee = /^\d+$/.test(String(c.shopee_cat || '')) ? String(c.shopee_cat) : '';
 	const ordem = ['relevancia', 'mais_vendidos', 'maior_comissao', 'menor_preco'].indexOf(c.ordem) >= 0 ? c.ordem : 'relevancia';
@@ -84,8 +85,8 @@ function pesquisar(app, c) {
 		const plat = reg.obter(loja);
 		const info = { analisadas: 0, encontradas: 0, erro: '' };
 		lojas[loja] = info;
-		if (loja === 'mercadolivre' && !palavra) {
-			info.erro = 'O Mercado Livre só pesquisa com palavra-chave.';
+		if (loja !== 'shopee' && !palavra) {
+			info.erro = `${loja === 'amazon' ? 'A Amazon' : 'O Mercado Livre'} só pesquisa com palavra-chave.`;
 			avisos.push(info.erro);
 			continue;
 		}
@@ -186,7 +187,7 @@ function importar(app, user, itens, opcoes) {
 		const p = String((it && it.plataforma) || '');
 		const item = String((it && it.item_id) || '');
 		const shop = String((it && it.shop_id) || '');
-		if ((p !== 'shopee' && p !== 'mercadolivre') || !ID.test(item) || (shop && !ID.test(shop))) {
+		if ((p !== 'shopee' && p !== 'mercadolivre' && p !== 'amazon') || !ID.test(item) || (shop && !ID.test(shop))) {
 			avisos.push(`Item inválido: ${item.slice(0, 40)}`);
 			continue;
 		}

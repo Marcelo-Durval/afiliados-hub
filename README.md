@@ -2,7 +2,7 @@
 
 Painel para afiliados: **captura promoções**, monta o **post** com os dados do produto, gera o **link de afiliado** e **envia nos grupos e canais do WhatsApp** numa programação, com **cliques rastreados** e uma **equipe** com papéis.
 
-- **Plataformas:** **Shopee** (Affiliate Open API) e **Mercado Livre** (API oficial + etiqueta de afiliado — ver [Mercado Livre](#mercado-livre)). **Amazon** já está prevista no banco e na interface ("em breve").
+- **Plataformas:** **Shopee** (Affiliate Open API), **Mercado Livre** (API oficial + etiqueta de afiliado — ver [Mercado Livre](#mercado-livre)). **Amazon** (Creators API + tag de associado — ver [Amazon](#amazon)).
 - **Canal do WhatsApp como via principal** (grupos também funcionam): o canal entra pelo **link de convite** e já fica ativo; o número conectado precisa ser **dono ou admin** do canal.
 - **WhatsApp:** pelo **WAHA Core** (gratuito, open source), rodando no mesmo `docker compose`. Formato padrão: **link com foto grande** — texto + cartão de prévia com a foto do produto em alta qualidade (`/api/send/link-custom-preview`, motores GOWS/NOWEB; o compose usa GOWS). Também dá para mandar **foto + legenda** ou **só texto** (prévia pequena, montada pelo encurtador).
 - **Roda no SaaS Hub:** um projeto como os outros (`deploy/docker-compose.yml`); cada cliente/afiliado ganha sua instância isolada (próprio WhatsApp, próprias chaves e dados).
@@ -61,6 +61,16 @@ Sem chave de IA (ou se a IA falhar) segue pelas regras (palavras da categoria, c
 - **Busca:** a busca pública de anúncios (`/sites/MLB/search`) está bloqueada pelo ML (403) até para apps com token, então a busca usa o **catálogo** (`/products/search`) com o preço do anúncio ganhador. Precisa de palavra-chave e traz até 20 por página. Também pode entrar na **busca automática** (Configurações → Mercado Livre).
 - **O ML não informa comissão, vendas nem nota:** os filtros desses três não barram ofertas do ML, e o modo automático ignora a comissão mínima para elas.
 - Também funciona em **Fontes** (links do ML nos canais seguidos), na **conferência de preço antes de enviar** e nos **alertas da vitrine**.
+
+### Amazon
+
+- **Dados pela Creators API**, a API oficial do Associados que substituiu a PA-API 5 (desligada em 2026). Em Associates Central → Ferramentas → Creators API o afiliado cria uma credencial e cola em Configurações → Amazon: **Credential ID**, **Secret** (guardado só no servidor), **versão da credencial** (3.x usa Login with Amazon; 2.x, Cognito; o Brasil fica nas Américas, 3.1 ou 2.1) e a **tag de associado** (`…-20`). O token (1 h) é renovado sozinho.
+- **Acesso:** a Amazon só libera a API para contas com vendas qualificadas recentes. Sem isso a API responde `InvalidAssociate` e a tela explica.
+- **Colar link:** `/dp/`, `/gp/product/` e links curtos (`amzn.to`, `a.co`). Vêm título, foto, preço da oferta vencedora (buy box), preço "de", desconto, nota, vendedor ("vendido pela Amazon" conta como loja oficial) e o fim da oferta relâmpago.
+- **Busca:** só com palavra-chave, 10 por página e até 10 páginas (limite da API). Entra na busca manual, na **pesquisa avançada**, na **busca automática** (Configurações → Busca e automático) e no **agente de IA**.
+- **Link de afiliado:** `https://www.amazon.com.br/dp/ASIN?tag=SUA-TAG` (troca a tag de quem compartilhou). Não há Sub ID por canal.
+- **A Amazon não informa comissão nem vendas pela API:** como no ML, esses filtros não barram ofertas da Amazon. Vendas só no painel do Associados.
+- Também vale na **conferência de preço antes de enviar** e no botão Compartilhar do celular. Ainda não: Fontes e alertas da vitrine.
 
 ### Relâmpago
 
@@ -203,21 +213,17 @@ Aponte o domínio para `127.0.0.1:APP_PORT` no seu proxy (Caddy/Nginx) com HTTPS
 4. **Categorias e canais:** escolha o canal de cada categoria (e ajuste as palavras de classificação).
 5. Ligue a **busca automática** com as palavras-chave do nicho e comece a agendar.
 
-## Próximas integrações
+## Novas lojas
 
-O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index.js` (`buscarOfertas`, `importarPorLink`, `gerarLinkAfiliado`, `testar`); o campo `ofertas.plataforma` já aceita `amazon`. Shopee e Mercado Livre já estão prontos.
-
-| Plataforma | Plano                                                                                                            | Precisa                                                                                     |
-| ---------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| **Amazon** | Link = URL + tag de associado; dados e ofertas pela **Creators API** (sucessora da PA-API 5, aposentada em 2026) | Conta no Associados Amazon.com.br (tag) e acesso à Creators API (exige vendas qualificadas) |
+O contrato de uma plataforma está em `pocketbase/pb_hooks/lib/plataformas/index.js` (`buscarOfertas`, `importarPorLink`, `gerarLinkAfiliado`, `produtoOuNulo`, `testar`). Prontas: Shopee, Mercado Livre e Amazon.
 
 ## Roteiro
 
-Já entregue (saiu deste roteiro): texto com IA (Claude, Gemini, ChatGPT, OpenRouter), envio com imagem, Mercado Livre, pesquisa avançada, vendas confirmadas × pendentes, agente de IA e preço no Pix.
+Já entregue (saiu deste roteiro): texto com IA (Claude, Gemini, ChatGPT, OpenRouter), envio com imagem, Mercado Livre, Amazon, pesquisa avançada, vendas confirmadas × pendentes, agente de IA e preço no Pix.
 
 Pendente:
 
-- **Amazon** (tabela acima).
+- **Amazon:** testar com uma conta real liberada na Creators API; levar para Fontes e alertas da vitrine; tags diferentes por canal (o equivalente ao Sub ID).
 - **Compras fechadas do Mercado Livre e da Amazon:** as APIs não dão as conversões do afiliado; caminho é importar o CSV do painel de cada um.
 - **Telegram** como canal reserva (e canal extra) quando o WhatsApp cair.
 - **Agente de IA:** modelo próprio do agente (separado do modelo das legendas, para usar um mais forte só onde precisa) e atualizar o modelo padrão do ChatGPT (`gpt-5-mini` já é antigo).

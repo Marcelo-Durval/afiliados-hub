@@ -27,7 +27,7 @@
 	function acharLink(...partes: (string | null)[]): string {
 		for (const p of partes) {
 			const m = /https?:\/\/[^\s]+/i.exec(p || '');
-			if (m && /shopee\.com\.br|shope\.ee|mercadoli[bv]re\.|meli\.la/i.test(m[0]))
+			if (m && /shopee\.com\.br|shope\.ee|mercadoli[bv]re\.|meli\.la|amazon\.com\.br|amzn\.to|\ba\.co\//i.test(m[0]))
 				return m[0].replace(/[.,;)]+$/, '');
 		}
 		return '';
@@ -77,7 +77,12 @@
 			if (r.confirmar_limite) {
 				const d = await decidirLimite(r.confirmar_limite);
 				if (!d) return;
-				r = await api('posts/agendar', { oferta: oferta.id, grupos: [], quando: 'proximo', limite: d });
+				r = await api('posts/agendar', {
+					oferta: oferta.id,
+					grupos: [],
+					quando: 'proximo',
+					limite: d
+				});
 			}
 			agendado = r.criados.map(
 				(c: any) =>
@@ -108,7 +113,7 @@
 			<p class="text-[13.5px]">
 				{estado === 'erro'
 					? mensagem
-					: 'Não encontrei um link da Shopee ou do Mercado Livre no que foi compartilhado.'}
+					: 'Não encontrei um link da Shopee, do Mercado Livre ou da Amazon no que foi compartilhado.'}
 			</p>
 			<form
 				class="flex gap-2"

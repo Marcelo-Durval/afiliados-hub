@@ -48,6 +48,7 @@
 	const lojasUsadas = $derived(c.lojas.length ? c.lojas : prontas);
 	const comShopee = $derived(lojasUsadas.includes('shopee'));
 	const comML = $derived(lojasUsadas.includes('mercadolivre'));
+	const comAmazon = $derived(lojasUsadas.includes('amazon'));
 
 	let resultado = $state<any>(null);
 	let pesquisando = $state(false);
@@ -74,8 +75,8 @@
 	let seq = 0;
 	async function pesquisar(ev?: SubmitEvent) {
 		ev?.preventDefault();
-		if (comML && !comShopee && !c.palavra.trim()) {
-			toast('O Mercado Livre só pesquisa com palavra-chave.', 'warning');
+		if ((comML || comAmazon) && !comShopee && !c.palavra.trim()) {
+			toast('Mercado Livre e Amazon só pesquisam com palavra-chave.', 'warning');
 			return;
 		}
 		try {
@@ -537,9 +538,12 @@
 					<input class="input" bind:value={c.excluir} placeholder="capa, suporte" />
 				</label>
 				<div class="col-span-2 flex items-end gap-2 sm:col-span-4 lg:col-span-6">
-					{#if comML}<p class="flex-1 text-[11.5px] text-fg-dim">
-							O Mercado Livre não informa comissão, vendas nem nota (os produtos dele passam nesses
-							filtros) e vai até ~60 produtos.
+					{#if comML || comAmazon}<p class="flex-1 text-[11.5px] text-fg-dim">
+							{comML && comAmazon
+								? 'Mercado Livre e Amazon não informam comissão nem vendas (os produtos deles passam nesses filtros).'
+								: comAmazon
+									? 'A Amazon não informa comissão nem vendas (os produtos dela passam nesses filtros); 10 por página.'
+									: 'O Mercado Livre não informa comissão, vendas nem nota (os produtos dele passam nesses filtros) e vai até ~60 produtos.'}
 						</p>{:else}<span class="flex-1"></span>{/if}
 					<button type="button" class="btn btn-ghost btn-sm shrink-0" onclick={limpar}>
 						Limpar filtros

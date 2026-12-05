@@ -16,7 +16,8 @@ routerAdd('GET', '/api/app/plataformas', (e) => {
 	const cfg = u.config(e.app);
 	const ok = {
 		shopee: !!(cfg.getString('shopee_app_id') && u.segredo(e.app, 'shopee_secret')),
-		mercadolivre: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word')
+		mercadolivre: require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(e.app) && !!cfg.getString('ml_matt_word'),
+		amazon: require(`${__hooks}/lib/plataformas/amazon.js`).configurada(e.app)
 	};
 	return e.json(
 		200,
@@ -39,7 +40,7 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	const catShopee = pid === 'shopee' && /^\d+$/.test(String(b.shopee_cat || '')) ? String(b.shopee_cat) : '';
 	// meta: busca página após página até juntar `minimo` ofertas que passam nos filtros
 	const minimo = Math.min(200, Math.max(1, Number(b.minimo || 50)));
-	const maxPaginas = pid === 'mercadolivre' ? 10 : 20;
+	const maxPaginas = pid === 'mercadolivre' || pid === 'amazon' ? 10 : 20;
 	const extra = { origem: 'busca', palavra: b.palavra || '', usuario: user.id, categoria: b.categoria || '' };
 	const total = { novas: 0, atualizadas: 0, ignoradas: 0, motivos: {}, ids: [] };
 	const info = catShopee ? plat.infoCategoria(catShopee) : null;
@@ -136,7 +137,7 @@ routerAdd('POST', '/api/app/ofertas/importar', (e) => {
 	const b = u.corpo(e);
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
 	const id = reg.detectar(b.url);
-	if (!id) throw new BadRequestError('Link não reconhecido. Por enquanto: Shopee e Mercado Livre.');
+	if (!id) throw new BadRequestError('Link não reconhecido. Por enquanto: Shopee, Mercado Livre e Amazon.');
 	const dados = reg.obter(id).importarPorLink(e.app, b.url);
 	const r = require(`${__hooks}/lib/ofertas.js`).gravar(e.app, dados, { origem: 'link', usuario: user.id, status: 'nova' });
 	u.auditar(e.app, user.id, 'oferta.importar', dados.titulo.slice(0, 120), r.rec.id);
@@ -1015,7 +1016,7 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 routerAdd('GET', '/api/app/segredos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), gemini_key: !!u.segredo(e.app, 'gemini_key'), openai_key: !!u.segredo(e.app, 'openai_key'), openrouter_key: !!u.segredo(e.app, 'openrouter_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret') });
+	return e.json(200, { shopee_secret: !!u.segredo(e.app, 'shopee_secret'), ntfy_token: !!u.segredo(e.app, 'ntfy_token'), ia_key: !!u.segredo(e.app, 'ia_key'), gemini_key: !!u.segredo(e.app, 'gemini_key'), openai_key: !!u.segredo(e.app, 'openai_key'), openrouter_key: !!u.segredo(e.app, 'openrouter_key'), ml_client_secret: !!u.segredo(e.app, 'ml_client_secret'), amazon_secret: !!u.segredo(e.app, 'amazon_secret') });
 });
 
 routerAdd('POST', '/api/app/segredos', (e) => {
@@ -1041,6 +1042,10 @@ routerAdd('POST', '/api/app/segredos', (e) => {
 	if (b.openai_key !== undefined) {
 		u.salvarSegredo(e.app, 'openai_key', String(b.openai_key || '').trim());
 		u.auditar(e.app, user.id, 'config.segredo', 'Chave da OpenAI (ChatGPT) ' + (b.openai_key ? 'alterada' : 'removida'), '');
+	}
+	if (b.amazon_secret !== undefined) {
+		u.salvarSegredo(e.app, 'amazon_secret', String(b.amazon_secret || '').trim());
+		u.auditar(e.app, user.id, 'config.segredo', 'Secret da Creators API da Amazon ' + (b.amazon_secret ? 'alterado' : 'removido'), '');
 	}
 	if (b.ml_client_secret !== undefined) {
 		u.salvarSegredo(e.app, 'ml_client_secret', String(b.ml_client_secret || '').trim());

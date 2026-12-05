@@ -47,6 +47,8 @@ const pb = spawn(
 			OPENROUTER_API_URL: 'http://127.0.0.1:8787/openrouter/api/v1',
 			ML_API_URL: 'http://127.0.0.1:8787/ml',
 			ML_AUTH_URL: 'http://127.0.0.1:8787/mlauth',
+			AMAZON_API_URL: 'http://127.0.0.1:8787/amazon',
+			AMAZON_AUTH_URL: 'http://127.0.0.1:8787/amazon/token',
 			HUB_ADMIN_EMAIL: 'dono@teste.com',
 			HUB_ADMIN_PASSWORD: 'senha-forte-123'
 		},
@@ -167,7 +169,8 @@ await passo('salva App ID (config) e Secret (rota própria, nunca volta pela API
 		gemini_key: false,
 		openai_key: false,
 		openrouter_key: false,
-		ml_client_secret: false
+		ml_client_secret: false,
+		amazon_secret: false
 	});
 	const lista = await req('GET', '/api/collections/segredos/records', null, dono);
 	assert.ok(
@@ -380,7 +383,7 @@ await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async ()
 		dono
 	);
 	assert.equal(outra.status, 400);
-	assert.match(outra.json.message, /em breve/);
+	assert.match(outra.json.message, /Configurações → Amazon/, 'Amazon sem credencial: diz onde configurar');
 });
 
 await passo(
@@ -1837,8 +1840,8 @@ await passo(
 		);
 
 		// Pix: a API só traz o preço normal; o "à vista" saiu dos modelos
-		const modelosPix = (await req('GET', '/api/collections/modelos/records?perPage=50', null, dono)).json
-			.items;
+		const modelosPix = (await req('GET', '/api/collections/modelos/records?perPage=50', null, dono))
+			.json.items;
 		assert.ok(
 			modelosPix.every((m) => !JSON.stringify(m.variacoes).includes('à vista')),
 			'modelos não chamam o preço da API de "à vista"'
@@ -3204,6 +3207,138 @@ await passo(
 			403
 		);
 		assert.equal((await req('POST', '/api/app/pesquisa', {}, ana)).status, 403);
+	}
+);
+
+await passo(
+	'Amazon: Creators API (token LwA), importa por link, busca, pesquisa, link com tag e conferência',
+	async () => {
+		const ctl = (x) =>
+			fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(x) });
+		await ctl({ amazon: [], amazonTokens: 0, amazonInvalido: false, amazonPreco: 89.9 });
+		const sem = await req('POST', '/api/app/plataformas/amazon/testar', {}, dono);
+		assert.equal(sem.status, 400);
+		assert.match(sem.json.message, /Credential ID/);
+
+		const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json
+			.items[0];
+		assert.equal(cfg.amazon_versao, '3.1', 'versão padrão (Américas)');
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ amazon_credential_id: 'amzn-cred', amazon_tag: 'loja-20' },
+			dono
+		);
+		await req('POST', '/api/app/segredos', { amazon_secret: 'errado' }, dono);
+		const ruim = await req('POST', '/api/app/plataformas/amazon/testar', {}, dono);
+		assert.equal(ruim.status, 400);
+		assert.match(ruim.json.message, /recusou a credencial/);
+		await req('POST', '/api/app/segredos', { amazon_secret: 'amzn-segredo' }, dono);
+		const pl = await req('GET', '/api/app/plataformas', null, dono);
+		assert.equal(pl.json.find((x) => x.id === 'amazon').configurada, true);
+		const ok = await req('POST', '/api/app/plataformas/amazon/testar', {}, dono);
+		assert.equal(ok.status, 200, ok.txt);
+		assert.match(ok.json.exemplo, /Fone Bluetooth Amazon Basics/);
+
+		// importa por link: ASIN do /dp/, preço da oferta vencedora (buy box), desconto e fim da oferta relâmpago
+		const imp = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{
+				url: 'https://www.amazon.com.br/Echo-Dot-5a-gera%C3%A7%C3%A3o/dp/B0ECHODOT1/ref=sr_1_1?tag=outro-20'
+			},
+			dono
+		);
+		assert.equal(imp.status, 200, imp.txt);
+		const of = (await req('GET', `/api/collections/ofertas/records/${imp.json.id}`, null, dono))
+			.json;
+		assert.equal(of.plataforma, 'amazon');
+		assert.equal(of.item_id, 'B0ECHODOT1');
+		assert.equal(of.preco, 89.9, 'preço do vendedor da buy box, não do outro');
+		assert.equal(of.preco_de, 399);
+		assert.equal(Math.round(of.desconto), 77);
+		assert.equal(of.avaliacao, 4.6);
+		assert.equal(of.loja, 'Amazon.com.br');
+		assert.equal(of.loja_oficial, true, 'vendido pela Amazon');
+		assert.ok(of.oferta_fim.startsWith('2099'), 'fim da oferta relâmpago');
+		let est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		const chamada = est.amazon.find((x) => x.url.endsWith('/getItems'));
+		assert.equal(chamada.mp, 'www.amazon.com.br');
+		assert.deepEqual(chamada.body.itemIds, ['B0ECHODOT1']);
+		assert.ok(chamada.body.resources.includes('offersV2.listings.price'));
+		assert.equal(est.amazonTokens, 2, 'um token recusado + um aceito; depois reaproveita o token');
+
+		// busca manual (só com palavra; item sem oferta fica de fora)
+		const bus = await req(
+			'POST',
+			'/api/app/ofertas/buscar',
+			{ plataforma: 'amazon', palavra: 'fone', desconto_min: 0, comissao_min: 0, minimo: 2 },
+			dono
+		);
+		assert.equal(bus.status, 200, bus.txt);
+		assert.equal(bus.json.novas + bus.json.atualizadas + bus.json.ignoradas, 2, bus.txt);
+		est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		const sb = est.amazon.filter((x) => x.url.endsWith('/searchItems')).pop();
+		assert.equal(sb.body.keywords, 'fone');
+		assert.equal(sb.body.itemCount, 10);
+		assert.equal(sb.body.partnerTag, 'loja-20');
+
+		// pesquisa avançada: Amazon na mesma tabela, sem comissão (null)
+		const pq = await req(
+			'POST',
+			'/api/app/pesquisa',
+			{ lojas: ['amazon'], palavra: 'cafeteira', comissao_min: 50 },
+			dono
+		);
+		assert.equal(pq.status, 200, pq.txt);
+		const caf = pq.json.itens.find((o) => o.item_id === 'B0AMZCAFE2');
+		assert.ok(caf, 'comissão mínima não barra quem não informa comissão');
+		assert.equal(caf.comissao_taxa, null);
+		const semPalavra = await req('POST', '/api/app/pesquisa', { lojas: ['amazon'] }, dono);
+		assert.match(semPalavra.json.avisos.join(' '), /palavra-chave/);
+
+		// link de afiliado: /dp/ASIN?tag=… (troca a tag de outra pessoa)
+		const ag = await req(
+			'POST',
+			'/api/app/posts/agendar',
+			{ oferta: imp.json.id, grupos: [grupoVip.id], quando: '2099-03-01T12:00:00Z', forcar: true },
+			dono
+		);
+		assert.equal(ag.status, 200, ag.txt);
+		const link = (
+			await req(
+				'GET',
+				'/api/collections/links/records?filter=' + encodeURIComponent(`oferta="${imp.json.id}"`),
+				null,
+				dono
+			)
+		).json.items[0];
+		assert.equal(link.destino, 'https://www.amazon.com.br/dp/B0ECHODOT1?tag=loja-20');
+		await req('POST', `/api/app/posts/${ag.json.criados[0].id}/acao`, { acao: 'cancelar' }, dono);
+
+		// atualizar: preço novo; produto que saiu da Amazon → erro claro
+		await ctl({ amazonPreco: 79.9 });
+		const at = await req('POST', `/api/app/ofertas/${imp.json.id}/atualizar`, {}, dono);
+		assert.equal(at.status, 200, at.txt);
+		assert.equal(
+			(await req('GET', `/api/collections/ofertas/records/${imp.json.id}`, null, dono)).json.preco,
+			79.9
+		);
+		const sumiu = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{ url: 'https://www.amazon.com.br/dp/B0SUMIU000' },
+			dono
+		);
+		assert.equal(sumiu.status, 400);
+		assert.match(sumiu.json.message, /sem oferta|indisponível/);
+
+		// conta sem acesso à API (sem vendas qualificadas): mensagem explica
+		await ctl({ amazonInvalido: true });
+		const inv = await req('POST', '/api/app/plataformas/amazon/testar', {}, dono);
+		assert.equal(inv.status, 400);
+		assert.match(inv.json.message, /vendas qualificadas/);
+		await ctl({ amazonInvalido: false });
 	}
 );
 

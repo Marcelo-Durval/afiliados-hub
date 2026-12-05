@@ -540,6 +540,96 @@ export function iniciar() {
 					usage: { input_tokens: 500, output_tokens: 80 }
 				});
 			}
+			// Amazon Creators API falsa: token (Login with Amazon, JSON) + catálogo
+			if (req.url === '/amazon/token') {
+				const b = JSON.parse(corpo || '{}');
+				estado.amazonTokens = (estado.amazonTokens || 0) + 1;
+				if (b.client_id !== 'amzn-cred' || b.client_secret !== 'amzn-segredo')
+					return json(res, 400, {
+						error: 'invalid_client',
+						error_description: 'Client authentication failed'
+					});
+				if (b.grant_type !== 'client_credentials' || b.scope !== 'creatorsapi::default')
+					return json(res, 400, { error: 'invalid_scope' });
+				return json(res, 200, {
+					access_token: 'amzn-token',
+					token_type: 'bearer',
+					expires_in: 3600
+				});
+			}
+			if (req.url.startsWith('/amazon/catalog/v1/')) {
+				const b = JSON.parse(corpo || '{}');
+				estado.amazon = estado.amazon || [];
+				estado.amazon.push({ url: req.url, body: b, mp: req.headers['x-marketplace'] });
+				if (req.headers.authorization !== 'Bearer amzn-token')
+					return json(res, 401, { type: 'UnauthorizedException', message: 'expired token' });
+				if (req.headers['x-marketplace'] !== 'www.amazon.com.br' || b.partnerTag !== 'loja-20')
+					return json(res, 400, { type: 'ValidationException', message: 'partnerTag inválida' });
+				if (estado.amazonInvalido)
+					return json(res, 403, {
+						type: 'AccessDeniedException',
+						reason: 'InvalidAssociate',
+						message: 'not eligible'
+					});
+				const item = (asin, titulo, preco, de, extra = {}) => ({
+					asin,
+					detailPageURL: `https://www.amazon.com.br/dp/${asin}?tag=loja-20`,
+					itemInfo: { title: { displayValue: titulo } },
+					images: {
+						primary: { large: { url: `https://m.media-amazon.com/images/I/${asin}.jpg` } }
+					},
+					customerReviews: { count: 900, starRating: { value: 4.6 } },
+					offersV2: {
+						listings: [
+							{
+								isBuyBoxWinner: false,
+								merchantInfo: { name: 'Outra Loja' },
+								price: { money: { amount: preco + 50 } }
+							},
+							{
+								isBuyBoxWinner: true,
+								merchantInfo: { name: 'Amazon.com.br' },
+								price: {
+									money: { amount: preco, currency: 'BRL' },
+									savingBasis: { money: { amount: de, currency: 'BRL' } },
+									savings: { percentage: Math.round((1 - preco / de) * 100) }
+								},
+								...extra
+							}
+						]
+					}
+				});
+				if (req.url === '/amazon/catalog/v1/searchItems') {
+					if (!b.keywords)
+						return json(res, 400, { type: 'ValidationException', message: 'keywords' });
+					return json(res, 200, {
+						searchResult: {
+							totalResultCount: 3,
+							items: [
+								item('B0AMZFONE1', 'Fone Bluetooth Amazon Basics', 99.9, 199.9),
+								item('B0AMZCAFE2', 'Cafeteira Expresso 20 bar', 449, 499),
+								{ asin: 'B0SEMOFERT', itemInfo: { title: { displayValue: 'Sem oferta' } } }
+							]
+						}
+					});
+				}
+				if (req.url === '/amazon/catalog/v1/getItems') {
+					const asin = (b.itemIds || [])[0];
+					if (asin === 'B0SUMIU000')
+						return json(res, 404, { type: 'ResourceNotFoundException', message: 'not found' });
+					const preco = estado.amazonPreco || 89.9;
+					return json(res, 200, {
+						itemsResult: {
+							items: [
+								item(asin, 'Echo Dot 5ª geração', preco, 399, {
+									dealDetails: { endTime: '2099-01-01T00:00:00Z', badge: 'Oferta relâmpago' }
+								})
+							]
+						}
+					});
+				}
+				return json(res, 404, {});
+			}
 			// OpenRouter falso (chat/completions no formato da OpenAI + lista pública de modelos)
 			if (req.url.startsWith('/openrouter/api/v1/')) {
 				if (req.url === '/openrouter/api/v1/models') {

@@ -109,6 +109,43 @@ function mercadolivre(metodo, caminho) {
 	return { status: 404, json: { message: 'demo' } };
 }
 
+const PRODUTOS_AMZ = [
+	['B0DEMOAMZ1', 'Echo Dot 5ª geração Smart Speaker com Alexa', 379.05, 499],
+	['B0DEMOAMZ2', 'Kindle 16 GB com iluminação embutida', 474.05, 599],
+	['B0DEMOAMZ3', 'Air Fryer 4L Antiaderente 1500W', 299.9, 449.9],
+	['B0DEMOAMZ4', 'Garrafa Térmica Inox 1L Mantém 24h', 89.9, 139.9]
+];
+function itemAmz(p) {
+	const queda = 1 - (new Date().getMinutes() % 4) * 0.02;
+	const preco = Math.round(p[2] * queda * 100) / 100;
+	return {
+		asin: p[0],
+		detailPageURL: `https://www.amazon.com.br/dp/${p[0]}?tag=demo-20`,
+		itemInfo: { title: { displayValue: p[1] }, byLineInfo: { brand: { displayValue: 'Marca Demo' } } },
+		images: { primary: { large: { url: `https://placehold.co/600x600/png?text=${encodeURIComponent(p[1].split(' ')[0])}`, width: 500, height: 500 } } },
+		customerReviews: { count: 1200, starRating: { value: 4.7 } },
+		offersV2: {
+			listings: [
+				{
+					isBuyBoxWinner: true,
+					merchantInfo: { name: 'Amazon.com.br' },
+					price: { money: { amount: preco, currency: 'BRL' }, savingBasis: { money: { amount: p[3], currency: 'BRL' } }, savings: { percentage: Math.round((1 - preco / p[3]) * 100) } }
+				}
+			]
+		}
+	};
+}
+/** Creators API falsa (modo demonstração). */
+function amazon(operacao, corpo) {
+	if (operacao === 'searchItems') return { json: { searchResult: { totalResultCount: PRODUTOS_AMZ.length, items: PRODUTOS_AMZ.map(itemAmz) } } };
+	if (operacao === 'getItems') {
+		const asin = ((corpo && corpo.itemIds) || [])[0] || 'B0DEMOAMZ1';
+		const p = PRODUTOS_AMZ.find((x) => x[0] === asin) || [asin, 'Produto de demonstração da Amazon', 99.9, 149.9];
+		return { json: { itemsResult: { items: [itemAmz(p)] } } };
+	}
+	return { naoEncontrado: true, json: {} };
+}
+
 function waha(metodo, caminho) {
 	if (/\/api\/sessions\/[^/]+$/.test(caminho) && metodo === 'GET') {
 		return { status: 200, json: { name: 'default', status: 'WORKING', me: { id: '5500000000000@c.us', pushName: 'Demonstração' } } };
@@ -275,4 +312,4 @@ function popular(app) {
 	return true;
 }
 
-module.exports = { ativo, shopee, waha, mercadolivre, popular };
+module.exports = { ativo, shopee, waha, mercadolivre, amazon, popular };

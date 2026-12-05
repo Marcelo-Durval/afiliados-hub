@@ -78,7 +78,7 @@
 				titulo: 'Conectar uma loja',
 				feito: plataformas.some((p) => p.configurada),
 				href: '/configuracoes?aba=lojas',
-				dica: 'Shopee (Open API de afiliados) e/ou Mercado Livre'
+				dica: 'Shopee (Open API de afiliados), Mercado Livre e/ou Amazon'
 			},
 			{
 				titulo: 'Endereço dos links curtos',
@@ -207,8 +207,8 @@
 		<span class="text-[13.5px] text-fg-muted">
 			<b class="text-fg">Nenhuma loja configurada.</b>
 			{ehDono()
-				? 'Conecte a Shopee ou o Mercado Livre em Configurações → Lojas.'
-				: 'Peça ao dono para conectar a Shopee ou o Mercado Livre.'}
+				? 'Conecte a Shopee, o Mercado Livre ou a Amazon em Configurações → Lojas.'
+				: 'Peça ao dono para conectar a Shopee, o Mercado Livre ou a Amazon.'}
 		</span>
 	</a>
 {/if}

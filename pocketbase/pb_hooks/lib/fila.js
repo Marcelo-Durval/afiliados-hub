@@ -282,10 +282,11 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 	const fim = u.lerData(oferta, 'oferta_fim');
 	if (fim && fim.getTime() < Date.now()) return { ok: false, motivo: 'A promoção já terminou — não enviado.' };
 	const plataforma = oferta.getString('plataforma');
-	const nomePlat = plataforma === 'mercadolivre' ? 'do Mercado Livre' : 'da Shopee';
+	const nomePlat = plataforma === 'mercadolivre' ? 'do Mercado Livre' : plataforma === 'amazon' ? 'da Amazon' : 'da Shopee';
 	if (plataforma === 'shopee' && (!cfg.getString('shopee_app_id') || !u.segredo(app, 'shopee_secret'))) return { ok: true };
 	if (plataforma === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) return { ok: true };
-	if (plataforma !== 'shopee' && plataforma !== 'mercadolivre') return { ok: true };
+	if (plataforma === 'amazon' && !require(`${__hooks}/lib/plataformas/amazon.js`).configurada(app)) return { ok: true };
+	if (plataforma !== 'shopee' && plataforma !== 'mercadolivre' && plataforma !== 'amazon') return { ok: true };
 	// referência: o preço que está escrito no post (ou o da oferta, em posts antigos)
 	const precoAntes = p.getFloat('preco_texto') || oferta.getFloat('preco');
 	if (!cache[ofertaId]) {

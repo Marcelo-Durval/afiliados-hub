@@ -112,7 +112,7 @@ function estoque(app, canal, p, jaUsadas) {
 	const out = [];
 	for (const o of lista) {
 		if (noCanal[o.id] || jaUsadas[o.id + ':' + canal.id]) continue;
-		if (o.getString('plataforma') !== 'mercadolivre' && o.getFloat('comissao_taxa') < p.comissaoMin) continue;
+		if (o.getString('plataforma') === 'shopee' && o.getFloat('comissao_taxa') < p.comissaoMin) continue;
 		const fim = U.lerData(o, 'oferta_fim');
 		if (fim && fim.getTime() < agora + 3600000) continue; // promoção acabando/acabada
 		out.push(o);
@@ -133,7 +133,7 @@ function estoque(app, canal, p, jaUsadas) {
 }
 
 function resumoOferta(o) {
-	const ml = o.getString('plataforma') === 'mercadolivre';
+	const ml = o.getString('plataforma') !== 'shopee'; // ML e Amazon não informam comissão/vendas
 	return {
 		id: o.id,
 		titulo: o.getString('titulo').slice(0, 90),
@@ -434,6 +434,7 @@ function buscarNasLojas(app, cfg, buscas, simular, log) {
 	const lojas = [];
 	if (cfg.getString('shopee_app_id') && U.segredo(app, 'shopee_secret')) lojas.push('shopee');
 	if (cfg.getBool('busca_ml') && require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) lojas.push('mercadolivre');
+	if (cfg.getBool('busca_amazon') && require(`${__hooks}/lib/plataformas/amazon.js`).configurada(app)) lojas.push('amazon');
 	if (!lojas.length && require(`${__hooks}/lib/demo.js`).ativo()) lojas.push('shopee');
 	const p = parametros(cfg);
 	const filtros = ofertas.filtrosDaConfig(cfg, { descontoMin: Math.max(p.descontoMin, cfg.getFloat('busca_desconto_min')), comissaoMin: Math.max(p.comissaoMin, cfg.getFloat('busca_comissao_min')) });
@@ -456,7 +457,7 @@ function buscarNasLojas(app, cfg, buscas, simular, log) {
 				}
 				sleep(400);
 			} catch (err) {
-				r.erros.push(`${loja === 'mercadolivre' ? 'ML ' : ''}"${b.palavra}": ${String((err && err.message) || err).slice(0, 120)}`);
+				r.erros.push(`${loja === 'mercadolivre' ? 'ML ' : loja === 'amazon' ? 'Amazon ' : ''}"${b.palavra}": ${String((err && err.message) || err).slice(0, 120)}`);
 			}
 		}
 	}
