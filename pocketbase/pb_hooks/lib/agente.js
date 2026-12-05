@@ -518,17 +518,14 @@ function tick(app) {
 		else if (new Date().getMinutes() % 15 === 3 && Date.now() - ultima.getTime() > 45 * 60000 && urgente(app, p)) gatilho = 'urgente';
 		if (!gatilho) return null;
 	}
-	cfg.set('agente_rodando', U.dataPB(new Date()));
-	cfg.set('agente_pedido', '');
-	cfg.set('agente_pedido_modo', '');
-	app.save(cfg);
+	U.gravarConfig(app, { agente_rodando: U.dataPB(new Date()), agente_pedido: '', agente_pedido_modo: '' });
 	try {
 		return executar(app, gatilho, modo);
 	} finally {
-		const c = U.config(app);
-		c.set('agente_rodando', '');
-		if (gatilho !== 'manual' || modo !== 'simular') c.set('agente_ultima', U.dataPB(new Date()));
-		app.save(c);
+		// só os campos da trava: um "Rodar agora" feito durante a execução não se perde
+		const fim = { agente_rodando: '' };
+		if (gatilho !== 'manual' || modo !== 'simular') fim.agente_ultima = U.dataPB(new Date());
+		U.gravarConfig(app, fim);
 	}
 }
 

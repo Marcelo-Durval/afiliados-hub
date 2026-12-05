@@ -11,6 +11,22 @@ function config(app) {
 	return recs[0];
 }
 
+/**
+ * Grava só alguns campos da configuração (UPDATE direto), sem regravar o registro inteiro.
+ * Evita perder o que outra requisição gravou no meio do caminho (ex.: pedido do agente
+ * feito enquanto a execução anterior termina). Só para campos texto/data/bool simples.
+ */
+function gravarConfig(app, campos) {
+	const id = config(app).id;
+	const nomes = Object.keys(campos);
+	const params = { id: id };
+	const sets = nomes.map((n, i) => {
+		params['v' + i] = campos[n];
+		return '[[' + n + ']] = {:v' + i + '}';
+	});
+	app.db().newQuery('UPDATE configuracoes SET ' + sets.join(', ') + ' WHERE id = {:id}').bind(params).execute();
+}
+
 function segredo(app, chave) {
 	try {
 		return app.findFirstRecordByFilter('segredos', 'chave = {:c}', { c: chave }).getString('valor');
@@ -121,6 +137,7 @@ function sessaoPedida(e) {
 module.exports = {
 	sessaoPedida,
 	config,
+	gravarConfig,
 	segredo,
 	salvarSegredo,
 	auditar,

@@ -23,10 +23,7 @@ routerAdd('POST', '/api/app/agente/rodar', (e) => {
 	const user = u.exigir(e, ['dono', 'editor']);
 	require(`${__hooks}/lib/plano.js`).exigirRecurso('agente', 'O agente de IA');
 	const modo = u.corpo(e).modo === 'simular' ? 'simular' : 'executar';
-	const cfg = u.config(e.app);
-	cfg.set('agente_pedido', u.dataPB(new Date()));
-	cfg.set('agente_pedido_modo', modo);
-	e.app.save(cfg);
+	u.gravarConfig(e.app, { agente_pedido: u.dataPB(new Date()), agente_pedido_modo: modo });
 	u.auditar(e.app, user.id, 'agente.rodar', modo === 'simular' ? 'Pediu uma simulação do agente' : 'Pediu uma execução do agente', '');
 	return e.json(200, { ok: true, modo });
 });
