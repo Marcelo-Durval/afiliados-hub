@@ -978,6 +978,47 @@ await passo(
 	}
 );
 
+await passo('produto sem desconto: "Por {preco} ({desconto} OFF)" mostra o preço', async () => {
+	const antes = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono)).json;
+	const m = await req(
+		'POST',
+		'/api/collections/modelos/records',
+		{
+			nome: 'Modelo do cliente',
+			variacoes: [
+				'🔥 *{titulo}*\n\n~De {preco_de}~\n💰 *Por {preco}* ({desconto} OFF)\n\n🛒 Compre aqui: {link}'
+			]
+		},
+		dono
+	);
+	assert.equal(m.status, 200, m.txt);
+	await req(
+		'PATCH',
+		`/api/collections/ofertas/records/${ofertaId}`,
+		{ preco_de: 0, desconto: 0 },
+		dono
+	);
+	try {
+		const r = await req(
+			'POST',
+			'/api/app/posts/previa',
+			{ oferta: ofertaId, modelo: m.json.id },
+			dono
+		);
+		assert.equal(r.status, 200, r.txt);
+		assert.match(r.json.texto, /💰 \*Por R\$ [\d.,]+\*\n/, r.json.texto);
+		assert.doesNotMatch(r.json.texto, /OFF|~De/);
+	} finally {
+		await req(
+			'PATCH',
+			`/api/collections/ofertas/records/${ofertaId}`,
+			{ preco_de: antes.preco_de, desconto: antes.desconto },
+			dono
+		);
+		await req('DELETE', `/api/collections/modelos/records/${m.json.id}`, null, dono);
+	}
+});
+
 await passo(
 	'robô de prévia recebe título/foto e não conta clique; pessoa é redirecionada e conta',
 	async () => {

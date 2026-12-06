@@ -109,8 +109,23 @@ function renderizar(texto, vars) {
 			}
 			return '';
 		});
-		const r = preencher(semOpcionais, vars);
+		let r = preencher(semOpcionais, vars);
+		// linha de preço não some por causa de um detalhe vazio entre parênteses:
+		// "Por {preco} ({desconto} OFF)" sem desconto vira "Por R$ 44,90"
+		if (r.vazio && vars.preco && /\{(preco|preco_pix|pagamento)\}/.test(semOpcionais)) {
+			const semParenteses = semOpcionais.replace(/\s*\([^()]*\{[a-z_]+\}[^()]*\)/g, (grupo) => (preencher(grupo, vars).vazio ? '' : grupo));
+			const r2 = preencher(semParenteses, vars);
+			if (!r2.vazio) r = r2;
+		}
 		if (!r.vazio && !(linha.trim() && !r.texto.trim())) saida.push(r.texto);
+	}
+	// o modelo fala de preço, mas ele sumiu do texto (linha caiu): recoloca antes do link
+	const pediuPreco = /\{(preco|preco_pix|pagamento)\}/.test(String(texto || ''));
+	if (pediuPreco && vars.preco && !saida.some((l) => l.indexOf(vars.preco) >= 0 || (vars.preco_pix && l.indexOf(vars.preco_pix) >= 0))) {
+		const linhaPreco = `💰 Por *${vars.preco}*`;
+		const iLink = vars.link ? saida.findIndex((l) => l.indexOf(vars.link) >= 0) : -1;
+		if (iLink >= 0) saida.splice(iLink, 0, linhaPreco, '');
+		else saida.push('', linhaPreco);
 	}
 	// junta linhas em branco repetidas (sobram quando somem linhas do meio)
 	return saida

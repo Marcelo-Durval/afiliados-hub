@@ -59,8 +59,28 @@ export function renderizar(texto: string, vars: Record<string, string>): string 
 			}
 			return '';
 		});
-		const r = preencher(sem, vars);
+		let r = preencher(sem, vars);
+		// linha de preço não some por causa de um detalhe vazio entre parênteses (igual ao servidor)
+		if (r.vazio && vars.preco && /\{(preco|preco_pix|pagamento)\}/.test(sem)) {
+			const semParenteses = sem.replace(/\s*\([^()]*\{[a-z_]+\}[^()]*\)/g, (grupo) =>
+				preencher(grupo, vars).vazio ? '' : grupo
+			);
+			const r2 = preencher(semParenteses, vars);
+			if (!r2.vazio) r = r2;
+		}
 		if (!r.vazio && !(linha.trim() && !r.texto.trim())) saida.push(r.texto);
+	}
+	// o modelo fala de preço, mas ele sumiu do texto: recoloca antes do link (igual ao servidor)
+	const pediuPreco = /\{(preco|preco_pix|pagamento)\}/.test(String(texto || ''));
+	if (
+		pediuPreco &&
+		vars.preco &&
+		!saida.some((l) => l.includes(vars.preco) || (!!vars.preco_pix && l.includes(vars.preco_pix)))
+	) {
+		const linhaPreco = `💰 Por *${vars.preco}*`;
+		const iLink = vars.link ? saida.findIndex((l) => l.includes(vars.link)) : -1;
+		if (iLink >= 0) saida.splice(iLink, 0, linhaPreco, '');
+		else saida.push('', linhaPreco);
 	}
 	return saida
 		.join('\n')
