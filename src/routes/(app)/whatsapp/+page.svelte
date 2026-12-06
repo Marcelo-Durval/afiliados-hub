@@ -223,7 +223,11 @@
 	}
 
 	function abrirEdicao(g: any) {
-		edit = { ...g, editores: [...(g.editores || [])] };
+		edit = {
+			...g,
+			editores: [...(g.editores || [])],
+			cats: categorias.filter((c) => (c.destinos || []).includes(g.id)).map((c) => c.id)
+		};
 		editAberto = true;
 	}
 
@@ -238,8 +242,19 @@
 				editores: edit.editores,
 				ativo: edit.ativo
 			});
+			// categorias que publicam aqui: o destino mora na categoria, então ajusta cada uma que mudou
+			for (const c of categorias) {
+				const tem = (c.destinos || []).includes(edit.id);
+				const quer = edit.cats.includes(c.id);
+				if (tem === quer) continue;
+				const destinos = quer
+					? [...(c.destinos || []), edit.id]
+					: (c.destinos || []).filter((d: string) => d !== edit.id);
+				Object.assign(c, await pb.collection('categorias').update(c.id, { destinos }));
+			}
+			categorias = [...categorias];
 			editAberto = false;
-			toast('Grupo atualizado.', 'success');
+			toast(edit.tipo === 'canal' ? 'Canal atualizado.' : 'Grupo atualizado.', 'success');
 			carregarGrupos();
 		} catch (e) {
 			toast(erroMsg(e), 'error');
@@ -515,18 +530,39 @@
 	/>
 {/if}
 
-<Modal bind:open={editAberto} title="Ajustes do grupo" subtitle={edit?.nome}>
+<Modal
+	bind:open={editAberto}
+	title={edit?.tipo === 'canal' ? 'Ajustes do canal' : 'Ajustes do grupo'}
+	subtitle={edit?.nome}
+>
 	{#if edit}
 		<div class="space-y-4">
 			<label class="flex items-center gap-2 text-[13.5px]">
 				<input type="checkbox" bind:checked={edit.ativo} /> Recebe ofertas
 			</label>
-			<p class="text-[12.5px] text-fg-dim">
-				Categorias que publicam aqui: <b class="text-fg-muted">
-					{catsDe(edit.id).join(', ') || 'nenhuma'}
-				</b>. Para mudar, use
-				<a href="/categorias">Categorias</a>.
-			</p>
+			<div>
+				<span class="field-label">Categorias que publicam aqui</span>
+				{#if !categorias.length}
+					<p class="text-[13px] text-fg-dim">
+						Nenhuma categoria ainda. <a href="/categorias">Criar categorias</a>
+					</p>
+				{:else}
+					<div class="flex flex-wrap gap-1.5">
+						{#each categorias as c (c.id)}
+							<label class="chip {edit.cats.includes(c.id) ? 'on' : ''}">
+								<input type="checkbox" class="sr-only" value={c.id} bind:group={edit.cats} />
+								<span class="h-2 w-2 rounded-full" style="background: {c.cor || 'var(--fg-dim)'}"
+								></span>
+								{c.nome}
+							</label>
+						{/each}
+					</div>
+					<p class="field-hint">
+						As ofertas dessas categorias vão para cá. Palavras e modelo de cada categoria ficam em
+						<a href="/categorias">Categorias</a>.
+					</p>
+				{/if}
+			</div>
 			<div class="grid grid-cols-2 gap-3">
 				<Field label="Modelo de post">
 					<select class="input" bind:value={edit.modelo}>
