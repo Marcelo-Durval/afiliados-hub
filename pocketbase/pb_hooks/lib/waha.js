@@ -296,7 +296,26 @@ function canalPorConvite(app, entrada) {
  * título e descrição embaixo). preview: { url, titulo, descricao, imagem }.
  * `url` precisa aparecer no texto. Motores GOWS/NOWEB (WAHA Core).
  */
-function enviarPreviaGrande(app, chatId, texto, preview, nomeSessao) {
+function imagemLeve(url) {
+	// a Shopee entrega a mesma foto reduzida (640 px, ~4x mais leve): o WAHA baixa e sobe mais rápido,
+	// e falha menos ao gerar a foto grande da prévia
+	const s = String(url || '');
+	if (/^https:\/\/(cf\.shopee\.com\.br|down-[a-z]+\.img\.susercontent\.com)\/file\/[A-Za-z0-9_-]+$/.test(s)) return s + '@resize_w640_nl';
+	return s;
+}
+
+/** A resposta do WAHA traz a mensagem com só a miniatura pequena (sem a foto grande)? */
+function previaSemFotoGrande(j) {
+	let s = '';
+	try {
+		s = JSON.stringify(j || {}).toLowerCase();
+	} catch (_) {
+		return false;
+	}
+	return s.indexOf('jpegthumbnail') >= 0 && s.indexOf('thumbnaildirectpath') < 0;
+}
+
+function enviarPreviaGrande(app, chatId, texto, preview, nomeSessao, info) {
 	const corpo = {
 		session: nomeSessao || sessao(app),
 		chatId: chatId,
@@ -304,9 +323,10 @@ function enviarPreviaGrande(app, chatId, texto, preview, nomeSessao) {
 		linkPreviewHighQuality: true,
 		preview: { url: preview.url, title: preview.titulo || '', description: preview.descricao || '' }
 	};
-	if (preview.imagem) corpo.preview.image = { url: preview.imagem };
+	if (preview.imagem) corpo.preview.image = { url: imagemLeve(preview.imagem) };
 	const r = enviarComConfirmacao('/api/send/link-custom-preview', corpo, 'Falha ao enviar a prévia grande');
 	const j = r.json || {};
+	if (info) info.semFotoGrande = previaSemFotoGrande(j);
 	return idDe(j.id) || idDe(j.key && j.key.id) || '';
 }
 
@@ -400,4 +420,4 @@ function sessaoReserva(app) {
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { jaEnviada, codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { imagemLeve, previaSemFotoGrande, jaEnviada, codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

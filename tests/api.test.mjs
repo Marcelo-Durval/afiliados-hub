@@ -1280,7 +1280,8 @@ await passo(
 		const auto = (
 			await req(
 				'GET',
-				'/api/collections/posts/records?filter=' + encodeURIComponent(`oferta="${panela.id}"`),
+				'/api/collections/posts/records?filter=' +
+					encodeURIComponent(`oferta="${panela.id}" && criado_por=""`),
 				null,
 				dono
 			)
@@ -2416,6 +2417,27 @@ await passo(
 		assert.match(lg.previa.image.url, /fone\.jpg/);
 		assert.match(lg.previa.description, /^Por R\$ /);
 		assert.ok(lg.text.includes(lg.previa.url), 'o link da prévia está no texto');
+		assert.equal(p.erro, '', 'saiu com a foto grande: sem aviso');
+		// o WhatsApp devolve a mensagem só com a miniatura pequena: fica registrado no post
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ previaSemHQ: 1 })
+		});
+		const g2 = (
+			await req(
+				'POST',
+				'/api/app/posts/agendar',
+				{ oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true },
+				dono
+			)
+		).json.criados[0];
+		for (let i = 0; i < 100; i++) {
+			p = (await req('GET', `/api/collections/posts/records/${g2.id}`, null, dono)).json;
+			if (p.status === 'enviado' || p.status === 'erro') break;
+			await new Promise((r) => setTimeout(r, 1000));
+		}
+		assert.equal(p.status, 'enviado', p.erro);
+		assert.match(p.erro, /foto pequena/);
 		await req(
 			'PATCH',
 			`/api/collections/configuracoes/records/${cfg.id}`,

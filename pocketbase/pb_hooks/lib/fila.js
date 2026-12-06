@@ -751,6 +751,7 @@ function despacharAgora(app, u) {
 				ofertaEnvio = app.findRecordById('ofertas', p.getString('oferta'));
 			} catch (_) {}
 			let foto = '';
+			const infoPrevia = {};
 			if (formato === 'imagem' && textoPost.length <= 1000 && ofertaEnvio) foto = ofertaEnvio.getString('imagem_url');
 			const urlNoTexto = (/https?:\/\/[^\s*_~]+/.exec(textoPost) || [''])[0];
 			if (formato === 'link_grande' && urlNoTexto && ofertaEnvio) {
@@ -761,7 +762,7 @@ function despacharAgora(app, u) {
 					if (ofertaEnvio.getFloat('desconto') > 0) desc += ` (${Math.round(ofertaEnvio.getFloat('desconto'))}% OFF)`;
 				}
 				try {
-					msgId = waha.enviarPreviaGrande(app, chat, textoPost, { url: urlNoTexto, titulo: ofertaEnvio.getString('titulo'), descricao: desc, imagem: ofertaEnvio.getString('imagem_url') }, sessaoEnvio);
+					msgId = waha.enviarPreviaGrande(app, chat, textoPost, { url: urlNoTexto, titulo: ofertaEnvio.getString('titulo'), descricao: desc, imagem: ofertaEnvio.getString('imagem_url') }, sessaoEnvio, infoPrevia);
 				} catch (errPrevia) {
 					console.log('[despacho] prévia grande falhou:', errPrevia);
 					msgId = reserva(errPrevia, textoSeguro);
@@ -784,7 +785,14 @@ function despacharAgora(app, u) {
 			p.set('status', 'enviado');
 			p.set('enviado_em', u.dataPB(new Date()));
 			p.set('waha_msg_id', msgId);
-			p.set('erro', semConfirmacao ? 'O WhatsApp não confirmou o envio a tempo; não reenviado para não repetir. Confira no canal.' : '');
+			p.set(
+				'erro',
+				semConfirmacao
+					? 'O WhatsApp não confirmou o envio a tempo; não reenviado para não repetir. Confira no canal.'
+					: infoPrevia.semFotoGrande
+						? 'Saiu, mas o WhatsApp não gerou a foto grande da prévia (ficou com a foto pequena).'
+						: ''
+			);
 			app.save(p);
 			try {
 				const of = app.findRecordById('ofertas', p.getString('oferta'));

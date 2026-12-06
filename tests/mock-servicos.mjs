@@ -352,8 +352,18 @@ function waha(req, res, corpo) {
 			estado.previaSaiComErro--;
 			return json(res, 500, { message: 'timeout baixando a imagem' });
 		}
+		// como o WhatsApp às vezes faz: a mensagem sai só com a miniatura pequena
+		const semHQ = estado.previaSemHQ > 0;
+		if (semHQ) estado.previaSemHQ--;
 		return json(res, 201, {
-			id: { _serialized: 'true_' + b.chatId + '_LNK' + estado.enviados.length }
+			id: { _serialized: 'true_' + b.chatId + '_LNK' + estado.enviados.length },
+			_data: {
+				Message: {
+					extendedTextMessage: semHQ
+						? { text: b.text, JPEGThumbnail: 'AAAA' }
+						: { text: b.text, JPEGThumbnail: 'AAAA', thumbnailDirectPath: '/o1/v/t62' }
+				}
+			}
 		});
 	}
 	if (url === '/api/sendImage') {
