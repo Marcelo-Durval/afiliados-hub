@@ -638,6 +638,34 @@ function despachar(app) {
 			}
 			let msgId = '';
 			const textoPost = p.getString('texto');
+			const inicioEnvio = Math.floor(Date.now() / 1000);
+			let semConfirmacao = false;
+			/**
+			 * Formato principal falhou: só tenta outro formato se teve certeza de que não saiu.
+			 * Sem resposta / erro 5xx do WAHA ("incerto"): confere no chat; se achou ou não deu
+			 * para conferir, considera enviado (melhor do que a mesma oferta duas vezes).
+			 */
+			const reserva = (err, tentarOutro) => {
+				if (err && err.incerto) {
+					const achou = waha.jaEnviada(app, chat, textoPost, sessaoEnvio, inicioEnvio);
+					if (achou !== false) {
+						semConfirmacao = achou === null;
+						console.log('[despacho] envio sem resposta, mas', achou ? 'a mensagem está no chat' : 'não deu para conferir', '— não reenvia');
+						return '';
+					}
+				}
+				return tentarOutro();
+			};
+			// texto simples; se ficar sem resposta, também confere antes de cair na nova tentativa
+			const textoSeguro = () => {
+				try {
+					return waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+				} catch (errTexto) {
+					return reserva(errTexto, () => {
+						throw errTexto;
+					});
+				}
+			};
 			const formato = cfg.getString('envio_formato') || 'link_grande';
 			let ofertaEnvio = null;
 			try {
@@ -656,26 +684,27 @@ function despachar(app) {
 				try {
 					msgId = waha.enviarPreviaGrande(app, chat, textoPost, { url: urlNoTexto, titulo: ofertaEnvio.getString('titulo'), descricao: desc, imagem: ofertaEnvio.getString('imagem_url') }, sessaoEnvio);
 				} catch (errPrevia) {
-					console.log('[despacho] prévia grande recusada, enviando texto:', errPrevia);
-					msgId = waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+					console.log('[despacho] prévia grande falhou:', errPrevia);
+					msgId = reserva(errPrevia, textoSeguro);
 				}
 			} else if (foto) {
 				// foto grande com o texto na legenda; se o WhatsApp recusar a imagem, cai para texto com prévia
 				try {
 					msgId = waha.enviarImagem(app, chat, foto, textoPost, sessaoEnvio);
 				} catch (errFoto) {
-					console.log('[despacho] imagem recusada, enviando texto:', errFoto);
-					msgId = waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+					console.log('[despacho] imagem falhou:', errFoto);
+					msgId = reserva(errFoto, textoSeguro);
 				}
 			} else {
-				msgId = waha.enviarTexto(app, chat, textoPost, sessaoEnvio);
+				// sem formato alternativo: se não saiu, cai no tratamento de erro (nova tentativa em 5 min)
+				msgId = textoSeguro();
 			}
 			if (!canal) waha.digitando(app, chat, false, sessaoEnvio);
 			p.set('sessao', sessaoEnvio);
 			p.set('status', 'enviado');
 			p.set('enviado_em', u.dataPB(new Date()));
 			p.set('waha_msg_id', msgId);
-			p.set('erro', '');
+			p.set('erro', semConfirmacao ? 'O WhatsApp não confirmou o envio a tempo; não reenviado para não repetir. Confira no canal.' : '');
 			app.save(p);
 			try {
 				const of = app.findRecordById('ofertas', p.getString('oferta'));

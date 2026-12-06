@@ -31,6 +31,8 @@
 		edita?: boolean;
 		loja?: string;
 		grupo: string;
+		/** abre fora do painel (nova aba) */
+		externo?: boolean;
 	};
 	// menu em grupos: operação do dia a dia em cima, administração embaixo
 	const NAV: Item[] = [
@@ -43,6 +45,7 @@
 		{ href: '/agente', label: 'Agente de IA', icon: 'robo', grupo: 'Automação' },
 		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios', grupo: 'Resultados' },
 		{ href: '/alertas', label: 'Alertas da vitrine', icon: 'sino', grupo: 'Resultados' },
+		{ href: '/vitrine', label: 'Abrir a vitrine', icon: 'loja', grupo: 'Resultados', externo: true },
 		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true, grupo: 'Conta' },
 		{ href: '/usuarios', label: 'Equipe', icon: 'usuarios', dono: true, grupo: 'Conta' },
 		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true, grupo: 'Conta' }
@@ -189,6 +192,8 @@
 					{/if}
 					<a
 						href={i.href}
+						target={i.externo ? '_blank' : undefined}
+						rel={i.externo ? 'noopener' : undefined}
 						onclick={() => (menuAberto = false)}
 						class="flex items-center gap-3 rounded-lg px-3 py-2 text-[13.5px] font-semibold transition {ativo(
 							i.href
@@ -198,6 +203,7 @@
 					>
 						<Icon nome={i.icon} size={17} />
 						{i.label}
+						{#if i.externo}<span class="ml-auto opacity-60"><Icon nome="externo" size={13} /></span>{/if}
 						{#if i.loja && variasLojas()}<span class="ml-auto">
 								<PlataformaBadge id={i.loja} curto />
 							</span>{/if}

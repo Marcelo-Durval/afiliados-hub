@@ -936,6 +936,49 @@ await passo(
 );
 
 await passo(
+	'WAHA demora com a foto grande (sai, mas responde erro): não manda de novo como texto (aguarda até 80 s)',
+	async () => {
+		const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json
+			.items[0];
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ envio_formato: 'link_grande' },
+			dono
+		);
+		await fetch('http://127.0.0.1:8787/_controle', {
+			method: 'POST',
+			body: JSON.stringify({ previaSaiComErro: 1 })
+		});
+		const antes = estado.enviados.length;
+		const r = await req(
+			'POST',
+			'/api/app/posts/agendar',
+			{ oferta: ofertaId, grupos: [grupoVip.id], quando: 'agora', forcar: true },
+			dono
+		);
+		assert.equal(r.status, 200, r.txt);
+		assert.equal(r.json.criados.length, 1, r.txt);
+		const id = r.json.criados[0].id;
+		let p;
+		for (let i = 0; i < 80; i++) {
+			p = (await req('GET', `/api/collections/posts/records/${id}`, null, dono)).json;
+			if (p.status !== 'agendado' && p.status !== 'enviando') break;
+			await new Promise((ok) => setTimeout(ok, 1000));
+		}
+		assert.equal(p.status, 'enviado', JSON.stringify(p));
+		assert.equal(estado.enviados.length - antes, 1, 'uma mensagem só (a com a prévia grande)');
+		assert.ok(estado.enviados.at(-1).previa, 'a que ficou é a da prévia grande');
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ envio_formato: 'previa' },
+			dono
+		);
+	}
+);
+
+await passo(
 	'robô de prévia recebe título/foto e não conta clique; pessoa é redirecionada e conta',
 	async () => {
 		const bot = await req('GET', `/r/${codigo}`, null, null, {

@@ -434,11 +434,30 @@ function textoDemo(d) {
  * Texto-base (com {campos}) para a oferta. Reaproveita o já gerado, a menos
  * que `novo` seja pedido. Conta no teto mensal só quando gera.
  */
+/**
+ * Garante o preço e o link no texto da IA, qualquer que seja o modelo: se a IA
+ * esquecer {preco}, entra uma linha "💰 Por {preco}" logo antes do link.
+ */
+function garantirCampos(texto) {
+	let t = String(texto || '');
+	if (t.indexOf('{preco}') < 0 && t.indexOf('{preco_pix}') < 0) {
+		const linha = '💰 Por *{preco}*';
+		const i = t.indexOf('{link}');
+		if (i < 0) t = `${t}\n\n${linha}`;
+		else {
+			const ini = t.lastIndexOf('\n', i) + 1; // começo da linha do link
+			t = `${t.slice(0, ini)}${linha}\n\n${t.slice(ini)}`;
+		}
+	}
+	if (t.indexOf('{link}') < 0) t = `${t}\n\n👉 {link}`;
+	return t;
+}
+
 function textoPara(app, oferta, opcoes) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const cfg = u.config(app);
 	if (!cfg.getBool('ia_ativa')) throw new BadRequestError('Texto com IA está desligado em Configurações.');
-	if (!(opcoes && opcoes.novo) && oferta.getString('texto_ia')) return { texto: oferta.getString('texto_ia'), reaproveitado: true };
+	if (!(opcoes && opcoes.novo) && oferta.getString('texto_ia')) return { texto: garantirCampos(oferta.getString('texto_ia')), reaproveitado: true };
 
 	const mes = mesAtual();
 	const uso = cfg.getString('ia_mes') === mes ? cfg.getInt('ia_uso_mes') : 0;
@@ -458,7 +477,7 @@ function textoPara(app, oferta, opcoes) {
 			'Escreva um post novo para este produto.';
 		texto = prov === 'gemini' ? chamarGemini(app, cfg, prompt) : prov === 'openai' ? chamarOpenAI(app, cfg, prompt) : prov === 'openrouter' ? chamarOpenRouter(app, cfg, prompt) : chamarClaude(app, cfg, prompt);
 	}
-	if (texto.indexOf('{link}') < 0) texto = `${texto}\n\n👉 {link}`;
+	texto = garantirCampos(texto);
 
 	const c = u.config(app);
 	c.set('ia_mes', mes);
@@ -513,4 +532,4 @@ function temChave(app) {
 module.exports = {
 	perguntar,
 	perguntarJson,
-	temChave, disponivel, textoPara, modelosGemini, modelosOpenAI, modelosOpenRouter, provedor, SISTEMA };
+	temChave, disponivel, textoPara, garantirCampos, modelosGemini, modelosOpenAI, modelosOpenRouter, provedor, SISTEMA };

@@ -624,7 +624,7 @@
 										<div class="flex min-w-0 items-center gap-2.5">
 											<Thumb
 												src={p.expand?.oferta?.imagem_url}
-												class="hidden h-9 w-9 shrink-0 rounded-md object-cover sm:block"
+												class="h-11 w-11 shrink-0 rounded-md object-cover sm:h-9 sm:w-9"
 											/>
 											<div class="min-w-0">
 												<div class="truncate font-semibold" title={p.expand?.oferta?.titulo}>

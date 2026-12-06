@@ -103,7 +103,11 @@ function enviarCodigo(app, cliente, numero, aceite) {
 
 	const codigo = $security.randomStringWithAlphabet(6, '0123456789');
 	const nome = u.config(app).getString('nome_empresa') || 'Ofertas';
-	waha.enviarTexto(app, chat, `Seu código de confirmação do *${nome}* é: *${codigo}*\n\nVale por ${CODIGO_MINUTOS} minutos. Se não foi você, ignore esta mensagem.`);
+	try {
+		waha.enviarTexto(app, chat, `Seu código de confirmação do *${nome}* é: *${codigo}*\n\nVale por ${CODIGO_MINUTOS} minutos. Se não foi você, ignore esta mensagem.`);
+	} catch (err) {
+		throw new BadRequestError(String((err && err.message) || 'Não consegui enviar o código pelo WhatsApp.'));
+	}
 
 	cliente.set('whatsapp_pendente', digitos);
 	cliente.set('whatsapp_chat_pendente', chat);

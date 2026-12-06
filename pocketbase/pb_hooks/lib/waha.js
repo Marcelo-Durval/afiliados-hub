@@ -46,6 +46,68 @@ function chamar(metodo, caminho, corpo, extraHeaders) {
 	return { status: res.statusCode, json: json };
 }
 
+/**
+ * Envio de mensagem: espera mais (foto em alta pode demorar) e, quando não dá para
+ * saber se saiu (sem resposta, tempo esgotado ou erro 5xx do WAHA), lança um erro
+ * marcado `incerto` — quem chamou confere no chat antes de tentar de novo,
+ * para não mandar a mesma oferta duas vezes.
+ */
+function enviarComConfirmacao(caminho, corpo, contexto) {
+	const demo = require(`${__hooks}/lib/demo.js`);
+	if (demo.ativo()) return demo.waha('POST', caminho);
+	const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+	const key = $os.getenv('WAHA_API_KEY');
+	if (key) headers['X-Api-Key'] = key;
+	let res;
+	try {
+		res = $http.send({ url: base() + caminho, method: 'POST', body: JSON.stringify(corpo), headers: headers, timeout: 120 });
+	} catch (err) {
+		const e = new Error(`${contexto}: sem resposta do WhatsApp (pode ter saído)`);
+		e.incerto = true;
+		throw e;
+	}
+	let json = res.json;
+	if (json == null) {
+		try {
+			json = JSON.parse(toString(res.body));
+		} catch (_) {
+			json = null;
+		}
+	}
+	const r = { status: res.statusCode, json: json };
+	if (r.status >= 500) {
+		const e = new Error(falhou(r, contexto).message + ' (pode ter saído)');
+		e.incerto = true;
+		throw e;
+	}
+	if (r.status >= 400) throw falhou(r, contexto);
+	return r;
+}
+
+/** Tira formatação e espaços para comparar textos do WhatsApp. */
+function textoComparavel(t) {
+	return String(t || '')
+		.replace(/[*_~`]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim()
+		.slice(0, 80);
+}
+
+/**
+ * A mensagem já está no chat? true = achou · false = conferiu e não está ·
+ * null = não deu para conferir. `desde` em segundos (unix).
+ */
+function jaEnviada(app, chatId, texto, nomeSessao, desde) {
+	try {
+		const lista = mensagens(app, chatId, 15, nomeSessao);
+		const alvo = textoComparavel(texto);
+		if (!alvo) return null;
+		return lista.some((m) => (!m.ts || m.ts >= desde - 120) && textoComparavel(m.texto) === alvo);
+	} catch (_) {
+		return null;
+	}
+}
+
 function falhou(r, contexto) {
 	const msg = r.json && (r.json.message || r.json.error) ? `: ${r.json.message || r.json.error}` : '';
 	return new BadRequestError(`${contexto} (WAHA HTTP ${r.status})${msg}`);
@@ -192,14 +254,17 @@ function digitando(app, chatId, ligado, nomeSessao) {
 
 /** Envia texto com prévia do link. Devolve o id da mensagem (quando o WAHA informa). */
 function enviarTexto(app, chatId, texto, nomeSessao) {
-	const r = chamar('POST', '/api/sendText', {
-		session: nomeSessao || sessao(app),
-		chatId: chatId,
-		text: texto,
-		linkPreview: true,
-		linkPreviewHighQuality: true
-	});
-	if (r.status >= 400) throw falhou(r, 'Falha ao enviar');
+	const r = enviarComConfirmacao(
+		'/api/sendText',
+		{
+			session: nomeSessao || sessao(app),
+			chatId: chatId,
+			text: texto,
+			linkPreview: true,
+			linkPreviewHighQuality: true
+		},
+		'Falha ao enviar'
+	);
 	const j = r.json || {};
 	return idDe(j.id) || idDe(j.key && j.key.id) || '';
 }
@@ -240,21 +305,23 @@ function enviarPreviaGrande(app, chatId, texto, preview, nomeSessao) {
 		preview: { url: preview.url, title: preview.titulo || '', description: preview.descricao || '' }
 	};
 	if (preview.imagem) corpo.preview.image = { url: preview.imagem };
-	const r = chamar('POST', '/api/send/link-custom-preview', corpo);
-	if (r.status >= 400) throw falhou(r, 'Falha ao enviar a prévia grande');
+	const r = enviarComConfirmacao('/api/send/link-custom-preview', corpo, 'Falha ao enviar a prévia grande');
 	const j = r.json || {};
 	return idDe(j.id) || idDe(j.key && j.key.id) || '';
 }
 
 /** Envia a foto do produto (grande) com o texto na legenda. */
 function enviarImagem(app, chatId, urlImagem, legenda, nomeSessao) {
-	const r = chamar('POST', '/api/sendImage', {
-		session: nomeSessao || sessao(app),
-		chatId: chatId,
-		file: { url: urlImagem, mimetype: 'image/jpeg', filename: 'oferta.jpg' },
-		caption: legenda
-	});
-	if (r.status >= 400) throw falhou(r, 'Falha ao enviar a imagem');
+	const r = enviarComConfirmacao(
+		'/api/sendImage',
+		{
+			session: nomeSessao || sessao(app),
+			chatId: chatId,
+			file: { url: urlImagem, mimetype: 'image/jpeg', filename: 'oferta.jpg' },
+			caption: legenda
+		},
+		'Falha ao enviar a imagem'
+	);
 	const j = r.json || {};
 	return idDe(j.id) || idDe(j.key && j.key.id) || '';
 }
@@ -295,8 +362,8 @@ function normalizarMensagem(m) {
  * Últimas mensagens de um canal/grupo (mais antigas primeiro). Tenta a lista de
  * mensagens do chat e, para canais, a prévia de mensagens do canal.
  */
-function mensagens(app, chatId, limite) {
-	const s = encodeURIComponent(sessao(app));
+function mensagens(app, chatId, limite, nomeSessao) {
+	const s = encodeURIComponent(nomeSessao || sessao(app));
 	const n = Math.min(100, Math.max(1, Number(limite || 30)));
 	const tentativas = [`/api/${s}/chats/${encodeURIComponent(chatId)}/messages?limit=${n}&downloadMedia=false`];
 	if (ehCanal(chatId)) tentativas.push(`/api/${s}/channels/${encodeURIComponent(chatId)}/messages/preview?limit=${n}&todayOnly=false`);
@@ -333,4 +400,4 @@ function sessaoReserva(app) {
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { jaEnviada, codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

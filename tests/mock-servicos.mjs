@@ -330,9 +330,28 @@ function waha(req, res, corpo) {
 			chatId: tel.replace(/^(55\d{2})9(\d{8})$/, '$1$2') + '@c.us'
 		});
 	}
+	// mensagens de um chat nosso: o que foi enviado para ele (conferência anti-repetição)
+	{
+		const m = /^\/api\/[^/]+\/chats\/([^/]+)\/messages/.exec(url);
+		if (m) {
+			const chat = decodeURIComponent(m[1]);
+			return json(
+				res,
+				200,
+				estado.enviados
+					.filter((e) => e.chatId === chat)
+					.map((e, i) => ({ id: 'e' + i, timestamp: e.em || 0, fromMe: true, body: e.text || '' }))
+			);
+		}
+	}
 	if (url === '/api/send/link-custom-preview') {
 		const b = JSON.parse(corpo);
-		estado.enviados.push({ ...b, previa: b.preview });
+		estado.enviados.push({ ...b, previa: b.preview, em: Math.floor(Date.now() / 1000) });
+		// como o WAHA demorando com a foto em alta: a mensagem SAI, mas a resposta é erro
+		if (estado.previaSaiComErro > 0) {
+			estado.previaSaiComErro--;
+			return json(res, 500, { message: 'timeout baixando a imagem' });
+		}
 		return json(res, 201, {
 			id: { _serialized: 'true_' + b.chatId + '_LNK' + estado.enviados.length }
 		});
@@ -350,7 +369,7 @@ function waha(req, res, corpo) {
 			return json(res, 500, { message: 'falha simulada' });
 		}
 		const b = JSON.parse(corpo);
-		estado.enviados.push(b);
+		estado.enviados.push({ ...b, em: Math.floor(Date.now() / 1000) });
 		return json(res, 201, {
 			id: { _serialized: 'true_' + b.chatId + '_MSG' + estado.enviados.length }
 		});
