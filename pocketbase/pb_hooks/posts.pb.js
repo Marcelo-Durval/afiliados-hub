@@ -178,6 +178,15 @@ onRecordCreate((e) => {
 onRecordUpdate((e) => {
 	const antes = e.record.original().getString('status');
 	const depois = e.record.getString('status');
+	// gravação com dados velhos: o status no banco mudou desde que este post foi lido
+	// (ex.: o despacho pegou/enviou ou alguém cancelou). Gravar por cima ressuscitaria o post
+	// como "agendado" e ele sairia de novo — recusa.
+	try {
+		const atual = e.app.findRecordById('posts', e.record.id).getString('status');
+		if (atual !== antes) throw new BadRequestError(`Este post acabou de mudar (agora está "${atual}"). Atualize a tela e tente de novo.`);
+	} catch (err) {
+		if (err instanceof BadRequestError) throw err;
+	}
 	// linha do tempo: status ou horário mudou → registra (com o motivo, se houver)
 	const hAntes = e.record.original().getString('agendado_para');
 	const hDepois = e.record.getString('agendado_para');
@@ -335,6 +344,7 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 				novo.set('status', 'agendado');
 				novo.set('tentativas', 0);
 				novo.set('criado_por', user.id);
+				novo.set('forcado', true); // reenvio pedido: a rede de segurança contra repetição não barra
 				e.app.save(novo);
 				u.auditar(e.app, user.id, 'post.reenviar', grupo.getString('nome'), novo.id);
 				return e.json(200, { ok: true, id: novo.id });

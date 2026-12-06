@@ -1020,6 +1020,163 @@ await passo('produto sem desconto: "Por {preco} ({desconto} OFF)" mostra o preç
 });
 
 await passo(
+	'sem repetição: agendamento duplo vira um post, oferta recém-enviada não sai de novo, "Reenviar" sai (aguarda até 3 min)',
+	async () => {
+		const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json
+			.items[0];
+		// oferta sem envio recente no canal (a panela fica livre no VIP para o modo automático)
+		const ofs = (await req('GET', '/api/collections/ofertas/records?perPage=200', null, dono)).json
+			.items;
+		let of, grupo;
+		for (const g of [grupoVip, grupoCasa]) {
+			const usados = (
+				await req(
+					'GET',
+					`/api/collections/posts/records?perPage=500&filter=grupo='${g.id}'`,
+					null,
+					dono
+				)
+			).json.items
+				.filter(
+					(x) =>
+						x.status === 'agendado' ||
+						x.status === 'enviando' ||
+						(x.status === 'enviado' && Date.now() - Date.parse(x.enviado_em) < 40 * 60000)
+				)
+				.map((x) => x.oferta);
+			of = ofs.find(
+				(o) =>
+					!usados.includes(o.id) &&
+					o.status !== 'descartada' &&
+					o.link_produto &&
+					(g !== grupoVip || !/panela/i.test(o.titulo))
+			);
+			if (of) {
+				grupo = g;
+				break;
+			}
+		}
+		assert.ok(
+			of,
+			'oferta livre para o teste: ' + JSON.stringify(ofs.map((o) => [o.titulo, o.status]))
+		);
+		// 1. dois pedidos ao mesmo tempo (toque duplo): um post só
+		const pedido = () =>
+			req(
+				'POST',
+				'/api/app/posts/agendar',
+				{ oferta: of.id, grupos: [grupo.id], quando: '2099-03-01T12:00:00Z' },
+				dono
+			);
+		const [a, b] = await Promise.all([pedido(), pedido()]);
+		assert.equal(a.status, 200, a.txt);
+		assert.equal(b.status, 200, b.txt);
+		const lista = (
+			await req(
+				'GET',
+				`/api/collections/posts/records?filter=oferta='${of.id}'%26%26grupo='${grupo.id}'%26%26status='agendado'`,
+				null,
+				dono
+			)
+		).json.items;
+		assert.equal(lista.length, 1, 'toque duplo não cria dois posts');
+		await req('POST', `/api/app/posts/${lista[0].id}/acao`, { acao: 'cancelar' }, dono);
+		// 2. sem a trava de 24 h, dois posts da mesma oferta no mesmo canal: só o primeiro sai
+		await req(
+			'PATCH',
+			`/api/collections/configuracoes/records/${cfg.id}`,
+			{ duplicata_horas: 0 },
+			dono
+		);
+		try {
+			const p1 = await req(
+				'POST',
+				'/api/app/posts/agendar',
+				{ oferta: of.id, grupos: [grupo.id], quando: 'agora' },
+				dono
+			);
+			const p2 = await req(
+				'POST',
+				'/api/app/posts/agendar',
+				{ oferta: of.id, grupos: [grupo.id], quando: 'agora' },
+				dono
+			);
+			assert.equal(p1.json.criados.length, 1, p1.txt);
+			assert.equal(p2.json.criados.length, 1, p2.txt);
+			const ids = [p1.json.criados[0].id, p2.json.criados[0].id];
+			const antes = estado.enviados.length;
+			let ps = [];
+			for (let i = 0; i < 150; i++) {
+				ps = await Promise.all(
+					ids.map(
+						async (id) =>
+							(await req('GET', `/api/collections/posts/records/${id}`, null, dono)).json
+					)
+				);
+				if (ps.every((x) => x.status === 'enviado' || x.status === 'erro')) break;
+				await new Promise((ok) => setTimeout(ok, 1000));
+			}
+			assert.deepEqual(
+				ps.map((x) => x.status).sort(),
+				['enviado', 'erro'],
+				JSON.stringify(ps.map((x) => [x.status, x.erro]))
+			);
+			assert.match(ps.find((x) => x.status === 'erro').erro, /acabou de sair neste canal/);
+			assert.equal(estado.enviados.length - antes, 1, 'uma mensagem só');
+			// 3. "Reenviar" é pedido de propósito: sai mesmo tendo acabado de sair
+			const enviado = ps.find((x) => x.status === 'enviado');
+			const re = await req('POST', `/api/app/posts/${enviado.id}/acao`, { acao: 'reenviar' }, dono);
+			assert.equal(re.status, 200, re.txt);
+			let r3;
+			for (let i = 0; i < 90; i++) {
+				r3 = (await req('GET', `/api/collections/posts/records/${re.json.id}`, null, dono)).json;
+				if (r3.status !== 'agendado' && r3.status !== 'enviando') break;
+				await new Promise((ok) => setTimeout(ok, 1000));
+			}
+			assert.equal(r3.status, 'enviado', JSON.stringify([r3.status, r3.erro]));
+			assert.equal(estado.enviados.length - antes, 2);
+		} finally {
+			await req(
+				'PATCH',
+				`/api/collections/configuracoes/records/${cfg.id}`,
+				{ duplicata_horas: cfg.duplicata_horas },
+				dono
+			);
+		}
+	}
+);
+
+await passo('"{preco} à vista" no modelo não chama o preço do cartão de à vista', async () => {
+	const m = await req(
+		'POST',
+		'/api/collections/modelos/records',
+		{
+			nome: 'Modelo à vista',
+			variacoes: ['✨ *{titulo}*\n💰 *Saindo por apenas {preco} à vista*\n{link}']
+		},
+		dono
+	);
+	assert.equal(m.status, 200, m.txt);
+	try {
+		const r = await req(
+			'POST',
+			'/api/app/posts/previa',
+			{ oferta: ofertaId, modelo: m.json.id },
+			dono
+		);
+		assert.equal(r.status, 200, r.txt);
+		assert.doesNotMatch(r.json.texto, /à vista/, r.json.texto);
+		assert.match(
+			r.json.texto,
+			/Saindo por apenas (R\$ [\d.,]+ no Pix|R\$ [\d.,]+)\*/,
+			r.json.texto
+		);
+	} finally {
+		await req('DELETE', `/api/collections/modelos/records/${m.json.id}`, null, dono);
+	}
+});
+
+await passo(
 	'robô de prévia recebe título/foto e não conta clique; pessoa é redirecionada e conta',
 	async () => {
 		const bot = await req('GET', `/r/${codigo}`, null, null, {

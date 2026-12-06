@@ -482,7 +482,26 @@ function agendar(app, usuario, ofertaId, opcoes) {
 		post.set('tentativas', 0);
 		post.set('criado_por', usuario ? usuario.id : '');
 		if (furarLimite) post.set('ignorar_limite', true);
+		if (opcoes.forcar) post.set('forcado', true);
 		app.save(post);
+		// dois agendamentos da mesma oferta no mesmo canal ao mesmo tempo (toque duplo, agente + pessoa):
+		// os dois passaram pela checagem acima; fica só o mais antigo
+		if (dupHoras > 0 && !opcoes.forcar && !opcoes.simulacao) {
+			const irmaos = app.findRecordsByFilter(
+				'posts',
+				"oferta = {:o} && grupo = {:g} && id != {:id} && status != 'cancelado' && status != 'erro' && created >= {:d}",
+				'created,id',
+				5,
+				0,
+				{ o: oferta.id, g: grupo.id, id: post.id, d: u.dataPB(Date.now() - 10 * 60000) }
+			);
+			const maisAntigo = irmaos.find((x) => x.getString('created') < post.getString('created') || (x.getString('created') === post.getString('created') && x.id < post.id));
+			if (maisAntigo) {
+				app.delete(post);
+				avisos.push(`"${nome}": esta oferta acabou de ser agendada (pedido repetido ignorado).`);
+				continue;
+			}
+		}
 		criados.push({ id: post.id, grupo: nome, agendado_para: post.getString('agendado_para') });
 	}
 
@@ -650,10 +669,28 @@ function despacharAgora(app, u) {
 		const p = app.findRecordById('posts', vencidos[i].id);
 
 		let grupo = null;
+		let saiu = false; // a mensagem já foi para o WhatsApp: daqui em diante, erro não pode virar reenvio
 		try {
 			grupo = app.findRecordById('grupos', p.getString('grupo'));
 			if (!grupo.getBool('ativo')) throw new Error('Grupo desativado.');
 			const chat = grupo.getString('chat_id');
+			// rede de segurança: a mesma oferta acabou de sair neste canal por outro post (e ninguém pediu reenvio)
+			if (!p.getBool('forcado')) {
+				const recente = app.findRecordsByFilter(
+					'posts',
+					"oferta = {:o} && grupo = {:g} && id != {:id} && ((status = 'enviado' && enviado_em >= {:d}) || status = 'enviando')",
+					'',
+					1,
+					0,
+					{ o: p.getString('oferta'), g: p.getString('grupo'), id: p.id, d: u.dataPB(Date.now() - 30 * 60000) }
+				);
+				if (recente.length) {
+					p.set('status', 'erro');
+					p.set('erro', 'Esta oferta acabou de sair neste canal por outro post — não enviada de novo para não repetir. Use "Reenviar" se quiser mandar mesmo assim.');
+					app.save(p);
+					continue;
+				}
+			}
 			if (cfg.getBool('envio_validar')) {
 				const v = validarAntesDeEnviar(app, p, cfg, cacheValidacao);
 				if (!v.ok) {
@@ -741,6 +778,7 @@ function despacharAgora(app, u) {
 				// sem formato alternativo: se não saiu, cai no tratamento de erro (nova tentativa em 5 min)
 				msgId = textoSeguro();
 			}
+			saiu = true;
 			if (!canal) waha.digitando(app, chat, false, sessaoEnvio);
 			p.set('sessao', sessaoEnvio);
 			p.set('status', 'enviado');
@@ -764,6 +802,20 @@ function despacharAgora(app, u) {
 				break;
 			}
 		} catch (err) {
+			if (saiu) {
+				// a mensagem saiu; só a gravação depois falhou: marca como enviado, nunca reenvia
+				console.log('[despacho] erro depois de enviar (não reenvia):', err);
+				try {
+					const pp = app.findRecordById('posts', p.id);
+					pp.set('status', 'enviado');
+					pp.set('enviado_em', u.dataPB(new Date()));
+					pp.set('sessao', sessaoEnvio);
+					app.save(pp);
+				} catch (err2) {
+					console.log('[despacho] não consegui marcar como enviado:', err2);
+				}
+				continue;
+			}
 			const tent = p.getInt('tentativas') + 1;
 			const msg = String((err && err.message) || err).slice(0, 500);
 			p.set('tentativas', tent);

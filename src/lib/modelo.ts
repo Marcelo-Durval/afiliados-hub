@@ -48,7 +48,27 @@ function preencher(trecho: string, vars: Record<string, string>) {
 }
 
 /** [[ trecho ]] opcional some sozinho ([[a||b]] = alternativas); fora dele, campo vazio derruba a linha. */
+/** "{preco} à vista" → "{preco_pix} no Pix" (com Pix configurado) ou só "{preco}" — igual ao servidor. */
+const VISTA = /\{preco\}(\*?)\s*à vista/g;
+function semAVista(texto: string): string {
+	const t = String(texto || '');
+	if (!/\{preco\}\*?\s*à vista/.test(t)) return t;
+	const alternativas = (alt: string) =>
+		/\{preco\}\*?\s*à vista/.test(alt)
+			? alt.replace(VISTA, '{preco_pix} no Pix$1') + '||' + alt.replace(VISTA, '{preco}$1')
+			: alt;
+	return t
+		.split(/(\[\[[\s\S]*?\]\])/)
+		.map((parte) =>
+			parte.startsWith('[[') && parte.endsWith(']]')
+				? '[[' + parte.slice(2, -2).split('||').map(alternativas).join('||') + ']]'
+				: parte.replace(VISTA, '[[{preco_pix} no Pix||{preco}]]$1')
+		)
+		.join('');
+}
+
 export function renderizar(texto: string, vars: Record<string, string>): string {
+	texto = semAVista(texto);
 	const saida: string[] = [];
 	for (const linha of String(texto || '').split('\n')) {
 		const sem = linha.replace(/\[\[([\s\S]*?)\]\]/g, (_, dentro) => {

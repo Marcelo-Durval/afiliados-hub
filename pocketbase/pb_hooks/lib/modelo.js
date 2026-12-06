@@ -97,7 +97,24 @@ function preencher(trecho, vars) {
  * (ex.: "por {preco}[[ (ou *{parcelamento}*)]]"). Fora dos [[ ]], campo vazio
  * derruba a linha inteira (ex.: "🎟️ Cupom: {cupom}").
  */
+/**
+ * "{preco} à vista" chama o preço da loja (o do cartão) de à vista. Troca na hora de montar:
+ * com o % do Pix configurado sai "{preco_pix} no Pix"; sem ele, só "{preco}".
+ * (A migração do Pix corrigiu os modelos antigos; isto cobre os criados depois e textos de IA.)
+ */
+const VISTA = /\{preco\}(\*?)\s*à vista/g;
+function semAVista(texto) {
+	const t = String(texto || '');
+	if (!/\{preco\}\*?\s*à vista/.test(t)) return t;
+	const alternativas = (alt) => (/\{preco\}\*?\s*à vista/.test(alt) ? alt.replace(VISTA, '{preco_pix} no Pix$1') + '||' + alt.replace(VISTA, '{preco}$1') : alt);
+	return t
+		.split(/(\[\[[\s\S]*?\]\])/)
+		.map((parte) => (parte.startsWith('[[') && parte.endsWith(']]') ? '[[' + parte.slice(2, -2).split('||').map(alternativas).join('||') + ']]' : parte.replace(VISTA, '[[{preco_pix} no Pix||{preco}]]$1')))
+		.join('');
+}
+
 function renderizar(texto, vars) {
+	texto = semAVista(texto);
 	const linhas = String(texto || '').split('\n');
 	const saida = [];
 	for (const linha of linhas) {
