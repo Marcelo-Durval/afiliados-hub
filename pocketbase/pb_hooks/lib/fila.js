@@ -534,8 +534,52 @@ function resumoLimite(app, conflitos) {
 }
 
 /** Envia os posts vencidos. Para por volta de 45 s para não sobrepor a próxima rodada. */
+/**
+ * Pega o post para envio de forma atômica: só UMA rodada do despacho consegue passar
+ * de "agendado" para "enviando" (UPDATE condicional). Sem isso, duas rodadas ao mesmo
+ * tempo (a anterior ainda enviando quando o cron do minuto seguinte começa, ou dois
+ * processos no mesmo banco) liam "agendado" e as duas enviavam — mensagem repetida.
+ */
+function reservarPost(app, id) {
+	const u = util();
+	const agoraTxt = u.dataPB(new Date());
+	const res = app
+		.db()
+		.newQuery("UPDATE posts SET status = 'enviando', updated = {:agora} WHERE id = {:id} AND status = 'agendado'")
+		.bind({ id: id, agora: agoraTxt })
+		.execute();
+	if (!res || res.rowsAffected() !== 1) return false;
+	// linha do tempo (o UPDATE direto não passa pelo hook)
+	try {
+		const p = app.findRecordById('posts', id);
+		let lista = [];
+		try {
+			const v = JSON.parse(p.getString('eventos') || '[]');
+			if (Array.isArray(v)) lista = v;
+		} catch (_) {}
+		lista.push({ em: new Date().toISOString(), de: 'agendado', para: 'enviando' });
+		app.db()
+			.newQuery('UPDATE posts SET eventos = {:ev} WHERE id = {:id}')
+			.bind({ id: id, ev: JSON.stringify(lista.slice(-40)) })
+			.execute();
+	} catch (_) {}
+	return true;
+}
+
 function despachar(app) {
 	const u = util();
+	// uma rodada por vez neste processo: se a anterior ainda está enviando, esta não começa
+	const trava = $app.store().get('despacho_rodando');
+	if (trava && Date.now() - Number(trava) < 10 * 60000) return { enviados: 0, motivo: 'rodada anterior ainda enviando' };
+	$app.store().set('despacho_rodando', String(Date.now()));
+	try {
+		return despacharAgora(app, u);
+	} finally {
+		$app.store().remove('despacho_rodando');
+	}
+}
+
+function despacharAgora(app, u) {
 	const waha = require(`${__hooks}/lib/waha.js`);
 	const cfg = u.config(app);
 	if (cfg.getBool('envio_pausado')) return { enviados: 0, motivo: 'pausado' };
@@ -602,10 +646,8 @@ function despachar(app) {
 	const cacheValidacao = {};
 	for (let i = 0; i < vencidos.length; i++) {
 		if (Date.now() - inicio > 45000) break;
+		if (!reservarPost(app, vencidos[i].id)) continue; // outra rodada já pegou este post
 		const p = app.findRecordById('posts', vencidos[i].id);
-		if (p.getString('status') !== 'agendado') continue;
-		p.set('status', 'enviando');
-		app.save(p);
 
 		let grupo = null;
 		try {
