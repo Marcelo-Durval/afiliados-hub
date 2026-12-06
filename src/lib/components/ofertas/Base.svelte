@@ -70,7 +70,6 @@
 	}
 	let plataformaBusca = $state('shopee');
 	/** Lojas ligadas para a busca manual (na ordem do catálogo). */
-	const buscarNa = (id: string) => `Buscar ${id === 'mercadolivre' ? 'no' : 'na'} ${nomeLoja(id)}`;
 	const lojasBusca = $derived(lojasProntas().length ? lojasProntas() : ['shopee']);
 	const nomesLojas = $derived(listaDeLojas(lojasBusca));
 	const soPalavra = $derived(!tem(plataformaBusca, 'busca_vazia'));
@@ -451,11 +450,8 @@
 </script>
 
 {#if podeEditar()}
-	<form
-		class="card mb-4 flex flex-row flex-wrap gap-2 p-2.5 sm:flex-nowrap sm:p-3"
-		onsubmit={importar}
-	>
-		<div class="relative min-w-0 flex-1">
+	<form class="card mb-4 flex flex-row gap-2 p-2.5 sm:p-3" onsubmit={importar}>
+		<div class="relative flex-1">
 			<span class="absolute top-1/2 left-3 -translate-y-1/2 text-fg-dim">
 				<Icon nome="link" size={16} />
 			</span>
@@ -476,12 +472,11 @@
 		</button>
 		<button
 			type="button"
-			class="btn btn-ghost w-full shrink-0 sm:w-auto"
-			title="Busca na loja com filtros (comissão, desconto, quantidade) e grava como Novas"
+			class="btn btn-ghost hidden shrink-0 md:inline-flex"
+			title="Busca na loja e grava todas as ofertas que passarem nos filtros"
 			onclick={abrirBusca}
 		>
-			<Icon nome="baixar" size={15} />
-			{lojasBusca.length > 1 ? 'Buscar nas lojas' : buscarNa(lojasBusca[0])}
+			<Icon nome="baixar" size={15} /> Importar em massa
 		</button>
 	</form>
 {/if}
@@ -931,7 +926,9 @@
 
 <Modal
 	bind:open={buscaAberta}
-	title={lojasBusca.length > 1 ? 'Buscar nas lojas' : buscarNa(plataformaBusca)}
+	title={lojasBusca.length > 1
+		? 'Importar em massa'
+		: `Importar em massa — ${nomeLoja(plataformaBusca)}`}
 	subtitle="Busca na loja e grava como “Novas” todas as que passarem nos filtros."
 	size="sm"
 >
