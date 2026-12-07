@@ -6,7 +6,7 @@
 	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import FiltroPlataforma from '$lib/components/FiltroPlataforma.svelte';
 	import { toast } from '$lib/services/toast';
-	import { dataHoraBR, quando, erroMsg, paraInputLocal, deInputLocal } from '$lib/format';
+	import { dataHoraBR, quando, erroMsg, paraInputLocal, deInputLocal, brl } from '$lib/format';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
@@ -317,6 +317,21 @@
 	});
 
 	async function acao(p: any, a: string, extra: Record<string, unknown> = {}) {
+		if (
+			a === 'agora' &&
+			p.status === 'erro' &&
+			/O preço (subiu|mudou)/.test(p.erro || '') &&
+			!extra.confirmado
+		) {
+			const ok = confirm(
+				`${p.erro}\n\nEnviar mesmo assim com o preço atual? ` +
+					(p.texto_base
+						? 'O texto do post é atualizado com o preço novo.'
+						: 'O texto foi editado à mão: confira o preço escrito nele antes.')
+			);
+			if (!ok) return;
+			extra = { ...extra, confirmado: true };
+		}
 		try {
 			const r = await api(`posts/${p.id}/acao`, { acao: a, ...extra });
 			if (r?.confirmar_limite) {
@@ -330,7 +345,9 @@
 					cancelar: r?.voltou_para_novas
 						? 'Post cancelado. A oferta voltou para “Novas” (não tinha outro post).'
 						: 'Post cancelado.',
-					agora: 'Vai sair no próximo minuto.',
+					agora: r?.preco_aceito
+						? `Vai sair no próximo minuto, com o preço atual (${brl(r.preco_aceito)}).`
+						: 'Vai sair no próximo minuto.',
 					reenviar: 'Reenvio na fila.',
 					editar: 'Post atualizado.'
 				}[a] || 'Feito.',

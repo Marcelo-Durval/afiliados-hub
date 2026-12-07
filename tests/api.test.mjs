@@ -1435,6 +1435,20 @@ await passo(
 		assert.match(posts[1].erro, /subiu de R\$ 299,00 para R\$ 349,00/);
 		const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
 		assert.match(est.enviados[est.enviados.length - 1].text, /R\$ 55,90/);
+		// "Enviar agora" no barrado: aceita o preço atual, remonta o texto e sai (não é barrado de novo)
+		const ag = await req('POST', `/api/app/posts/${ids[1]}/acao`, { acao: 'agora' }, dono);
+		assert.equal(ag.status, 200, ag.txt);
+		assert.equal(ag.json.preco_aceito, 349);
+		assert.equal(ag.json.texto_atualizado, true);
+		let pb;
+		for (let i = 0; i < 100; i++) {
+			pb = (await req('GET', `/api/collections/posts/records/${ids[1]}`, null, dono)).json;
+			if (pb.status === 'enviado' || pb.status === 'erro') break;
+			await new Promise((r) => setTimeout(r, 1000));
+		}
+		assert.equal(pb.status, 'enviado', pb.erro);
+		assert.match(pb.texto, /R\$ 349,00/, 'texto com o preço atual');
+		assert.doesNotMatch(pb.texto, /R\$ 299,00/);
 		await ctl({ precoFone: '59.9', precoPanela: '299' });
 	}
 );

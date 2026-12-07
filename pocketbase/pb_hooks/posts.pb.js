@@ -257,6 +257,8 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 	const grupo = e.app.findRecordById('grupos', p.getString('grupo'));
 	if (!require(`${__hooks}/lib/fila.js`).podeUsarGrupo(user, grupo)) throw new ForbiddenError('Sem permissão neste grupo.');
 	const st = p.getString('status');
+	let precoAceito = 0;
+	let textoAtualizado = false;
 	switch (b.acao) {
 		case 'editar': {
 			if (st !== 'agendado' && st !== 'erro') throw new BadRequestError('Só dá para editar posts que ainda não saíram.');
@@ -327,6 +329,24 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 					}
 				}
 				p.set('agendado_para', u.dataPB(quando));
+				// barrado porque o preço mudou e a pessoa mandou enviar mesmo assim: aceita o preço atual
+				// (senão a conferência compara de novo com o preço antigo do texto e barra outra vez)
+				if (st === 'erro' && /O preço (subiu|mudou)/.test(p.getString('erro'))) {
+					try {
+						const of = e.app.findRecordById('ofertas', p.getString('oferta'));
+						const precoAgora = of.getFloat('preco');
+						if (precoAgora > 0) {
+							p.set('preco_texto', precoAgora);
+							precoAceito = precoAgora;
+							const base = p.getString('texto_base');
+							if (base) {
+								const linkRec = e.app.findRecordById('links', p.getString('link'));
+								p.set('texto', fila.renderizarPost(of, base, fila.urlDoLink(e.app, linkRec)));
+								textoAtualizado = true;
+							}
+						}
+					} catch (_) {}
+				}
 			}
 			p.set('status', 'agendado');
 			p.set('tentativas', 0);
@@ -372,7 +392,7 @@ routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 			}
 		} catch (_) {}
 	}
-	return e.json(200, { ok: true, voltou_para_novas: voltouParaNovas });
+	return e.json(200, { ok: true, voltou_para_novas: voltouParaNovas, preco_aceito: precoAceito, texto_atualizado: textoAtualizado });
 });
 
 /**

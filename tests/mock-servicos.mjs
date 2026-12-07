@@ -14,6 +14,9 @@ import crypto from 'node:crypto';
 const PORTA = Number(process.env.MOCK_PORT || 8787);
 const APP_ID = '123';
 const SECRET = 'segredo';
+// horário de referência das mensagens das fontes (fixo durante o teste)
+const AGORA_FONTES = Math.floor(Date.now() / 1000);
+
 export const estado = {
 	enviados: [],
 	sessao: 'WORKING',
@@ -276,7 +279,7 @@ function waha(req, res, corpo) {
 	}
 	// canal com muitas ofertas de uma vez (35 links): a leitura continua de onde parou
 	if (url.startsWith('/api/default/chats/muitos%40newsletter/messages')) {
-		const agora = Math.floor(Date.now() / 1000);
+		const agora = AGORA_FONTES; // fixo: reler não pode "rejuvenescer" as mensagens
 		return json(
 			res,
 			200,
@@ -289,7 +292,7 @@ function waha(req, res, corpo) {
 	}
 	// mensagens do grupo de achadinhos (fonte): a panela (já é oferta, com fonte e cupom)
 	if (url.startsWith('/api/default/chats/120363000000000077%40g.us/messages')) {
-		const agora = Math.floor(Date.now() / 1000);
+		const agora = AGORA_FONTES; // fixo: reler não pode "rejuvenescer" as mensagens
 		return json(res, 200, [
 			{
 				id: 'g1',
@@ -319,7 +322,7 @@ function waha(req, res, corpo) {
 		url.startsWith('/api/default/chats/x%40newsletter/messages') ||
 		url.startsWith('/api/default/chats/x@newsletter/messages')
 	) {
-		const agora = Math.floor(Date.now() / 1000);
+		const agora = AGORA_FONTES; // fixo: reler não pode "rejuvenescer" as mensagens
 		return json(res, 200, [
 			{
 				id: 'antiga',
