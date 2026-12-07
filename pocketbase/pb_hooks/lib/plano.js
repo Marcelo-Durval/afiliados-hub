@@ -16,6 +16,7 @@
  *   PLANO_IA=0                texto com IA
  *   PLANO_ALERTAS=0           alertas de preço na vitrine (login com Google)
  *   PLANO_AGENTE=0            agente de IA que opera a fila sozinho
+ *   PLANO_API=0               API para conectar a IA pessoal (Claude, ChatGPT, Gemini…)
  */
 function num(nome) {
 	const v = String($os.getenv(nome) || '').trim();
@@ -40,7 +41,8 @@ function atual() {
 		fontes: liberado('PLANO_FONTES'),
 		ia: liberado('PLANO_IA'),
 		alertas: liberado('PLANO_ALERTAS'),
-		agente: liberado('PLANO_AGENTE')
+		agente: liberado('PLANO_AGENTE'),
+		api: liberado('PLANO_API')
 	};
 }
 

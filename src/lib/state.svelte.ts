@@ -41,7 +41,7 @@ export const ehDono = () => papel() === 'dono';
 
 /** Recurso liberado no plano (sem plano informado = tudo liberado). */
 export const noPlano = (
-	recurso: 'automatico' | 'vendas' | 'reserva' | 'fontes' | 'ia' | 'alertas' | 'agente'
+	recurso: 'automatico' | 'vendas' | 'reserva' | 'fontes' | 'ia' | 'alertas' | 'agente' | 'api'
 ) => appState.plano?.[recurso] !== false;
 
 /** Mais de uma loja ligada (Shopee + Mercado Livre…): telas mostram selo e filtro de loja. */

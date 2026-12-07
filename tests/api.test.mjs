@@ -3926,13 +3926,180 @@ await passo(
 	}
 );
 
+await passo('IA pessoal: token, MCP (Claude/ChatGPT/Gemini) e REST', async () => {
+	// cria o token (aparece uma vez só; no banco fica só o hash)
+	const c = await req('POST', '/api/app/api-tokens', { nome: 'Meu Claude' }, dono);
+	assert.equal(c.status, 200, c.txt);
+	const tk = c.json.token;
+	assert.match(tk, /^afh_[A-Za-z0-9]{40}$/);
+	const lista = await req('GET', '/api/collections/api_tokens/records', null, dono);
+	assert.equal(lista.json.items.length, 1);
+	assert.equal(lista.json.items[0].hash, undefined, 'hash não sai na API');
+	assert.equal(lista.json.items[0].prefixo, tk.slice(0, 10));
+
+	const mcp = async (corpo, caminho = `/mcp/${tk}`, auth) => {
+		const r = await fetch(API + caminho, {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				Accept: 'application/json, text/event-stream',
+				...(auth ? { Authorization: auth } : {})
+			},
+			body: JSON.stringify(corpo)
+		});
+		const txt = await r.text();
+		return { status: r.status, json: txt ? JSON.parse(txt) : null };
+	};
+	let id = 0;
+	const chamar = async (name, args = {}, caminho, auth) => {
+		const r = await mcp(
+			{ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } },
+			caminho,
+			auth
+		);
+		assert.equal(r.status, 200, JSON.stringify(r.json));
+		return r.json.result;
+	};
+
+	// sem token / token errado
+	assert.equal((await mcp({ jsonrpc: '2.0', id: 1, method: 'ping' }, '/mcp')).status, 401);
+	assert.equal(
+		(await mcp({ jsonrpc: '2.0', id: 1, method: 'ping' }, '/mcp/afh_' + 'x'.repeat(40))).status,
+		401
+	);
+
+	// aperto de mão
+	const ini = await mcp({
+		jsonrpc: '2.0',
+		id: 0,
+		method: 'initialize',
+		params: {
+			protocolVersion: '2025-06-18',
+			capabilities: {},
+			clientInfo: { name: 't', version: '1' }
+		}
+	});
+	assert.equal(ini.status, 200);
+	assert.equal(ini.json.result.protocolVersion, '2025-06-18');
+	assert.ok(ini.json.result.capabilities.tools);
+	assert.equal(
+		(await mcp({ jsonrpc: '2.0', method: 'notifications/initialized' })).status,
+		202,
+		'notificação: sem corpo'
+	);
+	// token no cabeçalho também vale (Gemini CLI, Claude Code)
+	const lst = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, '/mcp', `Bearer ${tk}`);
+	const nomes = lst.json.result.tools.map((t) => t.name);
+	for (const n of ['resumo', 'listar_ofertas', 'categorizar', 'agendar', 'ver_fila', 'acao_post'])
+		assert.ok(nomes.includes(n), n);
+	assert.ok(lst.json.result.tools.every((t) => t.inputSchema?.type === 'object'));
+
+	const res = await chamar('resumo');
+	assert.equal(res.isError, false);
+	assert.ok(JSON.parse(res.content[0].text));
+
+	// categorizar + agendar + ver na fila + cancelar
+	const cats = (await chamar('listar_categorias')).structuredContent.categorias;
+	assert.ok(cats.length);
+	const postsVip = (
+		await req(
+			'GET',
+			'/api/collections/posts/records?perPage=500&fields=oferta&filter=' +
+				encodeURIComponent(`grupo="${grupoVip.id}"`),
+			null,
+			dono
+		)
+	).json.items.map((p) => p.oferta);
+	const ofs = (await chamar('listar_ofertas', { status: 'todas', limite: 50 })).structuredContent;
+	assert.ok(ofs.total >= ofs.mostrando && ofs.mostrando > 0, JSON.stringify(ofs).slice(0, 300));
+	const livre = ofs.ofertas.find((o) => !postsVip.includes(o.id) && o.status !== 'descartada');
+	assert.ok(livre, 'alguma oferta sem post no VIP');
+	const cat = await chamar('categorizar', { oferta_ids: [livre.id], categoria_id: cats[0].id });
+	assert.equal(cat.isError, false, cat.content[0].text);
+	assert.equal(
+		(await req('GET', `/api/collections/ofertas/records/${livre.id}`, null, dono)).json.categoria,
+		cats[0].id
+	);
+	const prev = await chamar('previa_post', { oferta_id: livre.id });
+	assert.equal(prev.isError, false, prev.content[0].text);
+	const ag = await chamar('agendar', { oferta_id: livre.id, canal_ids: [grupoVip.id] });
+	assert.equal(ag.isError, false, ag.content[0].text);
+	const postIa = ag.structuredContent.criados[0];
+	assert.ok(postIa?.post_id, ag.content[0].text);
+	const p = (await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono)).json;
+	assert.equal(p.status, 'agendado');
+	assert.equal(
+		p.criado_por,
+		(await req('POST', '/api/collections/users/auth-refresh', null, dono)).json.record.id
+	);
+	const fila = (await chamar('ver_fila', { canal_id: grupoVip.id, limite: 50 })).structuredContent;
+	assert.ok(
+		fila.posts.some((x) => x.id === postIa.post_id),
+		'post aparece na fila'
+	);
+	const canc = await chamar('acao_post', { post_id: postIa.post_id, acao: 'cancelar' });
+	assert.equal(canc.isError, false, canc.content[0].text);
+	assert.equal(
+		(await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono)).json.status,
+		'cancelado'
+	);
+	// erro de ferramenta volta como resultado legível (a IA corrige sozinha)
+	const errado = await chamar('ver_oferta', { oferta_id: 'naoexiste12345' });
+	assert.equal(errado.isError, true);
+
+	// REST + OpenAPI (GPT personalizado, n8n…)
+	const oa = await req('GET', '/api/ia/openapi.json');
+	assert.equal(oa.status, 200);
+	assert.ok(oa.json.paths['/api/ia/agendar'].post.operationId === 'agendar');
+	assert.equal(oa.json.components.securitySchemes.token.scheme, 'bearer');
+	const rest = await req('POST', '/api/ia/listar_categorias', {}, `Bearer ${tk}`);
+	assert.equal(rest.status, 200, rest.txt);
+	assert.ok(rest.json.categorias.length);
+	assert.equal(
+		(await req('POST', '/api/ia/listar_categorias', {}, 'Bearer afh_errado')).status,
+		401
+	);
+	assert.equal((await req('POST', '/api/ia/nao_existe', {}, `Bearer ${tk}`)).status, 404);
+
+	// analista: só ferramentas de consulta
+	const ana = (
+		await req('POST', '/api/collections/users/auth-with-password', {
+			identity: 'ana@teste.com',
+			password: 'senha-123456'
+		})
+	).json.token;
+	const tkAna = (await req('POST', '/api/app/api-tokens', {}, ana)).json.token;
+	const lstAna = await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, `/mcp/${tkAna}`);
+	const nomesAna = lstAna.json.result.tools.map((t) => t.name);
+	assert.ok(nomesAna.includes('listar_ofertas'));
+	assert.ok(!nomesAna.includes('agendar') && !nomesAna.includes('categorizar'));
+	assert.equal((await chamar('agendar', { oferta_id: livre.id }, `/mcp/${tkAna}`)).isError, true);
+	assert.equal(
+		(await req('POST', '/api/ia/agendar', { oferta_id: livre.id }, `Bearer ${tkAna}`)).status,
+		403
+	);
+	// cada um só vê os próprios tokens
+	assert.equal(
+		(await req('GET', '/api/collections/api_tokens/records', null, ana)).json.items.length,
+		1
+	);
+
+	// revogar corta na hora
+	assert.equal(
+		(await req('DELETE', `/api/collections/api_tokens/records/${c.json.id}`, null, dono)).status,
+		204
+	);
+	assert.equal((await mcp({ jsonrpc: '2.0', id: 9, method: 'ping' })).status, 401);
+});
+
 await passo('histórico registra quem fez o quê (só o dono vê)', async () => {
 	for (const a of [
 		'post.agendar',
 		'usuario.criar',
 		'oferta.importar',
 		'whatsapp.sincronizar',
-		'config.segredo'
+		'config.segredo',
+		'api_token'
 	]) {
 		const r = await req(
 			'GET',

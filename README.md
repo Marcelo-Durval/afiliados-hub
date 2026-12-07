@@ -57,6 +57,17 @@ O agente usa a IA configurada em Configurações e pode ter **modelo próprio** 
 
 Sem chave de IA (ou se a IA falhar) segue pelas regras (palavras da categoria, categoria automática e nota). Cada execução fica no **diário** com o passo a passo; **Simular agora** mostra o que faria sem gravar nada. Se não conseguir cobrir a meta, avisa no ntfy. Enquanto ligado, substitui a busca automática e o modo automático. Plano: `PLANO_AGENTE=0` desliga.
 
+### IA pessoal (Claude, ChatGPT, Gemini)
+
+Menu **IA pessoal**. Cada usuário cria um **token** (mostrado uma vez; no banco fica só o hash) e liga a própria IA ao sistema para operar conversando: “busca air fryer com 40% de desconto”, “categoriza as sem categoria”, “agenda essas 3 para hoje à noite”, “cancela o post da TV”.
+
+- **Claude** (claude.ai, app, Desktop) e **ChatGPT** (conector no modo desenvolvedor): conector personalizado com o endereço `https://<app>/mcp/<token>`.
+- **ChatGPT — GPT personalizado**: Ações → importar `https://<app>/api/ia/openapi.json`, autenticação _Chave de API → Bearer_.
+- **Gemini CLI / Claude Code / outros clientes MCP**: `https://<app>/mcp` com o cabeçalho `Authorization: Bearer <token>`.
+- **REST** (n8n, Make, scripts): `POST /api/ia/<ferramenta>` com o mesmo cabeçalho.
+
+Ferramentas: `resumo`, `listar_categorias`, `listar_canais`, `listar_modelos`, `listar_ofertas`, `ver_oferta`, `buscar_nas_lojas`, `importar_link`, `categorizar`, `mudar_status_oferta`, `previa_post`, `agendar`, `agendar_varias`, `ver_fila` e `acao_post` (cancelar, enviar agora, reagendar, editar texto). A IA age **como o dono do token** (perfil analista só consulta) e o que ela faz entra no histórico. Revogar o token corta o acesso na hora. Servidor MCP em HTTP simples (JSON, sem SSE). Plano: `PLANO_API=0` desliga.
+
 ### Mercado Livre
 
 - **Dados pela API oficial**, que desde 2025 exige token em tudo. O afiliado cria uma aplicação em [developers.mercadolivre.com.br](https://developers.mercadolivre.com.br/devcenter) com a URI de redirect `https://SEU-DOMINIO/api/app/ml/callback`, cola o App ID e o Secret Key em Configurações → Mercado Livre e clica em **Conectar conta** (OAuth). O token (6 h) se renova sozinho.
@@ -123,6 +134,7 @@ Os limites do plano vêm de variáveis no `.env` da instância, que o SaaS Hub p
 | `PLANO_RESERVA=0`     | desliga o número reserva                                          |
 | `PLANO_ALERTAS=0`     | desliga os alertas de preço da vitrine                            |
 | `PLANO_AGENTE=0`      | desliga o agente de IA                                            |
+| `PLANO_API=0`         | desliga a API para IA pessoal (MCP/REST)                          |
 
 Sugestão: **Básico** (`PLANO_MAX_CANAIS=3; PLANO_MAX_USUARIOS=1; PLANO_MAX_POSTS_DIA=40; PLANO_AUTOMATICO=0; PLANO_VENDAS=0; PLANO_RESERVA=0`), **Pro** (`PLANO_MAX_CANAIS=10; PLANO_MAX_USUARIOS=3; PLANO_RESERVA=0`) e **Agência** (sem variáveis). Teste: `npm run test:plano`.
 

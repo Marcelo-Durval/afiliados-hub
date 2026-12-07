@@ -43,9 +43,16 @@
 		{ href: '/modelos', label: 'Modelos de post', icon: 'modelos', grupo: 'Publicação' },
 		{ href: '/whatsapp', label: 'WhatsApp e canais', icon: 'whatsapp', grupo: 'Publicação' },
 		{ href: '/agente', label: 'Agente de IA', icon: 'robo', grupo: 'Automação' },
+		{ href: '/ia-pessoal', label: 'IA pessoal', icon: 'ia', grupo: 'Automação' },
 		{ href: '/relatorios', label: 'Relatórios', icon: 'relatorios', grupo: 'Resultados' },
 		{ href: '/alertas', label: 'Alertas da vitrine', icon: 'sino', grupo: 'Resultados' },
-		{ href: '/vitrine', label: 'Abrir a vitrine', icon: 'loja', grupo: 'Resultados', externo: true },
+		{
+			href: '/vitrine',
+			label: 'Abrir a vitrine',
+			icon: 'loja',
+			grupo: 'Resultados',
+			externo: true
+		},
 		{ href: '/configuracoes', label: 'Configurações', icon: 'config', dono: true, grupo: 'Conta' },
 		{ href: '/usuarios', label: 'Equipe', icon: 'usuarios', dono: true, grupo: 'Conta' },
 		{ href: '/historico', label: 'Histórico', icon: 'historico', dono: true, grupo: 'Conta' }
@@ -203,7 +210,9 @@
 					>
 						<Icon nome={i.icon} size={17} />
 						{i.label}
-						{#if i.externo}<span class="ml-auto opacity-60"><Icon nome="externo" size={13} /></span>{/if}
+						{#if i.externo}<span class="ml-auto opacity-60">
+								<Icon nome="externo" size={13} />
+							</span>{/if}
 						{#if i.loja && variasLojas()}<span class="ml-auto">
 								<PlataformaBadge id={i.loja} curto />
 							</span>{/if}
