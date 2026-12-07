@@ -1892,6 +1892,9 @@ await passo(
 			'a panela (link repetido conta uma vez; mensagem antiga ignorada)'
 		);
 		assert.equal(r.json.ignoradas, 1, 'link da Amazon fica para depois');
+		assert.equal(r.json.outras, 1);
+		assert.equal(r.json.mensagens, 3, 'só as mensagens das últimas 24 h');
+		assert.equal(r.json.pendentes, false);
 		const nova = (
 			await req(
 				'GET',
@@ -1906,6 +1909,8 @@ await passo(
 		assert.equal(nova.categoria, lar.id, 'categoria fixa da fonte');
 		const de2 = await req('POST', `/api/app/fontes/${f.json.id}/ler`, {}, dono);
 		assert.equal(de2.json.importadas, 0, 'não relê mensagens já lidas');
+		assert.equal(de2.json.mensagens, 0);
+		assert.ok(de2.json.lida_antes, 'diz quando foi a última leitura');
 		assert.equal(de2.json.repetidas, 0);
 		const fonte = (await req('GET', `/api/collections/fontes/records/${f.json.id}`, null, dono))
 			.json;
@@ -1981,7 +1986,26 @@ await passo(
 				(await req('POST', '/api/app/fontes', { chat_id: grupoVip.chat_id }, dono)).status,
 				400
 			);
-			for (const id of [f1.json.id, f2.json.id])
+			// canal com 35 ofertas de uma vez: lê 30, e a próxima leitura continua (nada é pulado)
+			const fm = await req(
+				'POST',
+				'/api/app/fontes',
+				{ chat_id: 'muitos@newsletter', nome: 'Canal agitado' },
+				dono
+			);
+			assert.equal(fm.status, 200, fm.txt);
+			const l1 = await req('POST', `/api/app/fontes/${fm.json.id}/ler`, {}, dono);
+			assert.equal(l1.status, 200, l1.txt);
+			assert.equal(l1.json.mensagens, 30, l1.txt);
+			assert.equal(l1.json.repetidas, 30);
+			assert.equal(l1.json.pendentes, true);
+			const l2 = await req('POST', `/api/app/fontes/${fm.json.id}/ler`, {}, dono);
+			assert.equal(l2.json.mensagens, 5, l2.txt);
+			assert.equal(l2.json.repetidas, 5);
+			assert.equal(l2.json.pendentes, false);
+			const l3 = await req('POST', `/api/app/fontes/${fm.json.id}/ler`, {}, dono);
+			assert.equal(l3.json.mensagens, 0, 'tudo lido');
+			for (const id of [f1.json.id, f2.json.id, fm.json.id])
 				await req('DELETE', `/api/collections/fontes/records/${id}`, null, dono);
 		} finally {
 			await ctl({ gruposExtras: [] });

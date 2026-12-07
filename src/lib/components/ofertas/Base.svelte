@@ -91,7 +91,7 @@
 		const f: string[] = [];
 		if (status) f.push(pb.filter('status = {:s}', { s: status }));
 		if (soQuedas) f.push('queda_pct > 0');
-		if (soFontes) f.push("origem = 'fonte'");
+		if (soFontes) f.push("(origem = 'fonte' || fonte != '')");
 		if (loja) f.push(pb.filter('plataforma = {:p}', { p: loja }));
 		if (categoria === '_sem') f.push("categoria = ''");
 		else if (categoria) f.push(pb.filter('categoria = {:c}', { c: categoria }));

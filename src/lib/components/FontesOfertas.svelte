@@ -81,13 +81,29 @@
 		lendo = f.id;
 		try {
 			const r = await api(`fontes/${f.id}/ler`, {});
-			toast(
-				`${r.importadas} oferta(s) nova(s)` +
-					(r.agendados ? `, ${r.agendados} agendada(s) automaticamente` : '') +
-					(r.repetidas ? ` · ${r.repetidas} já era(m) oferta(s)` : '') +
-					(r.ignoradas ? ` · ${r.ignoradas} link(s) ignorado(s)` : ''),
-				r.erros?.length ? 'warning' : 'success'
-			);
+			if (!r.mensagens) {
+				toast(
+					'Nenhuma mensagem nova desde a última leitura' +
+						(r.lida_antes ? ` (${relativo(r.lida_antes)})` : '') +
+						'. O que já foi lido está na base de ofertas (filtro “Das fontes”).',
+					'info'
+				);
+			} else {
+				const partes = [
+					`${r.mensagens} mensagem(ns) nova(s): ${r.importadas} oferta(s) nova(s)` +
+						(r.agendados ? `, ${r.agendados} agendada(s) automaticamente` : '')
+				];
+				if (r.repetidas) partes.push(`${r.repetidas} já estava(m) na base`);
+				if (r.mercadolivre)
+					partes.push(
+						`${r.mercadolivre} link(s) do Mercado Livre ignorado(s) (conecte o Mercado Livre)`
+					);
+				if (r.outras) partes.push(`${r.outras} link(s) de outra loja ignorado(s)`);
+				if (r.bloqueadas) partes.push(`${r.bloqueadas} barrada(s) pelos seus bloqueios`);
+				if (r.erros?.length) partes.push(`${r.erros.length} link(s) com erro`);
+				if (r.pendentes) partes.push('ainda há mensagens: clique de novo para continuar');
+				toast(partes.join(' · '), r.erros?.length ? 'warning' : 'success');
+			}
 			await carregar();
 		} catch (e) {
 			toast(erroMsg(e), 'error');

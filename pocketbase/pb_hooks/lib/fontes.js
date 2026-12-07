@@ -26,7 +26,12 @@ function extrairCupom(texto) {
 	return m ? m[1].toUpperCase() : '';
 }
 
-/** Lê uma fonte. Devolve { importadas, ignoradas, repetidas (já eram ofertas), erros, ids }. */
+/**
+ * Lê uma fonte. Devolve { importadas, ignoradas, repetidas (já eram ofertas), erros, ids,
+ * mensagens (novas lidas), mercadolivre (links do ML sem o ML conectado), outras (lojas ainda
+ * não suportadas), bloqueadas (pelos filtros), pendentes (ficou mensagem para a próxima leitura) }.
+ * Cada leitura processa até `limiteLinks` links; o que passar fica para a próxima (não é pulado).
+ */
 function lerFonte(app, fonte, opcoes) {
 	const u = require(`${__hooks}/lib/util.js`);
 	const waha = require(`${__hooks}/lib/waha.js`);
@@ -36,48 +41,53 @@ function lerFonte(app, fonte, opcoes) {
 	const filtros = ofertas.filtrosDaConfig(cfg, { descontoMin: 0, comissaoMin: 0 }); // já vêm filtradas: só bloqueios e qualidade
 	filtros.avaliacaoMin = 0;
 	filtros.vendasMin = 0;
-	const limiteLinks = (opcoes && opcoes.limiteLinks) || 15;
+	const limiteLinks = (opcoes && opcoes.limiteLinks) || 30;
+	const mlConectado = require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app);
 
-	const msgs = waha.mensagens(app, fonte.getString('chat_id'), 40);
+	const msgs = waha.mensagens(app, fonte.getString('chat_id'), 100);
 	const desde = fonte.getInt('ultimo_ts');
 	// primeira leitura: só as mensagens das últimas 24 h (não importa o histórico todo)
 	const corte = desde || Math.floor(Date.now() / 1000) - 24 * 3600;
 	let maiorTs = desde;
-	let importadas = 0;
-	let ignoradas = 0;
-	let repetidas = 0;
-	const ids = [];
-	const erros = [];
+	const r = { importadas: 0, ignoradas: 0, repetidas: 0, erros: [], ids: [], mensagens: 0, mercadolivre: 0, outras: 0, bloqueadas: 0, pendentes: false };
 	let usados = 0;
+	const vistos = {};
 	for (const m of msgs) {
 		if (m.ts && m.ts <= corte) continue;
-		if (m.ts > maiorTs) maiorTs = m.ts;
-		const cupom = extrairCupom(m.texto);
-		for (const url of extrairLinks(m.texto)) {
+		const links = extrairLinks(m.texto).filter((url) => {
 			const plat = reg.detectar(url);
-			if (plat !== 'shopee' && plat !== 'mercadolivre') {
-				if (plat) ignoradas++; // Amazon: em breve
-				continue;
-			}
-			if (plat === 'mercadolivre' && !require(`${__hooks}/lib/plataformas/mercadolivre.js`).conectado(app)) {
-				ignoradas++;
-				continue;
-			}
-			if (usados >= limiteLinks) break;
+			if (plat === 'shopee' || (plat === 'mercadolivre' && mlConectado)) return true;
+			if (plat === 'mercadolivre') r.mercadolivre++;
+			else if (plat) r.outras++;
+			if (plat) r.ignoradas++;
+			return false;
+		});
+		// passou do limite desta leitura: para aqui e a próxima leitura continua desta mensagem
+		// (a primeira mensagem sempre é lida inteira, para nunca travar)
+		if (usados > 0 && usados + links.length > limiteLinks) {
+			r.pendentes = true;
+			break;
+		}
+		r.mensagens++;
+		const cupom = extrairCupom(m.texto);
+		for (const url of links) {
+			if (vistos[url]) continue;
+			vistos[url] = true;
 			usados++;
 			try {
-				const dados = reg.obter(plat).importarPorLink(app, url);
+				const dados = reg.obter(reg.detectar(url)).importarPorLink(app, url);
 				if (ofertas.barrada(dados, filtros)) {
-					ignoradas++;
+					r.ignoradas++;
+					r.bloqueadas++;
 					continue;
 				}
-				const r = ofertas.gravar(app, dados, { origem: 'fonte', status: 'nova' });
-				const o = r.rec;
+				const g = ofertas.gravar(app, dados, { origem: 'fonte', status: 'nova' });
+				const o = g.rec;
 				let mudou = false;
-				if (!r.nova) repetidas++;
-				if (r.nova || !o.getString('fonte')) {
+				if (!g.nova) r.repetidas++;
+				if (g.nova || !o.getString('fonte')) {
 					o.set('fonte', fonte.id);
-					if (r.nova && fonte.getString('categoria')) o.set('categoria', fonte.getString('categoria'));
+					if (g.nova && fonte.getString('categoria')) o.set('categoria', fonte.getString('categoria'));
 					mudou = true;
 				}
 				if (cupom && !o.getString('cupom')) {
@@ -85,22 +95,23 @@ function lerFonte(app, fonte, opcoes) {
 					mudou = true;
 				}
 				if (mudou) app.save(o);
-				if (r.nova) {
-					importadas++;
-					ids.push(o.id);
+				if (g.nova) {
+					r.importadas++;
+					r.ids.push(o.id);
 				}
 			} catch (err) {
-				erros.push(String((err && err.message) || err).slice(0, 200));
+				r.erros.push(String((err && err.message) || err).slice(0, 200));
 			}
 		}
+		if (m.ts > maiorTs) maiorTs = m.ts;
 	}
 	const f = app.findRecordById('fontes', fonte.id);
-	f.set('ultimo_ts', maiorTs || Math.floor(Date.now() / 1000));
+	f.set('ultimo_ts', maiorTs || (r.pendentes ? 0 : Math.floor(Date.now() / 1000)));
 	f.set('ultima_leitura', u.dataPB(new Date()));
-	f.set('importadas', f.getInt('importadas') + importadas);
-	f.set('ultimo_erro', erros.length ? erros.slice(0, 3).join(' · ') : '');
+	f.set('importadas', f.getInt('importadas') + r.importadas);
+	f.set('ultimo_erro', r.erros.length ? r.erros.slice(0, 3).join(' · ') : '');
 	app.save(f);
-	return { importadas, ignoradas, repetidas, erros, ids };
+	return r;
 }
 
 /** Lê todas as fontes ativas; as ofertas novas passam pelo modo automático (se ligado). */

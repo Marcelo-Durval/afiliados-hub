@@ -463,5 +463,17 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 	let agendados = 0;
 	if (r.ids.length) agendados = require(`${__hooks}/lib/auto.js`).rodar(e.app, r.ids).agendados;
 	u.auditar(e.app, user.id, 'fonte.ler', `${f.getString('nome')}: ${r.importadas} nova(s)`, f.id);
-	return e.json(200, { importadas: r.importadas, ignoradas: r.ignoradas, repetidas: r.repetidas, erros: r.erros, agendados });
+	return e.json(200, {
+		importadas: r.importadas,
+		ignoradas: r.ignoradas,
+		repetidas: r.repetidas,
+		erros: r.erros,
+		agendados,
+		mensagens: r.mensagens,
+		mercadolivre: r.mercadolivre,
+		outras: r.outras,
+		bloqueadas: r.bloqueadas,
+		pendentes: r.pendentes,
+		lida_antes: f.getString('ultima_leitura')
+	});
 });

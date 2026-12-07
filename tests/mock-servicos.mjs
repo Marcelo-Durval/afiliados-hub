@@ -274,6 +274,19 @@ function waha(req, res, corpo) {
 		];
 		return json(res, 200, { id: '120363000000000077@g.us' });
 	}
+	// canal com muitas ofertas de uma vez (35 links): a leitura continua de onde parou
+	if (url.startsWith('/api/default/chats/muitos%40newsletter/messages')) {
+		const agora = Math.floor(Date.now() / 1000);
+		return json(
+			res,
+			200,
+			Array.from({ length: 35 }, (_, i) => ({
+				id: 'mm' + i,
+				timestamp: agora - 3000 + i * 60,
+				body: `Oferta ${i + 1}: https://shopee.com.br/product/333444/99887766554?m=${i}`
+			}))
+		);
+	}
 	// mensagens do grupo de achadinhos (fonte): a panela (já é oferta, com fonte e cupom)
 	if (url.startsWith('/api/default/chats/120363000000000077%40g.us/messages')) {
 		const agora = Math.floor(Date.now() / 1000);
