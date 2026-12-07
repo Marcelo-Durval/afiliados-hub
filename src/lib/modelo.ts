@@ -12,6 +12,10 @@ export const CAMPOS: { nome: string; descricao: string }[] = [
 	{ nome: 'desconto', descricao: 'Desconto em %' },
 	{ nome: 'cupom', descricao: 'Cupom (se houver)' },
 	{ nome: 'loja', descricao: 'Nome da loja' },
+	{
+		nome: 'loja_oficial',
+		descricao: '“Loja oficial” quando a loja é oficial (senão a linha some)'
+	},
 	{ nome: 'plataforma', descricao: 'Shopee, Amazon…' },
 	{ nome: 'vendas', descricao: 'Quantidade vendida' },
 	{ nome: 'avaliacao', descricao: 'Nota (ex.: 4,8)' },
@@ -29,6 +33,7 @@ export const EXEMPLO: Record<string, string> = {
 	desconto: '40%',
 	cupom: '',
 	loja: 'Loja Som',
+	loja_oficial: 'Loja oficial',
 	plataforma: 'Shopee',
 	vendas: '1520',
 	avaliacao: '4,8',

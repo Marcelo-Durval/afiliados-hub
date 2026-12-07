@@ -5,6 +5,25 @@
  * permissões, datas e formatação).
  */
 
+/**
+ * O PocketBase troca o `$app` global pelo `e.app` de cada evento. Evento disparado dentro de
+ * uma transação (ex.: simulação do agente) deixa o `$app` daquela VM apontando para a
+ * transação — que depois fecha. Um cron que cair nessa VM falharia com "transaction has
+ * already been committed or rolled back". Chamado no começo de cada cron: volta para o app principal.
+ */
+function curarApp() {
+	try {
+		if (!$app.isTransactional()) return true;
+		const principal = $app.store().get('app_principal');
+		if (principal && !principal.isTransactional()) {
+			$app = principal; // eslint-disable-line no-global-assign
+			console.log('[app] cron pegou uma VM presa numa transação encerrada — voltou para o app principal');
+			return true;
+		}
+	} catch (_) {}
+	return false;
+}
+
 function config(app) {
 	const recs = app.findRecordsByFilter('configuracoes', '', '', 1, 0);
 	if (!recs.length) throw new BadRequestError('Configuração não encontrada.');
@@ -134,7 +153,7 @@ function sessaoPedida(e) {
 	return nome;
 }
 
-module.exports = {
+module.exports = { curarApp,
 	sessaoPedida,
 	config,
 	gravarConfig,

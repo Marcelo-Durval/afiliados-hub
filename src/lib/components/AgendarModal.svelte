@@ -49,6 +49,7 @@
 		'desconto',
 		'cupom',
 		'loja',
+		'loja_oficial',
 		'link'
 	];
 

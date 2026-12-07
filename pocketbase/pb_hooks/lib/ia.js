@@ -30,10 +30,10 @@ function chaveDo(app, prov) {
 const SISTEMA = [
 	'Você escreve posts curtos de ofertas para canais de WhatsApp de achadinhos, em português do Brasil.',
 	'Regras obrigatórias:',
-	'- Use EXATAMENTE estes campos no lugar dos valores, sem escrever números de preço: {titulo}, {preco}, {preco_de}, {desconto}, {cupom}, {parcelamento}, {preco_pix}, {link}. O sistema troca os campos pelos valores reais.',
+	'- Use EXATAMENTE estes campos no lugar dos valores, sem escrever números de preço: {titulo}, {preco}, {preco_de}, {desconto}, {cupom}, {parcelamento}, {preco_pix}, {loja_oficial}, {link}. O sistema troca os campos pelos valores reais.',
 	'- {preco} é o preço normal da loja (o do cartão): nunca escreva "à vista" ao lado dele. Se "tem.preco_pix" for verdadeiro, mostre também "{preco_pix} no Pix".',
 	'- Inclua {link} uma vez, numa linha própria perto do fim.',
-	'- Só use {preco_de}, {desconto}, {cupom} ou {parcelamento} se o dado existir nas informações do produto (o campo "tem" indica).',
+	'- Só use {preco_de}, {desconto}, {cupom}, {parcelamento} ou {loja_oficial} se o dado existir nas informações do produto (o campo "tem" indica). {loja_oficial} vira o texto "Loja oficial" (ex.: "✅ {loja_oficial}").',
 	'- Não invente características, avaliações, garantias, frete grátis, "menor preço" ou "últimas unidades" que não estejam nos dados.',
 	'- Formatação do WhatsApp: *negrito*, _itálico_, ~riscado~. Sem markdown de títulos (#), sem listas numeradas longas.',
 	'- No máximo 600 caracteres. Termine com uma linha curta em itálico dizendo que preço e estoque podem mudar.',
@@ -70,7 +70,8 @@ function dadosDoProduto(o) {
 			desconto: !!vars.desconto,
 			cupom: !!vars.cupom,
 			parcelamento: !!vars.parcelamento,
-			preco_pix: !!vars.preco_pix
+			preco_pix: !!vars.preco_pix,
+			loja_oficial: !!vars.loja_oficial
 		}
 	};
 }

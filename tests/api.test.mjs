@@ -1146,6 +1146,46 @@ await passo(
 	}
 );
 
+await passo(
+	'{loja_oficial}: "Loja oficial" só quando a loja é oficial; senão a linha some',
+	async () => {
+		const m = await req(
+			'POST',
+			'/api/collections/modelos/records',
+			{ nome: 'Modelo oficial', variacoes: ['*{titulo}*\n✅ {loja_oficial}\n💰 {preco}\n{link}'] },
+			dono
+		);
+		assert.equal(m.status, 200, m.txt);
+		const antes = (await req('GET', `/api/collections/ofertas/records/${ofertaId}`, null, dono))
+			.json;
+		try {
+			const previa = async () =>
+				(await req('POST', '/api/app/posts/previa', { oferta: ofertaId, modelo: m.json.id }, dono))
+					.json.texto;
+			for (const oficial of [true, false]) {
+				const u = await req(
+					'PATCH',
+					`/api/collections/ofertas/records/${ofertaId}`,
+					{ loja_oficial: oficial },
+					dono
+				);
+				assert.equal(u.status, 200, u.txt);
+				const t = await previa();
+				if (oficial) assert.match(t, /✅ Loja oficial\n/, t);
+				else assert.doesNotMatch(t, /✅|Loja oficial/, t);
+			}
+		} finally {
+			await req(
+				'PATCH',
+				`/api/collections/ofertas/records/${ofertaId}`,
+				{ loja_oficial: antes.loja_oficial },
+				dono
+			);
+			await req('DELETE', `/api/collections/modelos/records/${m.json.id}`, null, dono);
+		}
+	}
+);
+
 await passo('"{preco} à vista" no modelo não chama o preço do cartão de à vista', async () => {
 	const m = await req(
 		'POST',
