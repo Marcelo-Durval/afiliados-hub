@@ -189,6 +189,7 @@ SHOPEE_API_URL=http://127.0.0.1:8787/graphql WAHA_URL=http://127.0.0.1:8787 WAHA
 
 ```bash
 PB_BIN=/caminho/pocketbase npm run test:api   # ponta a ponta: PocketBase real + dublês (≈1 min, espera o cron)
+PB_BIN=/caminho/pocketbase npm run test:cron  # crons depois de um hook em transação encerrada (≈2 min)
 npm run check                                 # tipos do painel
 ```
 

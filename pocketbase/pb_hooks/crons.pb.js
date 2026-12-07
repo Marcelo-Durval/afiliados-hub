@@ -8,7 +8,12 @@
 
 // ---------------------------------------------------------------- crons
 
+// Aqui (carregamento) `$app` é o app de verdade: guarda para os crons se recuperarem
+// de uma VM que ficou com `$app` de transação encerrada (ver util.appDoCron).
+require(`${__hooks}/lib/util.js`).guardarAppBase($app);
+
 cronAdd('app_despacho', '* * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	const fila = require(`${__hooks}/lib/fila.js`);
 	try {
 		const r = fila.despachar($app);
@@ -20,6 +25,7 @@ cronAdd('app_despacho', '* * * * *', () => {
 
 /** Agente de IA: pedido manual, execução a cada N horas ou urgente (fila quase vazia). */
 cronAdd('app_agente', '* * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	try {
 		const r = require(`${__hooks}/lib/agente.js`).tick($app);
 		if (r) console.log('[agente]', r.status, r.resumo);
@@ -29,6 +35,7 @@ cronAdd('app_agente', '* * * * *', () => {
 });
 
 cronAdd('app_vendas', '17 */2 * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	const u = require(`${__hooks}/lib/util.js`);
 	const cfg = u.config($app);
 	if (!cfg.getString('shopee_app_id') || !u.segredo($app, 'shopee_secret')) return;
@@ -48,6 +55,7 @@ cronAdd('app_vendas', '17 */2 * * *', () => {
 
 // WhatsApp caiu/voltou → aviso no ntfy (só na mudança de estado); número novo → aquecimento
 cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	const u = require(`${__hooks}/lib/util.js`);
 	const waha = require(`${__hooks}/lib/waha.js`);
 	const ntfy = require(`${__hooks}/lib/ntfy.js`);
@@ -103,6 +111,7 @@ cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
 
 // modo demonstração: preenche a instância na primeira vez (não faz nada fora do demo)
 cronAdd('app_demo', '* * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	const demo = require(`${__hooks}/lib/demo.js`);
 	if (!demo.ativo()) return;
 	try {
@@ -114,6 +123,7 @@ cronAdd('app_demo', '* * * * *', () => {
 
 // fontes: lê os canais e grupos seguidos a cada 10 minutos
 cronAdd('app_fontes', '*/10 * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	if (!require(`${__hooks}/lib/plano.js`).atual().fontes) return;
 	if ($app.countRecords('fontes', $dbx.exp('ativa = 1')) === 0) return;
 	try {
@@ -127,6 +137,7 @@ cronAdd('app_fontes', '*/10 * * * *', () => {
 });
 
 cronAdd('app_destravar', '*/10 * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	try {
 		require(`${__hooks}/lib/fila.js`).destravar($app);
 	} catch (err) {
@@ -135,6 +146,7 @@ cronAdd('app_destravar', '*/10 * * * *', () => {
 });
 
 cronAdd('app_busca_automatica', '7 * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	try {
 		const r = require(`${__hooks}/lib/busca.js`).rodar($app, false);
 		if (r.rodou) console.log('[busca automática]', r.mensagem);
@@ -145,6 +157,7 @@ cronAdd('app_busca_automatica', '7 * * * *', () => {
 
 // alertas de preço da vitrine: confere de hora em hora
 cronAdd('app_alertas', '25 * * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	try {
 		const r = require(`${__hooks}/lib/alertas.js`).verificar($app);
 		if (r.conferidos || r.avisados) console.log('[alertas]', JSON.stringify(r));
@@ -155,6 +168,7 @@ cronAdd('app_alertas', '25 * * * *', () => {
 
 // limpeza: cliques com mais de 1 ano e auditoria com mais de 180 dias
 cronAdd('app_limpeza', '30 4 * * *', () => {
+	require(`${__hooks}/lib/util.js`).appDoCron();
 	const u = require(`${__hooks}/lib/util.js`);
 	try {
 		$app.db().newQuery('DELETE FROM cliques WHERE created < {:d}').bind({ d: u.dataPB(Date.now() - 365 * 86400000) }).execute();

@@ -22,3 +22,5 @@ jobs:
           unzip -q /tmp/pb.zip -d /tmp/pb
       - name: Teste de ponta a ponta da API
         run: PB_BIN=/tmp/pb/pocketbase npm run test:api
+      - name: Crons depois de transação encerrada
+        run: PB_BIN=/tmp/pb/pocketbase npm run test:cron

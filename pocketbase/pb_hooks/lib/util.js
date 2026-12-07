@@ -134,7 +134,36 @@ function sessaoPedida(e) {
 	return nome;
 }
 
+/**
+ * `$app` confiável para os crons.
+ *
+ * O PocketBase reaproveita as VMs dos hooks (pool) e, ao rodar um hook de registro,
+ * faz `$app = e.app` na VM. Se o hook rodou dentro de uma transação (ex.: onRecordCreate
+ * de posts durante a simulação do agente, que roda numa transação sempre desfeita),
+ * a VM fica com `$app` = transação já encerrada. Rotas e hooks trocam o `$app` ao
+ * começar, mas o cronAdd não: o próximo cron que pegar essa VM falha com
+ * "sql: transaction has already been committed or rolled back".
+ *
+ * guardarAppBase() roda no carregamento dos hooks (crons.pb.js), quando `$app` é o
+ * app de verdade; appDoCron() vai no início de cada cron e devolve o `$app` ao normal.
+ */
+const CHAVE_APP_BASE = 'app_base';
+
+function guardarAppBase(app) {
+	app.store().set(CHAVE_APP_BASE, app);
+}
+
+function appDoCron() {
+	if ($app.isTransactional()) {
+		const base = $app.store().get(CHAVE_APP_BASE);
+		if (base) $app = base;
+	}
+	return $app;
+}
+
 module.exports = {
+	guardarAppBase,
+	appDoCron,
 	sessaoPedida,
 	config,
 	gravarConfig,
