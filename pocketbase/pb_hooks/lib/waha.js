@@ -216,7 +216,8 @@ function idDe(v) {
 }
 
 /** Lista grupos e canais (só canais em que a conta é dona/admin). */
-function listarChats(app) {
+/** Grupos de que o número participa: [{ chat_id, nome, tipo: 'grupo' }]. */
+function listarGrupos(app) {
 	const s = sessao(app);
 	const out = [];
 	const g = chamar('GET', `/api/${encodeURIComponent(s)}/groups`);
@@ -228,6 +229,12 @@ function listarChats(app) {
 		if (!id) continue;
 		out.push({ chat_id: id, nome: it.subject || it.name || it.Name || (it.groupMetadata && it.groupMetadata.subject) || id, tipo: 'grupo' });
 	}
+	return out;
+}
+
+function listarChats(app) {
+	const s = sessao(app);
+	const out = listarGrupos(app);
 	// canais: nem todo motor suporta — falha aqui não impede os grupos
 	const c = chamar('GET', `/api/${encodeURIComponent(s)}/channels`);
 	if (c.status < 400 && Array.isArray(c.json)) {
@@ -289,6 +296,46 @@ function canalPorConvite(app, entrada) {
 	if (!ehCanal(id)) throw new BadRequestError('O WhatsApp não devolveu o id do canal.');
 	const role = String(r.json.role || '').toUpperCase();
 	return { chat_id: id, nome: r.json.name || id, tipo: 'canal', role: role, podePostar: !role || role === 'OWNER' || role === 'ADMIN' };
+}
+
+/**
+ * Grupo pelo link de convite (chat.whatsapp.com/CODIGO). Se o número ainda não
+ * participa, entra no grupo (para conseguir ler as mensagens).
+ * Devolve { chat_id, nome, tipo: 'grupo', entrou }.
+ */
+function grupoPorConvite(app, entrada) {
+	const txt = String(entrada || '').trim();
+	const m = /chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]{10,40})/i.exec(txt);
+	if (!m) throw new BadRequestError('Cole o link de convite do grupo (chat.whatsapp.com/...).');
+	const codigo = m[1];
+	const s = encodeURIComponent(sessao(app));
+	let id = '';
+	let nome = '';
+	const info = chamar('GET', `/api/${s}/groups/join-info?code=${encodeURIComponent(codigo)}`);
+	if (info.status === 404) throw new BadRequestError('Convite inválido ou expirado. Peça um link novo ao dono do grupo.');
+	if (info.status < 400 && info.json) {
+		const j = info.json;
+		id = idDe(j.id) || idDe(j.JID) || idDe(j.jid) || '';
+		nome = j.subject || j.name || j.Name || j.Subject || '';
+	}
+	const jaParticipa = id ? listarGrupos(app).some((g) => g.chat_id === id) : false;
+	let entrou = false;
+	if (!jaParticipa) {
+		const r = chamar('POST', `/api/${s}/groups/join`, { code: codigo });
+		if (r.status >= 400) {
+			if (r.status === 404 || r.status === 410) throw new BadRequestError('Convite inválido ou expirado. Peça um link novo ao dono do grupo.');
+			throw falhou(r, 'Não consegui entrar no grupo');
+		}
+		const j = r.json || {};
+		id = idDe(j.id) || idDe(j.JID) || idDe(j.jid) || idDe(j.groupId) || (typeof j === 'string' ? j : '') || id;
+		entrou = true;
+	}
+	if (!/@g\.us$/.test(id)) throw new BadRequestError('O WhatsApp não devolveu o id do grupo. Confira o link.');
+	if (!nome) {
+		const g = listarGrupos(app).filter((x) => x.chat_id === id)[0];
+		nome = (g && g.nome) || id;
+	}
+	return { chat_id: id, nome: nome, tipo: 'grupo', entrou: entrou };
 }
 
 /**
@@ -420,4 +467,4 @@ function sessaoReserva(app) {
 	return util.config(app).getString('waha_sessao_reserva').trim();
 }
 
-module.exports = { imagemLeve, previaSemFotoGrande, jaEnviada, codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };
+module.exports = { listarGrupos, grupoPorConvite, imagemLeve, previaSemFotoGrande, jaEnviada, codigoPareamento, chatDoNumero, enviarPreviaGrande, enviarImagem, canaisSeguidos, mensagens, normalizarMensagem, sessaoReserva, status, iniciar, qr, sair, listarChats, digitando, enviarTexto, ehCanal, canalPorConvite };

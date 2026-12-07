@@ -12,7 +12,7 @@
  *   PLANO_AUTOMATICO=0        modo automático
  *   PLANO_VENDAS=0            relatório de compras fechadas
  *   PLANO_RESERVA=0           número reserva
- *   PLANO_FONTES=0            ler ofertas de canais seguidos
+ *   PLANO_FONTES=0            ler ofertas de canais e grupos seguidos
  *   PLANO_IA=0                texto com IA
  *   PLANO_ALERTAS=0           alertas de preço na vitrine (login com Google)
  *   PLANO_AGENTE=0            agente de IA que opera a fila sozinho

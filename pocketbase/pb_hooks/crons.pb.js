@@ -112,7 +112,7 @@ cronAdd('app_demo', '* * * * *', () => {
 	}
 });
 
-// fontes: lê os canais seguidos a cada 10 minutos
+// fontes: lê os canais e grupos seguidos a cada 10 minutos
 cronAdd('app_fontes', '*/10 * * * *', () => {
 	if (!require(`${__hooks}/lib/plano.js`).atual().fontes) return;
 	if ($app.countRecords('fontes', $dbx.exp('ativa = 1')) === 0) return;

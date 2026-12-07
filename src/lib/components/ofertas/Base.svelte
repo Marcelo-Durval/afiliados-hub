@@ -511,7 +511,7 @@
 		</button>
 		<button
 			class="chip {soFontes ? 'on' : ''}"
-			title="Só ofertas que vieram dos canais que você segue"
+			title="Só ofertas que vieram dos canais e grupos que você segue"
 			onclick={() => {
 				soFontes = !soFontes;
 				carregar(1);

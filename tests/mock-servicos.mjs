@@ -256,8 +256,35 @@ function waha(req, res, corpo) {
 	if (url === '/api/default/groups')
 		return json(res, 200, [
 			{ id: { _serialized: '120363000000000001@g.us' }, subject: 'Ofertas VIP' },
-			{ id: '120363000000000002@g.us', name: 'Casa & Cozinha' }
+			{ id: '120363000000000002@g.us', name: 'Casa & Cozinha' },
+			...(estado.gruposExtras || [])
 		]);
+	// convite de grupo: só o código GrupoAchados12345 existe
+	if (url.startsWith('/api/default/groups/join-info')) {
+		if (!url.includes('code=GrupoAchados12345')) return json(res, 404, { message: 'not found' });
+		return json(res, 200, { JID: '120363000000000077@g.us', Name: 'Achadinhos da Galera' });
+	}
+	if (url === '/api/default/groups/join') {
+		const b = JSON.parse(corpo);
+		if (b.code !== 'GrupoAchados12345') return json(res, 404, { message: 'not found' });
+		estado.entrouNoGrupo = (estado.entrouNoGrupo || 0) + 1;
+		estado.gruposExtras = [
+			...(estado.gruposExtras || []),
+			{ id: '120363000000000077@g.us', subject: 'Achadinhos da Galera' }
+		];
+		return json(res, 200, { id: '120363000000000077@g.us' });
+	}
+	// mensagens do grupo de achadinhos (fonte): a panela (já é oferta, com fonte e cupom)
+	if (url.startsWith('/api/default/chats/120363000000000077%40g.us/messages')) {
+		const agora = Math.floor(Date.now() / 1000);
+		return json(res, 200, [
+			{
+				id: 'g1',
+				timestamp: agora - 200,
+				body: 'Panela baratinha! https://shopee.com.br/product/333444/99887766554'
+			}
+		]);
+	}
 	if (url === '/api/default/channels')
 		return json(res, 200, [
 			{ id: '120363999999999999@newsletter', name: 'Canal Ofertas', role: 'OWNER' },

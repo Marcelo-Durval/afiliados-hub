@@ -1914,6 +1914,82 @@ await passo(
 );
 
 await passo(
+	'fontes de grupo: grupos de que o número participa e convite de grupo (entra e lê)',
+	async () => {
+		const ctl = (b) =>
+			fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+		await ctl({ gruposExtras: [{ id: '120363000000000088@g.us', subject: 'Grupo da Turma' }] });
+		try {
+			const seg = await req('GET', '/api/app/fontes/seguidos', null, dono);
+			assert.equal(seg.status, 200, seg.txt);
+			assert.deepEqual(
+				seg.json.map((c) => [c.chat_id, c.tipo]),
+				[['120363000000000088@g.us', 'grupo']],
+				'grupo em que participa aparece; os destinos e o canal que já é fonte não'
+			);
+			// pela lista
+			const f1 = await req(
+				'POST',
+				'/api/app/fontes',
+				{ chat_id: '120363000000000088@g.us', nome: 'Grupo da Turma' },
+				dono
+			);
+			assert.equal(f1.status, 200, f1.txt);
+			assert.equal(f1.json.tipo, 'grupo');
+			// convite inválido
+			const ruim = await req(
+				'POST',
+				'/api/app/fontes',
+				{ link: 'https://chat.whatsapp.com/CodigoQueNaoExiste' },
+				dono
+			);
+			assert.equal(ruim.status, 400, ruim.txt);
+			assert.match(ruim.json.message, /expirado/);
+			// pelo convite: o número entra no grupo
+			const f2 = await req(
+				'POST',
+				'/api/app/fontes',
+				{ link: 'Entra aí: https://chat.whatsapp.com/GrupoAchados12345' },
+				dono
+			);
+			assert.equal(f2.status, 200, f2.txt);
+			assert.equal(f2.json.nome, 'Achadinhos da Galera');
+			assert.equal(f2.json.entrou, true);
+			const fonte = (await req('GET', `/api/collections/fontes/records/${f2.json.id}`, null, dono))
+				.json;
+			assert.equal(fonte.chat_id, '120363000000000077@g.us');
+			assert.equal(fonte.tipo, 'grupo');
+			// o mesmo convite de novo: já participa, não entra outra vez
+			const de2 = await req(
+				'POST',
+				'/api/app/fontes',
+				{ link: 'https://chat.whatsapp.com/GrupoAchados12345' },
+				dono
+			);
+			assert.equal(de2.status, 200, de2.txt);
+			assert.equal(de2.json.entrou, false);
+			assert.equal(de2.json.id, f2.json.id);
+			const est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+			assert.equal(est.entrouNoGrupo, 1);
+			// lê as mensagens do grupo: o link da panela é reconhecido (já era oferta)
+			const r = await req('POST', `/api/app/fontes/${f2.json.id}/ler`, {}, dono);
+			assert.equal(r.status, 200, r.txt);
+			assert.deepEqual(r.json.erros, []);
+			assert.equal(r.json.repetidas, 1, r.txt);
+			// grupo destino continua não podendo ser fonte
+			assert.equal(
+				(await req('POST', '/api/app/fontes', { chat_id: grupoVip.chat_id }, dono)).status,
+				400
+			);
+			for (const id of [f1.json.id, f2.json.id])
+				await req('DELETE', `/api/collections/fontes/records/${id}`, null, dono);
+		} finally {
+			await ctl({ gruposExtras: [] });
+		}
+	}
+);
+
+await passo(
 	'ajustes do cliente: links da loja, mais páginas, motivos, categoria que aprende, só categorias',
 	async () => {
 		// link de compartilhar do app (loja/SHOP/ITEM)

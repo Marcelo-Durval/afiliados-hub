@@ -80,9 +80,9 @@ Sem chave de IA (ou se a IA falhar) segue pelas regras (palavras da categoria, c
 
 Aba de Ofertas para garimpar ofertas com filtros no estilo da Oferta Relâmpago do app da Shopee — categoria, desconto (30%+, 50%+, 70%+), faixa de preço, comissão, nota, loja oficial e **⏳ termina hoje** (pelo fim da promoção de cada item) — com ordenação por desconto, vendas, comissão, preço ou "termina primeiro". Nada é gravado até escolher: marque as ofertas e **Só importar** ou **Agendar** (no canal da categoria, no próximo horário livre ou a partir de um horário). A API de afiliados não tem uma lista própria de Oferta Relâmpago; a tela usa a busca de ofertas (várias páginas) e filtra.
 
-### Fontes de ofertas (canais que você segue)
+### Fontes de ofertas (canais e grupos que você segue)
 
-Canais (ou grupos) de outros afiliados que o número conectado **segue** viram fonte de ofertas já filtradas (Ofertas → aba _Fontes_ → escolher entre os canais seguidos, ou colar o link de convite).
+Canais que o número conectado **segue** e grupos de que ele **participa** (de outros afiliados) viram fonte de ofertas já filtradas (Ofertas → aba _Fontes_ → escolher na lista, ou colar o link do canal ou do convite do grupo — com o convite, o número entra no grupo). Grupos que são destino seus não aparecem.
 
 - A cada 10 minutos o sistema lê as mensagens novas, pega os links da Shopee (completos ou encurtados), identifica o produto pela API e cria a oferta com o **seu link de afiliado**. O link e o texto de quem postou nunca são reaproveitados — o post sai com os seus modelos.
 - O **cupom** citado na mensagem ("Cupom: ACHEI10") é aproveitado; links da Amazon/Mercado Livre ficam para quando essas integrações chegarem.

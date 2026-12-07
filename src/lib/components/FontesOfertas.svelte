@@ -10,7 +10,7 @@
 	import Ajuda from '$lib/components/ui/Ajuda.svelte';
 
 	/**
-	 * Fontes de ofertas: canais (de outros afiliados) que a conta segue. O sistema
+	 * Fontes de ofertas: canais que a conta segue e grupos de que participa (de outros afiliados). O sistema
 	 * lê as mensagens novas a cada 10 min, pega os links da Shopee e cria as ofertas
 	 * com o link de afiliado próprio.
 	 */
@@ -50,7 +50,10 @@
 	async function adicionar(corpo: Record<string, unknown>) {
 		try {
 			const r = await api('fontes', corpo);
-			toast(`“${r.nome}” virou fonte de ofertas.`, 'success');
+			toast(
+				`“${r.nome}” virou fonte de ofertas.` + (r.entrou ? ' O número entrou no grupo.' : ''),
+				'success'
+			);
 			seguidos = seguidos.filter((s) => s.chat_id !== corpo.chat_id);
 			link = '';
 			await carregar();
@@ -100,14 +103,14 @@
 	>
 		<div class="min-w-0 flex-1">
 			<h2 class="section-title flex items-center gap-1">
-				Canais seguidos
+				Canais e grupos seguidos
 				<Ajuda>
-					As ofertas postadas nesses canais entram como “Novas” com o <b>seu</b> link de afiliado (o texto
-					e o link deles não são usados). Os canais são lidos a cada 10 minutos.
+					As ofertas postadas nesses canais e grupos entram como “Novas” com o <b>seu</b> link de afiliado
+					(o texto e o link deles não são usados). Eles são lidos a cada 10 minutos.
 				</Ajuda>
 			</h2>
 			{#if !conectado}<p class="text-[12.5px] text-fg-dim">
-					Conecte o WhatsApp para adicionar canais.
+					Conecte o WhatsApp para adicionar canais e grupos.
 				</p>{/if}
 		</div>
 		{#if ehDono()}
@@ -126,14 +129,20 @@
 		<EmptyState
 			icon="canal"
 			title="Nenhuma fonte"
-			text="Siga no WhatsApp os canais de achadinhos que você gosta e adicione aqui."
+			text="Siga no WhatsApp os canais (ou entre nos grupos) de achadinhos que você gosta e adicione aqui."
 		/>
 	{:else}
 		<div class="divide-y divide-[var(--border-soft)]">
 			{#each fontes as f (f.id)}
 				<div class="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
 					<div class="min-w-0 flex-1">
-						<div class="truncate text-[13.5px] font-semibold">{f.nome}</div>
+						<div class="flex items-center gap-1.5 truncate text-[13.5px] font-semibold">
+							<Icon nome={f.tipo === 'grupo' ? 'usuarios' : 'canal'} size={13} />
+							<span class="truncate">{f.nome}</span>
+							<span class="text-[11px] font-normal text-fg-dim">
+								{f.tipo === 'grupo' ? 'grupo' : 'canal'}
+							</span>
+						</div>
 						<div class="truncate text-[12px] text-fg-dim">
 							{f.importadas || 0} oferta(s) importada(s) · lida {f.ultima_leitura
 								? relativo(f.ultima_leitura)
@@ -193,21 +202,22 @@
 <Modal
 	bind:open={aberto}
 	title="Adicionar fonte de ofertas"
-	subtitle="Canais que o número conectado segue"
+	subtitle="Canais que o número conectado segue e grupos de que participa"
 >
 	{#if carregandoSeguidos}
-		<p class="text-[13px] text-fg-dim">Buscando os canais que você segue…</p>
+		<p class="text-[13px] text-fg-dim">Buscando os canais e grupos do número…</p>
 	{:else if !seguidos.length}
 		<p class="text-[13px] text-fg-dim">
-			Nenhum canal seguido encontrado (ou todos já são fontes). Siga o canal no WhatsApp do número
-			conectado, ou cole o link de convite abaixo.
+			Nenhum canal ou grupo encontrado (ou todos já são fontes). Siga o canal ou entre no grupo pelo
+			WhatsApp do número conectado, ou cole o link de convite abaixo.
 		</p>
 	{:else}
 		<div class="divide-y divide-[var(--border-soft)] rounded-lg border border-line">
 			{#each seguidos as c (c.chat_id)}
 				<div class="flex items-center gap-3 px-3 py-2.5">
-					<Icon nome="canal" size={15} />
+					<Icon nome={c.tipo === 'grupo' ? 'usuarios' : 'canal'} size={15} />
 					<span class="min-w-0 flex-1 truncate text-[13.5px]">{c.nome}</span>
+					<span class="text-[11.5px] text-fg-dim">{c.tipo === 'grupo' ? 'grupo' : 'canal'}</span>
 					<button
 						class="btn btn-sm"
 						onclick={() => adicionar({ chat_id: c.chat_id, nome: c.nome })}
@@ -228,13 +238,15 @@
 		<input
 			class="input flex-1"
 			bind:value={link}
-			placeholder="Ou cole o link do canal (https://whatsapp.com/channel/...)"
+			placeholder="Ou cole o link do canal ou do convite do grupo"
 		/>
 		<button class="btn btn-ghost" disabled={!link.trim()}>Adicionar</button>
 	</form>
 	<p class="field-hint">
-		Dica: escolha canais que já filtram bem — as ofertas passam só pelos seus bloqueios (palavras,
-		lojas) e entram como “Novas” (ou direto na fila, se o modo automático estiver ligado).
+		Com link de convite de grupo, o número conectado entra no grupo para conseguir ler as mensagens.
+		Dica: escolha canais e grupos que já filtram bem — as ofertas passam só pelos seus bloqueios
+		(palavras, lojas) e entram como “Novas” (ou direto na fila, se o modo automático estiver
+		ligado).
 	</p>
 	{#snippet footer()}
 		<button class="btn btn-ghost" onclick={() => (aberto = false)}>Fechar</button>

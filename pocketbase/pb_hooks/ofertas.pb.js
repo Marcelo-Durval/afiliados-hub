@@ -388,33 +388,50 @@ routerAdd('POST', '/api/app/pesquisa/importar', (e) => {
 });
 
 
-// ---------------------------------------------------------------- fontes (canais que a conta segue)
+// ---------------------------------------------------------------- fontes (canais e grupos que a conta segue)
 
+/** Canais que o número segue e grupos de que participa (menos os destinos e os que já são fonte). */
 routerAdd('GET', '/api/app/fontes/seguidos', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono']);
-	const ja = {};
-	for (const f of e.app.findRecordsByFilter('fontes', '', '', 500, 0)) ja[f.getString('chat_id')] = true;
-	const lista = require(`${__hooks}/lib/waha.js`)
-		.canaisSeguidos(e.app)
-		.filter((c) => !ja[c.chat_id]);
+	const waha = require(`${__hooks}/lib/waha.js`);
+	const fora = {};
+	for (const f of e.app.findRecordsByFilter('fontes', '', '', 500, 0)) fora[f.getString('chat_id')] = true;
+	for (const g of e.app.findRecordsByFilter('grupos', 'ativo = true', '', 1000, 0)) fora[g.getString('chat_id')] = true;
+	let canais = [];
+	let grupos = [];
+	let erroCanais = null;
+	try {
+		canais = waha.canaisSeguidos(e.app);
+	} catch (err) {
+		erroCanais = err;
+	}
+	try {
+		grupos = waha.listarGrupos(e.app);
+	} catch (err) {
+		if (erroCanais) throw erroCanais;
+	}
+	const lista = canais.concat(grupos).filter((c) => !fora[c.chat_id]);
 	return e.json(200, lista);
 });
 
-/** Adiciona uma fonte: { chat_id, nome } de um canal seguido, ou { link } de convite. */
+/** Adiciona uma fonte: { chat_id, nome } de um canal/grupo da lista, ou { link } de convite (canal ou grupo). */
 routerAdd('POST', '/api/app/fontes', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);
-	require(`${__hooks}/lib/plano.js`).exigirRecurso('fontes', 'Ler ofertas de canais seguidos');
+	require(`${__hooks}/lib/plano.js`).exigirRecurso('fontes', 'Ler ofertas de canais e grupos seguidos');
 	const b = u.corpo(e);
 	let chat = String(b.chat_id || '').trim();
 	let nome = String(b.nome || '').trim();
 	let tipo = /@g\.us$/.test(chat) ? 'grupo' : 'canal';
+	let entrou = false;
 	if (b.link) {
-		const c = require(`${__hooks}/lib/waha.js`).canalPorConvite(e.app, b.link);
+		const waha = require(`${__hooks}/lib/waha.js`);
+		const c = /chat\.whatsapp\.com\//i.test(String(b.link)) ? waha.grupoPorConvite(e.app, b.link) : waha.canalPorConvite(e.app, b.link);
 		chat = c.chat_id;
 		nome = c.nome;
-		tipo = 'canal';
+		tipo = c.tipo;
+		entrou = !!c.entrou;
 	}
 	if (!/^[\w.-]+@(newsletter|g\.us)$/.test(chat)) throw new BadRequestError('Canal ou grupo inválido.');
 	if (e.app.countRecords('grupos', $dbx.exp('chat_id = {:c} AND ativo = 1', { c: chat }))) {
@@ -433,14 +450,14 @@ routerAdd('POST', '/api/app/fontes', (e) => {
 	rec.set('ativa', true);
 	if (b.categoria !== undefined) rec.set('categoria', b.categoria || '');
 	e.app.save(rec);
-	u.auditar(e.app, user.id, 'fonte.adicionar', rec.getString('nome'), rec.id);
-	return e.json(200, { id: rec.id, nome: rec.getString('nome') });
+	u.auditar(e.app, user.id, 'fonte.adicionar', rec.getString('nome') + (entrou ? ' (entrou no grupo pelo convite)' : ''), rec.id);
+	return e.json(200, { id: rec.id, nome: rec.getString('nome'), tipo: tipo, entrou: entrou });
 });
 
 routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);
-	require(`${__hooks}/lib/plano.js`).exigirRecurso('fontes', 'Ler ofertas de canais seguidos');
+	require(`${__hooks}/lib/plano.js`).exigirRecurso('fontes', 'Ler ofertas de canais e grupos seguidos');
 	const f = e.app.findRecordById('fontes', e.request.pathValue('id'));
 	const r = require(`${__hooks}/lib/fontes.js`).lerFonte(e.app, f);
 	let agendados = 0;
