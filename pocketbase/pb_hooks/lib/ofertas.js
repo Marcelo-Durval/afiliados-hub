@@ -73,7 +73,8 @@ function gravar(app, dados, extra) {
 	for (const c of CAMPOS_PRECO) {
 		if (dados[c] !== undefined && dados[c] !== null) rec.set(c, dados[c]);
 	}
-	if (dados.oferta_fim) rec.set('oferta_fim', new Date(dados.oferta_fim).toISOString().replace('T', ' '));
+	// 01/01/3000 = "sem prazo" na Shopee: não é fim de promoção
+	if (dados.oferta_fim && new Date(dados.oferta_fim).getUTCFullYear() < 2900) rec.set('oferta_fim', new Date(dados.oferta_fim).toISOString().replace('T', ' '));
 	app.save(rec);
 	try {
 		require(`${__hooks}/lib/precos.js`).registrar(app, rec, rec.getFloat('preco'), precoVelho, nova);

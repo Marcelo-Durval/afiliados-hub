@@ -44,10 +44,14 @@
 		erro = '';
 		carregando = true;
 		try {
-			await pb.collection('users').authWithPassword(identidade.trim(), senha);
+			// usuário é sempre minúsculo; o e-mail vai como foi digitado
+			const id = identidade.trim();
+			await pb
+				.collection('users')
+				.authWithPassword(id.includes('@') ? id : id.toLowerCase(), senha);
 			goto(destino(), { replaceState: true });
 		} catch (e: any) {
-			erro = e?.status === 400 ? 'E-mail ou senha incorretos.' : erroMsg(e);
+			erro = e?.status === 400 ? 'Usuário/e-mail ou senha incorretos.' : erroMsg(e);
 		} finally {
 			carregando = false;
 		}
@@ -85,10 +89,12 @@
 					{aviso}
 				</p>{/if}
 			<label class="block">
-				<span class="field-label">E-mail</span>
+				<span class="field-label">E-mail ou usuário</span>
 				<input
 					class="input"
-					type="email"
+					type="text"
+					autocapitalize="none"
+					spellcheck="false"
 					autocomplete="username"
 					bind:value={identidade}
 					required

@@ -917,6 +917,36 @@ await passo('analista só lê; editor sem permissão no grupo é barrado', async
 		dono
 	);
 	assert.equal(nova.status, 200, 'dono redefine a senha sem a antiga: ' + nova.txt);
+	// login por nome de usuário (além do e-mail)
+	const un = await req(
+		'PATCH',
+		`/api/collections/users/records/${eduRec.id}`,
+		{ username: 'edu.silva' },
+		dono
+	);
+	assert.equal(un.status, 200, un.txt);
+	assert.equal(
+		(
+			await req('POST', '/api/collections/users/auth-with-password', {
+				identity: 'edu.silva',
+				password: 'outra-senha-123'
+			})
+		).status,
+		200,
+		'entra pelo usuário'
+	);
+	assert.equal(
+		(await req('PATCH', `/api/collections/users/records/${anaId}`, { username: 'edu.silva' }, dono))
+			.status,
+		400,
+		'usuário não repete'
+	);
+	assert.equal(
+		(await req('PATCH', `/api/collections/users/records/${anaId}`, { username: 'Ana Souza' }, dono))
+			.status,
+		400,
+		'só minúsculas, sem espaço'
+	);
 	const desativa = await req(
 		'PATCH',
 		`/api/collections/users/records/${eduRec.id}`,
@@ -2930,6 +2960,7 @@ await passo('relâmpago: explora com filtros sem gravar e importa só o escolhid
 		['Panela de Pressão Elétrica 5L'],
 		'faixa de preço'
 	);
+	assert.equal(caro.json.ofertas[0].oferta_fim, 0, '01/01/3000 da Shopee = sem prazo');
 	assert.equal(
 		(await req('GET', '/api/collections/ofertas/records?perPage=1', null, dono)).json.totalItems,
 		antes,
@@ -2982,6 +3013,37 @@ await passo('relâmpago: explora com filtros sem gravar e importa só o escolhid
 		method: 'POST',
 		body: JSON.stringify({ catErro: false })
 	});
+	// não agenda para depois do fim da promoção (o preço volta ao normal e o envio seria bloqueado)
+	const pan = await req(
+		'POST',
+		'/api/app/shopee/importar-itens',
+		{ itens: [{ item_id: caro.json.ofertas[0].item_id, shop_id: caro.json.ofertas[0].shop_id }] },
+		dono
+	);
+	const panId = pan.json.ids[0];
+	assert.equal(
+		(await req('GET', `/api/collections/ofertas/records/${panId}`, null, dono)).json.oferta_fim,
+		'',
+		'não grava o 3000 como fim'
+	);
+	const fimPromo = new Date(Date.now() + 30 * 60000).toISOString().replace('T', ' ');
+	await req('PATCH', `/api/collections/ofertas/records/${panId}`, { oferta_fim: fimPromo }, dono);
+	const tarde = await req(
+		'POST',
+		'/api/app/posts/agendar',
+		{
+			oferta: panId,
+			grupos: [grupoCasa.id],
+			quando: new Date(Date.now() + 3 * 3600000).toISOString(),
+			limite: 'ignorar',
+			forcar: true
+		},
+		dono
+	);
+	assert.equal(tarde.status, 200, tarde.txt);
+	assert.equal(tarde.json.criados.length, 0, 'não agenda depois do fim');
+	assert.match(tarde.json.avisos.join(' '), /termina às \d\d:\d\d de \d\d\/\d\d/);
+	await req('PATCH', `/api/collections/ofertas/records/${panId}`, { oferta_fim: '' }, dono);
 });
 
 await passo(
@@ -3767,7 +3829,7 @@ await passo(
 		const ag = await req(
 			'POST',
 			'/api/app/posts/agendar',
-			{ oferta: imp.json.id, grupos: [grupoVip.id], quando: '2099-03-01T12:00:00Z', forcar: true },
+			{ oferta: imp.json.id, grupos: [grupoVip.id], quando: '2098-03-01T12:00:00Z', forcar: true },
 			dono
 		);
 		assert.equal(ag.status, 200, ag.txt);

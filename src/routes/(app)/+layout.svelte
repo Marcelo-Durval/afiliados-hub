@@ -15,8 +15,7 @@
 	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import { iniciais } from '$lib/format';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
-	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
-	import { aplicarCorDaMarca, theme } from '$lib/theme.svelte';
+	import { aplicarCorDaMarca, theme, toggleMode } from '$lib/theme.svelte';
 	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 
 	let { children } = $props();
@@ -229,38 +228,38 @@
 					</p>
 				</div>
 			{/if}
-			<div class="border-t border-line-soft p-3">
-				<div class="flex items-center gap-1.5 rounded-lg px-1 py-1">
-					<button
-						class="conta flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-1 text-left"
-						onclick={() => (contaAberta = true)}
-						title="Minha conta · trocar senha"
-						aria-label="Minha conta e troca de senha"
+			<!-- rodapé do menu: conta numa linha (nome inteiro), ações com texto na de baixo -->
+			<div class="border-t border-line-soft p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+				<button
+					class="conta flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left"
+					onclick={() => (contaAberta = true)}
+					title="Minha conta · trocar senha"
+					aria-label="Minha conta e troca de senha"
+				>
+					<div
+						class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
+						style="background: var(--avatar-bg); color: var(--avatar-text)"
 					>
-						<div
-							class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-bold"
-							style="background: var(--avatar-bg); color: var(--avatar-text)"
-						>
-							{iniciais(appState.usuario.name || appState.usuario.email)}
+						{iniciais(appState.usuario.name || appState.usuario.email)}
+					</div>
+					<div class="min-w-0 flex-1">
+						<div class="truncate text-[13.5px] font-semibold">
+							{appState.usuario.name || appState.usuario.email}
 						</div>
-						<div class="min-w-0 flex-1">
-							<div class="truncate text-[13px] font-semibold">
-								{appState.usuario.name || appState.usuario.email}
-							</div>
+						<div class="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-fg-dim">
 							<StatusBadge status={appState.usuario.role} />
+							<span class="truncate">Minha conta</span>
 						</div>
+					</div>
+					<span class="shrink-0 text-fg-dim"><Icon nome="lock" size={15} /></span>
+				</button>
+				<div class="mt-2 grid grid-cols-2 gap-2">
+					<button class="btn btn-ghost btn-sm" onclick={toggleMode}>
+						<Icon nome={theme.mode === 'dark' ? 'sun' : 'moon'} size={15} />
+						{theme.mode === 'dark' ? 'Tema claro' : 'Tema escuro'}
 					</button>
-					<button
-						class="btn btn-ghost btn-icon"
-						onclick={() => (contaAberta = true)}
-						aria-label="Trocar senha"
-						title="Trocar senha"
-					>
-						<Icon nome="lock" size={16} />
-					</button>
-					<ThemeToggle />
-					<button class="btn btn-ghost btn-icon" onclick={sair} aria-label="Sair" title="Sair">
-						<Icon nome="sair" size={16} />
+					<button class="btn btn-ghost btn-sm" onclick={sair}>
+						<Icon nome="sair" size={15} /> Sair
 					</button>
 				</div>
 			</div>

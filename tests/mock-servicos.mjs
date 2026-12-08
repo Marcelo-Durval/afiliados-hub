@@ -60,7 +60,9 @@ const produtos = [
 		commissionRate: '0.05',
 		commission: '14.95',
 		sales: 87,
-		ratingStar: '4.6'
+		ratingStar: '4.6',
+		// a Shopee manda 01/01/3000 para item sem prazo de promoção
+		periodEndTime: 32503680000
 	}
 ];
 

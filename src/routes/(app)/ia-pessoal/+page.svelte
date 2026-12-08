@@ -105,7 +105,10 @@
 		A API para IA pessoal não faz parte do seu plano. Fale com quem vendeu para fazer upgrade.
 	</section>
 {:else}
-	<div class="grid items-start gap-4 lg:grid-cols-[1.1fr_1fr]">
+	<!-- min-w-0: os endereços longos quebram/rolam dentro do cartão em vez de esticar a página -->
+	<div
+		class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.1fr_1fr] [&_p_code]:break-all [&>*]:min-w-0"
+	>
 		<div class="space-y-4">
 			<section class="card card-pad space-y-3">
 				<h2 class="section-title">Como funciona</h2>

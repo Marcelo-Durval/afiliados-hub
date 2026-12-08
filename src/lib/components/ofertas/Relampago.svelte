@@ -80,12 +80,25 @@
 		}
 	}
 
+	// fim real da promoção (a Shopee manda 01/01/3000 para item sem prazo)
+	const temFim = (ms: number) => ms > agora && ms < agora + 365 * 86400000;
+	const hora = (ms: number) =>
+		new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+	const dia = (ms: number) =>
+		new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+
+	/** "acaba em 3h05 · às 21:15": quanto falta e o horário em que a promoção termina. */
 	function terminaEm(ms: number): string {
 		const min = Math.round((ms - agora) / 60000);
-		if (min <= 0) return 'encerrando';
-		if (min < 60) return `termina em ${min} min`;
-		const h = Math.floor(min / 60);
-		return `termina em ${h}h${String(min % 60).padStart(2, '0')}`;
+		if (min <= 0) return 'encerrando agora';
+		const hoje = dia(ms) === dia(agora);
+		const quando = hoje ? `às ${hora(ms)}` : `${dia(ms)} às ${hora(ms)}`;
+		if (min < 60) return `acaba em ${min} min · ${quando}`;
+		if (min < 48 * 60) {
+			const h = Math.floor(min / 60);
+			return `acaba em ${h}h${String(min % 60).padStart(2, '0')} · ${quando}`;
+		}
+		return `acaba em ${Math.round(min / 1440)} dias · ${quando}`;
 	}
 
 	function itensMarcados() {
@@ -338,8 +351,15 @@
 						>
 							-{Math.round(o.desconto)}%
 						</span>{/if}
-					{#if o.oferta_fim && o.oferta_fim > agora}<span
-							class="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 text-[11px] font-semibold text-white"
+					{#if temFim(o.oferta_fim)}<span
+							class="absolute inset-x-0 bottom-0 truncate px-2 py-1 text-[11px] font-semibold text-white {o.oferta_fim -
+								agora <
+							2 * 3600000
+								? 'bg-red/85'
+								: 'bg-black/60'}"
+							title="A promoção termina em {dia(o.oferta_fim)} às {hora(
+								o.oferta_fim
+							)}. Depois disso o preço volta ao normal — agende antes."
 						>
 							<Icon nome="ampulheta" size={12} class="inline" />
 							{terminaEm(o.oferta_fim)}

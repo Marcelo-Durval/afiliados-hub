@@ -448,6 +448,7 @@ function agendar(app, usuario, ofertaId, opcoes) {
 			if (opcoes.gruposTocados) opcoes.gruposTocados[grupo.id] = true;
 		} else horario = proximoHorario(app, grupo, cfg);
 		const ignorarAuto = opcoes.aPartirDe ? automaticosDesde(app, grupo.id, opcoes.aPartirDe) : null;
+		const conflitosAntes = conflitos.length;
 		const lim = limiteNoDia(cfg, horario, false);
 		let furarLimite = false;
 		if (lim && ocupadosNoDia(app, horario, ignorarAuto) >= lim) {
@@ -466,6 +467,22 @@ function agendar(app, usuario, ofertaId, opcoes) {
 					});
 				}
 			}
+		}
+
+		// promoção que acaba antes do horário: o preço volta ao normal e o envio seria bloqueado
+		const fimPromo = u.lerData(oferta, 'oferta_fim');
+		if (fimPromo && horario.getTime() > fimPromo.getTime() - 5 * 60000) {
+			const hh = (d) => {
+				const t = require(`${__hooks}/lib/ferramentas.js`).horaBR(u.dataPB(d)); // dd/mm/aaaa hh:mm
+				return `${t.slice(11)} de ${t.slice(0, 5)}`;
+			};
+			avisos.push(
+				fimPromo.getTime() <= Date.now()
+					? `"${nome}": a promoção de "${oferta.getString('titulo').slice(0, 40)}" já terminou — não agendado.`
+					: `"${nome}": a promoção de "${oferta.getString('titulo').slice(0, 40)}" termina às ${hh(fimPromo)} e o horário seria ${hh(horario)} — não agendado (o preço volta ao normal antes).`
+			);
+			conflitos.length = conflitosAntes;
+			continue;
 		}
 
 		const post = new Record(app.findCollectionByNameOrId('posts'));

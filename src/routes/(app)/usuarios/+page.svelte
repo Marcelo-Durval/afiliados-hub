@@ -19,7 +19,7 @@
 
 	let usuarios = $state<any[]>([]);
 	let aberto = $state(false);
-	let form = $state({ id: '', name: '', email: '', role: 'editor' });
+	let form = $state({ id: '', name: '', email: '', username: '', role: 'editor' });
 	let senhaGerada = $state('');
 	let salvando = $state(false);
 	let remover = $state<any>(null);
@@ -38,21 +38,33 @@
 	}
 
 	function novo() {
-		form = { id: '', name: '', email: '', role: 'editor' };
+		form = { id: '', name: '', email: '', username: '', role: 'editor' };
 		senhaGerada = '';
 		aberto = true;
 	}
 	function editar(u: any) {
-		form = { id: u.id, name: u.name, email: u.email, role: u.role };
+		form = { id: u.id, name: u.name, email: u.email, username: u.username || '', role: u.role };
 		senhaGerada = '';
 		aberto = true;
 	}
+
+	// nome de usuário: minúsculo, sem espaço nem acento
+	function usuarioLimpo() {
+		return form.username.trim().toLowerCase();
+	}
+	const usuarioValido = $derived(
+		!form.username.trim() || /^[a-z0-9._-]{3,40}$/.test(usuarioLimpo())
+	);
 
 	async function salvar() {
 		salvando = true;
 		try {
 			if (form.id) {
-				await pb.collection('users').update(form.id, { name: form.name, role: form.role });
+				await pb.collection('users').update(form.id, {
+					name: form.name,
+					username: usuarioLimpo(),
+					role: form.role
+				});
 				aberto = false;
 				toast('Acesso atualizado.', 'success');
 			} else {
@@ -60,6 +72,7 @@
 				await pb.collection('users').create({
 					name: form.name,
 					email: form.email.trim(),
+					username: usuarioLimpo(),
 					emailVisibility: true,
 					role: form.role,
 					ativo: true,
@@ -80,7 +93,7 @@
 		const senha = gerarSenha();
 		try {
 			await pb.collection('users').update(u.id, { password: senha, passwordConfirm: senha });
-			form = { id: u.id, name: u.name, email: u.email, role: u.role };
+			form = { id: u.id, name: u.name, email: u.email, username: u.username || '', role: u.role };
 			senhaGerada = senha;
 			aberto = true;
 		} catch (e) {
@@ -108,7 +121,7 @@
 	}
 
 	const mensagem = $derived(
-		`Seu acesso ao painel de ofertas:\n${location.origin}\nE-mail: ${form.email}\nSenha: ${senhaGerada}`
+		`Seu acesso ao painel de ofertas:\n${location.origin}\n${form.username ? `Usuário: ${form.username} (ou o e-mail ${form.email})` : `E-mail: ${form.email}`}\nSenha: ${senhaGerada}`
 	);
 	function copiar() {
 		navigator.clipboard.writeText(mensagem).then(() => toast('Copiado.', 'success'));
@@ -153,7 +166,9 @@
 							(você)
 						</span>{/if}
 				</div>
-				<div class="truncate text-[12px] text-fg-dim">{u.email} · desde {relativo(u.created)}</div>
+				<div class="truncate text-[12px] text-fg-dim">
+					{u.username ? `@${u.username} · ` : ''}{u.email} · desde {relativo(u.created)}
+				</div>
 			</div>
 			<div class="flex flex-wrap items-center gap-1.5">
 				<StatusBadge status={u.role} />
@@ -196,6 +211,22 @@
 			<Field label="E-mail" required>
 				<input class="input" type="email" bind:value={form.email} disabled={!!form.id} />
 			</Field>
+			<Field
+				label="Usuário (opcional)"
+				hint="Para entrar sem digitar o e-mail. De 3 a 40 letras minúsculas, números, ponto, hífen ou _."
+			>
+				<input
+					class="input"
+					bind:value={form.username}
+					autocapitalize="none"
+					autocomplete="off"
+					spellcheck="false"
+					placeholder="ex.: erika"
+				/>
+				{#if !usuarioValido}<span class="mt-1 block text-[12px] text-red">
+						Use só letras minúsculas sem acento, números, ponto, hífen ou _ (mínimo 3).
+					</span>{/if}
+			</Field>
 			<div>
 				<span class="field-label">Papel</span>
 				<div class="space-y-1.5">
@@ -226,7 +257,11 @@
 			<button class="btn" onclick={() => (aberto = false)}>Pronto</button>
 		{:else}
 			<button class="btn btn-ghost" onclick={() => (aberto = false)}>Cancelar</button>
-			<button class="btn" disabled={salvando || (!form.id && !form.email.trim())} onclick={salvar}>
+			<button
+				class="btn"
+				disabled={salvando || !usuarioValido || (!form.id && !form.email.trim())}
+				onclick={salvar}
+			>
 				{form.id ? 'Salvar' : 'Criar acesso'}
 			</button>
 		{/if}

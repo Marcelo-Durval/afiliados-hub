@@ -109,6 +109,15 @@ function num(v) {
 	return isFinite(n) ? n : 0;
 }
 
+/**
+ * Fim da promoção (ms) ou 0. A Shopee manda 01/01/3000 (32503680000) para item sem prazo;
+ * qualquer data a mais de um ano é tratada como "sem prazo".
+ */
+function fimDaPromocao(seg) {
+	const ms = num(seg) * 1000;
+	return ms > 0 && ms < Date.now() + 365 * 86400000 ? ms : 0;
+}
+
 /** Converte um nó da productOfferV2 no formato interno de oferta. */
 function normalizar(n) {
 	const preco = num(n.priceMin) || num(n.priceMax);
@@ -135,7 +144,7 @@ function normalizar(n) {
 		link_oferta: n.offerLink || '',
 		// shopType: 1 = loja oficial (Shopee Mall); pode vir como lista ou número
 		loja_oficial: Array.isArray(n.shopType) ? n.shopType.indexOf(1) >= 0 : Number(n.shopType) === 1,
-		oferta_fim: num(n.periodEndTime) > 0 ? num(n.periodEndTime) * 1000 : 0,
+		oferta_fim: fimDaPromocao(n.periodEndTime),
 		// categorias da Shopee (da mais geral à mais específica) — base da classificação que aprende
 		shopee_cats: Array.isArray(n.productCatIds) ? n.productCatIds.map((x) => String(x)).filter(Boolean) : []
 	};

@@ -119,7 +119,9 @@
 						</span>{/if}
 					{#if o.vendas}<span>{Number(o.vendas).toLocaleString('pt-BR')} vendidos</span>{/if}
 					{#if o.frete_gratis}<span class="font-semibold text-teal-text">Frete grátis</span>{/if}
-					{#if o.oferta_fim > Date.now()}<span class="text-yellow">
+					{#if o.oferta_fim > Date.now() && o.oferta_fim < Date.now() + 365 * 86400000}<span
+							class="text-yellow"
+						>
 							Promoção até {dataHoraBR(new Date(o.oferta_fim).toISOString())}
 						</span>{/if}
 				</div>
