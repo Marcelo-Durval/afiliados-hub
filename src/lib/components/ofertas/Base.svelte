@@ -628,7 +628,7 @@
 					></span>
 					{#if podeEditar()}
 						<select
-							class="input py-1.5 text-[12.5px]"
+							class="input min-w-0 flex-1 py-1.5 text-[12.5px]"
 							value={o.categoria || ''}
 							onchange={(ev) => classificar(o, (ev.currentTarget as HTMLSelectElement).value)}
 						>
@@ -640,7 +640,10 @@
 							{o.expand?.categoria?.nome || 'Sem categoria'}
 						</span>
 					{/if}
-					<span class="shrink-0 truncate text-[11.5px] text-fg-dim" title="Canal da categoria">
+					<span
+						class="max-w-[45%] min-w-0 truncate text-[11.5px] text-fg-dim"
+						title="Canal da categoria: {destinoDe(o.categoria)}"
+					>
 						→ {destinoDe(o.categoria)}
 					</span>
 				</div>

@@ -361,7 +361,10 @@
 								{' · '}{brl(o.comissao_valor)}{/if}
 						</div>
 						<div class="mt-1 flex flex-wrap gap-1 text-[10.5px]">
-							{#if o.categoria_nome}<span class="selo selo-borda">
+							{#if o.categoria_nome}<span
+									class="selo selo-borda block max-w-full truncate"
+									title={o.categoria_nome}
+								>
 									{o.categoria_nome}
 								</span>{/if}
 							{#if o.loja_oficial}<span

@@ -62,16 +62,17 @@
 			gerado fica guardado na oferta e é reaproveitado.
 		</p>
 		<Field label="IA usada">
-			<div class="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+			<div class="grid grid-cols-2 gap-1.5 2xl:grid-cols-4">
 				{#each [['claude', 'Claude', 'Anthropic'], ['gemini', 'Gemini', 'Google'], ['openai', 'ChatGPT', 'OpenAI'], ['openrouter', 'OpenRouter', 'Vários modelos']] as [id, nome, empresa] (id)}
 					<button
-						class="rounded-lg border px-3 py-2 text-left {(cfg.ia_provedor || 'claude') === id
+						class="min-w-0 rounded-lg border px-3 py-2 text-left {(cfg.ia_provedor || 'claude') ===
+						id
 							? 'border-accent bg-accent-soft text-accent'
 							: 'border-line text-fg-muted'}"
 						onclick={() => (cfg.ia_provedor = id)}
 					>
-						<div class="text-[13.5px] font-semibold">{nome}</div>
-						<div class="text-[11.5px] opacity-80">{empresa}</div>
+						<div class="truncate text-[13.5px] font-semibold">{nome}</div>
+						<div class="truncate text-[11.5px] opacity-80">{empresa}</div>
 					</button>
 				{/each}
 			</div>

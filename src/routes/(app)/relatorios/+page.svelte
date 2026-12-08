@@ -183,7 +183,7 @@
 {/if}
 {#if r && carregando}<div class="mb-3"><Carregando texto="Atualizando o período…" /></div>{/if}
 {#if r}
-	<div class="grid grid-cols-2 gap-3 lg:grid-cols-4 {carregando ? 'opacity-50' : ''}">
+	<div class="grid gap-3 min-[480px]:grid-cols-2 xl:grid-cols-4 {carregando ? 'opacity-50' : ''}">
 		<StatCard
 			label="Cliques"
 			value={r.cliques_periodo}

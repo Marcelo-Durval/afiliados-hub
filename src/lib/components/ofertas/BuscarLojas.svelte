@@ -446,7 +446,7 @@
 
 		{#if filtrosAbertos}
 			<div
-				class="grid grid-cols-2 gap-3 border-t border-line-soft pt-3 sm:grid-cols-4 lg:grid-cols-6"
+				class="grid grid-cols-2 gap-3 border-t border-line-soft pt-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6"
 			>
 				<label class="col-span-2 block">
 					<span class="field-label">Categoria da loja</span>
@@ -540,7 +540,7 @@
 					<span class="field-label">Sem as palavras</span>
 					<input class="input" bind:value={c.excluir} placeholder="capa, suporte" />
 				</label>
-				<div class="col-span-2 flex items-end gap-2 sm:col-span-4 lg:col-span-6">
+				<div class="col-span-full flex items-end gap-2">
 					{#if semDados.length && semDados.length < lojasUsadas.length}<p
 							class="flex-1 text-[11.5px] text-fg-dim"
 						>

@@ -40,6 +40,8 @@
 
 	// ---- seleção (vários posts de uma vez: reagendar ou cancelar)
 	let sel = $state<string[]>([]);
+	// abaixo de 1280px as colunas Cliques e Situação somem; o detalhe ocupa só as visíveis
+	let largo = $state(true);
 	const podeSelecionar = $derived(podeEditar() && (aba === 'agendado' || aba === 'erro'));
 	const selecionavel = (p: any) => p.status === 'agendado' || p.status === 'erro';
 	function alternarSel(id: string) {
@@ -355,6 +357,10 @@
 	}
 
 	onMount(() => {
+		const mq = matchMedia('(min-width: 1280px)');
+		largo = mq.matches;
+		const mudouLargura = () => (largo = mq.matches);
+		mq.addEventListener('change', mudouLargura);
 		const a = page.url.searchParams.get('aba');
 		if (a && ABAS.some(([v]) => v === a)) aba = a;
 		carregarSituacao();
@@ -373,6 +379,7 @@
 		});
 		return () => {
 			clearInterval(relogio);
+			mq.removeEventListener('change', mudouLargura);
 			pb.collection('posts').unsubscribe('*');
 		};
 	});
@@ -704,9 +711,9 @@
 								{/if}
 								<th class="w-20">Horário</th>
 								<th>Produto</th>
-								<th class="w-48">Canal</th>
-								<th class="w-20 text-right">Cliques</th>
-								<th class="w-28">Situação</th>
+								<th class="w-36 xl:w-48">Canal</th>
+								<th class="w-20 text-right max-xl:hidden">Cliques</th>
+								<th class="w-28 max-xl:hidden">Situação</th>
 								<th class="w-36 text-right"><span class="sr-only">Ações</span></th>
 							</tr>
 						</thead>
@@ -779,8 +786,8 @@
 											</div>
 										</div>
 									</td>
-									<td class="m-info">
-										<span class="inline-flex min-w-0 items-center gap-1.5">
+									<td class="m-info overflow-hidden">
+										<span class="flex min-w-0 items-center gap-1.5" title={p.expand?.grupo?.nome}>
 											<Icon
 												nome={p.expand?.grupo?.tipo === 'canal' ? 'canal' : 'whatsapp'}
 												size={13}
@@ -788,10 +795,10 @@
 											<span class="truncate">{p.expand?.grupo?.nome}</span>
 										</span>
 									</td>
-									<td class="m-oculto num text-right text-fg-muted">
+									<td class="m-oculto num text-right text-fg-muted max-xl:hidden">
 										{p.expand?.link ? p.expand.link.cliques || 0 : '—'}
 									</td>
-									<td class="m-oculto"><StatusBadge status={p.status} /></td>
+									<td class="m-oculto max-xl:hidden"><StatusBadge status={p.status} /></td>
 									<td class="m-fim">
 										<div class="flex items-center justify-end gap-1">
 											{#if podeEditar()}
@@ -872,7 +879,10 @@
 								</tr>
 								{#if aberto}
 									<tr class="detalhe">
-										<td colspan={podeSelecionar ? 7 : 6} class="m-linha bg-surface-2">
+										<td
+											colspan={(podeSelecionar ? 1 : 0) + (largo ? 6 : 4)}
+											class="m-linha bg-surface-2"
+										>
 											<div class="grid gap-4 py-1 lg:grid-cols-[1fr_320px]">
 												<div class="min-w-0 space-y-2">
 													{#if p.status === 'cancelado'}

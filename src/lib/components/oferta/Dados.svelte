@@ -31,10 +31,10 @@
 <div class="flex min-w-0 items-center gap-1.5 text-[11.5px] text-fg-dim">
 	{#if variasLojas()}<PlataformaBadge id={o.plataforma} curto />{/if}
 	{#if fonte}<span
-			class="inline-flex shrink-0 items-center gap-1 text-blue"
+			class="inline-flex max-w-[50%] min-w-0 shrink-0 items-center gap-1 text-blue"
 			title="Veio da fonte {fonte}"
 		>
-			<Icon nome="fonte" size={12} />{fonte}
+			<Icon nome="fonte" size={12} /><span class="truncate">{fonte}</span>
 		</span>{/if}
 	<span class="truncate">{partes.join(' · ')}</span>
 </div>
