@@ -469,12 +469,12 @@ const FERRAMENTAS = [
 		titulo: 'Agir sobre um post',
 		escreve: true,
 		descricao:
-			'Ação num post da programação: "cancelar" (com motivo opcional), "enviar_agora" (inclusive post com erro; se o preço mudou, sai com o preço atual), "reagendar" (novo horário) ou "editar_texto" (texto final, como vai sair).',
+			'Ação num post da programação: "cancelar" (com motivo opcional), "voltar_para_fila" (post cancelado volta à programação, no horário original se ainda der), "enviar_agora" (inclusive post com erro; se o preço mudou, sai com o preço atual), "reagendar" (novo horário) ou "editar_texto" (texto final, como vai sair).',
 		schema: {
 			type: 'object',
 			properties: {
 				post_id: { type: 'string' },
-				acao: { type: 'string', enum: ['cancelar', 'enviar_agora', 'reagendar', 'editar_texto'] },
+				acao: { type: 'string', enum: ['cancelar', 'voltar_para_fila', 'enviar_agora', 'reagendar', 'editar_texto'] },
 				motivo: { type: 'string', description: 'Para cancelar.' },
 				quando: { type: 'string', description: 'Para reagendar: data/hora (horário de Brasília).' },
 				texto: { type: 'string', description: 'Para editar_texto.' }
@@ -487,6 +487,7 @@ const FERRAMENTAS = [
 			let b;
 			if (a.acao === 'cancelar') b = { acao: 'cancelar', motivo: a.motivo || 'cancelado pela IA' };
 			else if (a.acao === 'enviar_agora') b = { acao: 'agora', limite: 'ignorar' };
+			else if (a.acao === 'voltar_para_fila') b = { acao: 'restaurar' };
 			else if (a.acao === 'reagendar') {
 				const q = lerHorario(a.quando);
 				if (q === 'proximo' || q === 'agora') throw new BadRequestError('Para reagendar, informe data e hora (ex.: 2026-12-08T10:00).');

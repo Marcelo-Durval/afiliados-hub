@@ -189,7 +189,7 @@ function refazerLogin(app, s) {
 	st = aguardar(app, s, 8);
 	if (st.status === 'FAILED' || st.status === 'STARTING') {
 		throw new BadRequestError(
-			'O WhatsApp continua sem iniciar mesmo com um login novo. Confira no servidor se o WAHA está no ar e atualizado (WhatsApp desatualizado também causa isso) e se o número não foi bloqueado.'
+			'O WhatsApp continua sem iniciar mesmo com um login novo — quase sempre é o WAHA do servidor desatualizado (o WhatsApp recusa versões antigas: "Client outdated (405)" no log). Peça para atualizar a instância (SaaS Hub → Atualizar, que baixa o WAHA novo) e conecte de novo.'
 		);
 	}
 	st.relogin = true; // o login antigo foi apagado: precisa ler o QR (ou digitar o código) de novo

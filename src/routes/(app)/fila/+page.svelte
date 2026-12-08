@@ -349,6 +349,7 @@
 						? `Vai sair no próximo minuto, com o preço atual (${brl(r.preco_aceito)}).`
 						: 'Vai sair no próximo minuto.',
 					reenviar: 'Reenvio na fila.',
+					restaurar: `De volta à fila — sai ${dataHoraBR(r?.agendado_para)}.`,
 					editar: 'Post atualizado.'
 				}[a] || 'Feito.',
 				'success'
@@ -733,12 +734,23 @@
 												{:else if p.status === 'cancelado'}
 													<button
 														class="btn btn-ghost btn-sm"
+														title="Volta para a programação: no horário original, se ainda der, ou no próximo horário livre do canal"
+														onclick={(e) => {
+															e.stopPropagation();
+															acao(p, 'restaurar');
+														}}
+													>
+														<Icon nome="undo" size={13} /> Voltar à fila
+													</button>
+													<button
+														class="btn btn-ghost btn-icon btn-sm"
+														title="Enviar agora"
 														onclick={(e) => {
 															e.stopPropagation();
 															acao(p, 'agora');
 														}}
 													>
-														<Icon nome="send" size={13} /> Enviar
+														<Icon nome="send" size={14} />
 													</button>
 												{/if}
 											{/if}

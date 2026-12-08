@@ -1042,4 +1042,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { simular, resumoLimite, reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { primeiroBuraco, simular, resumoLimite, reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };

@@ -164,7 +164,7 @@
 			travado = !!wa.travado;
 			if (wa.travado)
 				toast(
-					'Reiniciei, mas o WhatsApp ainda está carregando. Aguarde 1 minuto; se não sair disso, use “Conectar com QR novo”.',
+					'Reiniciei, mas o WhatsApp ainda está carregando. Aguarde 1 minuto; se não sair disso, use “Conectar com QR novo”. Se nem isso funcionar, o WAHA do servidor precisa ser atualizado.',
 					'warning',
 					9000
 				);

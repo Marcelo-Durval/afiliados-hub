@@ -1,7 +1,7 @@
 /// <reference path="../../pb_data/types.d.ts" />
 
 /**
- * Ações num post (editar, cancelar, enviar agora, reenviar). Usado pela rota da
+ * Ações num post (editar, cancelar, enviar agora, voltar para a fila, reenviar). Usado pela rota da
  * Programação e pelas ferramentas da API para IA pessoal — a mesma regra nos dois.
  * Devolve o objeto de resposta (ou { confirmar_limite } quando precisa da decisão da pessoa).
  */
@@ -109,6 +109,42 @@ function acaoPost(app, user, postId, b) {
 			p.set('cancelado_em', '');
 			p.set('motivo_cancelamento', '');
 			break;
+		case 'restaurar':
+			// cancelado → volta para a fila: no horário original se ainda der, senão no 1º horário livre do canal
+			if (st !== 'cancelado') throw new BadRequestError('Só posts cancelados voltam para a fila.');
+			{
+				const fila = require(`${__hooks}/lib/fila.js`);
+				const cfgR = u.config(app);
+				let of;
+				try {
+					of = app.findRecordById('ofertas', p.getString('oferta'));
+				} catch (_) {
+					throw new BadRequestError('A oferta deste post não existe mais.');
+				}
+				if (of.getString('status') === 'descartada') throw new BadRequestError('A oferta foi descartada — restaure a oferta antes.');
+				const dup = app.countRecords(
+					'posts',
+					$dbx.exp("oferta = {:o} AND grupo = {:g} AND id != {:id} AND status IN ('agendado', 'enviando')", { o: of.id, g: grupo.id, id: p.id })
+				);
+				if (dup) throw new BadRequestError(`Esta oferta já tem outro post agendado em ${grupo.getString('nome')}.`);
+				const original = u.lerData(p, 'agendado_para');
+				const desde = original && original.getTime() > Date.now() + 60000 ? original : new Date();
+				let quando = fila.primeiroBuraco(app, grupo, cfgR, desde, [p.id]);
+				quando = fila.encaixarNoLimite(app, grupo, cfgR, quando, [p.id]);
+				p.set('agendado_para', u.dataPB(quando));
+				p.set('status', 'agendado');
+				p.set('tentativas', 0);
+				p.set('erro', '');
+				p.set('ignorar_limite', false);
+				p.set('cancelado_por', '');
+				p.set('cancelado_em', '');
+				p.set('motivo_cancelamento', '');
+				if (of.getString('status') !== 'aprovada') {
+					of.set('status', 'aprovada');
+					app.save(of);
+				}
+			}
+			break;
 		case 'reenviar':
 			if (st !== 'enviado') throw new BadRequestError('Só posts já enviados podem ser reenviados.');
 			{
@@ -146,7 +182,7 @@ function acaoPost(app, user, postId, b) {
 			}
 		} catch (_) {}
 	}
-	return ({ ok: true, voltou_para_novas: voltouParaNovas, preco_aceito: precoAceito, texto_atualizado: textoAtualizado });
+	return ({ ok: true, voltou_para_novas: voltouParaNovas, preco_aceito: precoAceito, texto_atualizado: textoAtualizado, agendado_para: p.getString('agendado_para') });
 }
 
 module.exports = { acaoPost };

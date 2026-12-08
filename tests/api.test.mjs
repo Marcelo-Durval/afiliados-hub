@@ -4088,6 +4088,34 @@ await passo('IA pessoal: token, MCP (Claude/ChatGPT/Gemini) e REST', async () =>
 		(await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono)).json.status,
 		'cancelado'
 	);
+	// cancelado volta para a fila (pela IA e pela tela), no horário original se ainda der
+	const antes = (await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono))
+		.json;
+	const volta = await chamar('acao_post', { post_id: postIa.post_id, acao: 'voltar_para_fila' });
+	assert.equal(volta.isError, false, volta.content[0].text);
+	const pVolta = (await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono))
+		.json;
+	assert.equal(pVolta.status, 'agendado');
+	assert.equal(pVolta.cancelado_em, '');
+	if (new Date(antes.agendado_para.replace(' ', 'T') + 'Z') > new Date(Date.now() + 120000))
+		assert.equal(pVolta.agendado_para, antes.agendado_para, 'mantém o horário original');
+	const deNovo = await req(
+		'POST',
+		`/api/app/posts/${postIa.post_id}/acao`,
+		{ acao: 'restaurar' },
+		dono
+	);
+	assert.equal(deNovo.status, 400, 'só cancelado volta para a fila');
+	await req('POST', `/api/app/posts/${postIa.post_id}/acao`, { acao: 'cancelar' }, dono);
+	const pelaTela = await req(
+		'POST',
+		`/api/app/posts/${postIa.post_id}/acao`,
+		{ acao: 'restaurar' },
+		dono
+	);
+	assert.equal(pelaTela.status, 200, pelaTela.txt);
+	assert.ok(pelaTela.json.agendado_para);
+	await req('POST', `/api/app/posts/${postIa.post_id}/acao`, { acao: 'cancelar' }, dono);
 	// erro de ferramenta volta como resultado legível (a IA corrige sozinha)
 	const errado = await chamar('ver_oferta', { oferta_id: 'naoexiste12345' });
 	assert.equal(errado.isError, true);

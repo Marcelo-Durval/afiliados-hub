@@ -68,7 +68,7 @@ cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
 	// presa em "Iniciando" há mais de 10 min: reinicia sozinho (mantém o login)
 	try {
 		if (waha.destravar($app, st.sessao || u.config($app).getString('waha_sessao') || 'default', st)) {
-			ntfy.enviar($app, 'whatsapp', 'WhatsApp travado em "Iniciando"', 'Reiniciei a conexão sozinho. Se não voltar em alguns minutos, abra WhatsApp e canais e clique em Reiniciar.', {
+			ntfy.enviar($app, 'whatsapp', 'WhatsApp travado em "Iniciando"', 'Reiniciei a conexão sozinho. Se não voltar em alguns minutos, abra WhatsApp e canais e clique em Reiniciar. Se nem um login novo funcionar, o WAHA do servidor está desatualizado: atualize a instância pelo SaaS Hub.', {
 				prioridade: 4,
 				tags: ['warning'],
 				caminho: '/whatsapp'
