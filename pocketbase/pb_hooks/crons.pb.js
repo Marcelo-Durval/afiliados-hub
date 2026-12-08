@@ -65,6 +65,18 @@ cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
 	try {
 		st = waha.status($app);
 	} catch (_) {}
+	// presa em "Iniciando" há mais de 10 min: reinicia sozinho (mantém o login)
+	try {
+		if (waha.destravar($app, st.sessao || u.config($app).getString('waha_sessao') || 'default', st)) {
+			ntfy.enviar($app, 'whatsapp', 'WhatsApp travado em "Iniciando"', 'Reiniciei a conexão sozinho. Se não voltar em alguns minutos, abra WhatsApp e canais e clique em Reiniciar.', {
+				prioridade: 4,
+				tags: ['warning'],
+				caminho: '/whatsapp'
+			});
+		}
+	} catch (err) {
+		console.log('[whatsapp] destravar falhou:', err);
+	}
 	const cfg = u.config($app);
 	let mudou = false;
 	const antes = cfg.getString('wa_ultimo_status');
@@ -98,7 +110,9 @@ cronAdd('app_monitor_whatsapp', '*/5 * * * *', () => {
 	if (nomeReserva) {
 		let r = 'OFFLINE';
 		try {
-			r = waha.status($app, nomeReserva).status;
+			const str = waha.status($app, nomeReserva);
+			r = str.status;
+			waha.destravar($app, nomeReserva, str);
 		} catch (_) {}
 		if (r !== cfg.getString('wa_reserva_status')) {
 			if (cfg.getString('wa_reserva_status') === 'WORKING' && r !== 'WORKING') {

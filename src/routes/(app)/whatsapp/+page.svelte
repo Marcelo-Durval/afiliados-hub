@@ -30,6 +30,7 @@
 
 	async function status() {
 		wa = await api('whatsapp/status');
+		if (wa.status !== 'STARTING') travado = false;
 		if (wa.status === 'SCAN_QR_CODE' && ehDono()) {
 			try {
 				const r = await api('whatsapp/qr');
@@ -146,11 +147,27 @@
 		poll = setInterval(status, 5000);
 	}
 
-	async function conectar() {
+	/** Reiniciou e continuou em "Iniciando": oferece apagar o login e gerar QR novo. */
+	let travado = $state(false);
+	async function conectar(novoLogin = false) {
+		if (
+			novoLogin &&
+			!confirm(
+				'Isso desconecta o número salvo e mostra um QR code novo — você vai precisar ler o QR (ou digitar o código) no celular de novo. Continuar?'
+			)
+		)
+			return;
 		ocupado = true;
 		try {
-			const eraFalha = wa?.status === 'FAILED';
-			wa = await api('whatsapp/iniciar', {});
+			const eraFalha = wa?.status === 'FAILED' || wa?.status === 'STARTING';
+			wa = await api('whatsapp/iniciar', novoLogin ? { novo_login: true } : {});
+			travado = !!wa.travado;
+			if (wa.travado)
+				toast(
+					'Reiniciei, mas o WhatsApp ainda está carregando. Aguarde 1 minuto; se não sair disso, use “Conectar com QR novo”.',
+					'warning',
+					9000
+				);
 			if (wa.relogin)
 				toast(
 					'O login antigo não valia mais (o aparelho foi desconectado pelo celular). Conecte de novo pelo QR code ou pelo código.',
@@ -344,8 +361,22 @@
 					<button class="btn btn-danger" disabled={ocupado} onclick={desconectar}>
 						<Icon nome="power" size={15} /> Desconectar
 					</button>
-				{:else if wa?.status !== 'SCAN_QR_CODE' && wa?.status !== 'STARTING'}
-					<button class="btn" disabled={ocupado || wa?.status === 'OFFLINE'} onclick={conectar}>
+				{:else if wa?.status === 'STARTING'}
+					<button class="btn btn-ghost" disabled={ocupado} onclick={() => conectar()}>
+						<Icon nome="refresh" size={15} />
+						{ocupado ? 'Reiniciando…' : 'Reiniciar conexão'}
+					</button>
+					{#if travado}
+						<button class="btn btn-danger" disabled={ocupado} onclick={() => conectar(true)}>
+							<Icon nome="qr" size={15} /> Conectar com QR novo
+						</button>
+					{/if}
+				{:else if wa?.status !== 'SCAN_QR_CODE'}
+					<button
+						class="btn"
+						disabled={ocupado || wa?.status === 'OFFLINE'}
+						onclick={() => conectar()}
+					>
 						<Icon nome={wa?.status === 'FAILED' ? 'refresh' : 'qr'} size={15} />
 						{ocupado ? 'Conectando…' : wa?.status === 'FAILED' ? 'Reconectar' : 'Conectar WhatsApp'}
 					</button>
@@ -357,7 +388,14 @@
 		<ParearWhatsapp {qr} />
 	{:else if wa?.status === 'STARTING'}
 		<p class="mt-4 text-center text-[13px] text-fg-dim">
-			Iniciando… o QR code aparece em instantes.
+			{#if wa.conta}
+				Reconectando o número <b class="text-fg">{wa.conta.nome || ''}</b>… costuma levar menos de 1
+				minuto. Se ficar parado aqui, clique em <b class="text-fg">Reiniciar conexão</b> (o sistema também
+				reinicia sozinho depois de 10 minutos).
+			{:else}
+				Iniciando… o QR code aparece em instantes. Se demorar mais de 1 minuto, clique em
+				<b class="text-fg">Reiniciar conexão</b>.
+			{/if}
 		</p>
 	{/if}
 </section>
@@ -391,14 +429,21 @@
 						{noPlano('reserva') ? 'Ativar reserva' : 'Reserva: fora do plano'}
 					</button>
 				{:else}
-					{#if waR?.status !== 'WORKING' && waR?.status !== 'SCAN_QR_CODE' && waR?.status !== 'STARTING'}
+					{#if waR?.status !== 'WORKING' && waR?.status !== 'SCAN_QR_CODE'}
 						<button
 							class="btn"
 							disabled={ocupado || waR?.status === 'OFFLINE'}
 							onclick={conectarReserva}
 						>
-							<Icon nome={waR?.status === 'FAILED' ? 'refresh' : 'qr'} size={15} />
-							{waR?.status === 'FAILED' ? 'Reconectar reserva' : 'Conectar reserva'}
+							<Icon
+								nome={waR?.status === 'FAILED' || waR?.status === 'STARTING' ? 'refresh' : 'qr'}
+								size={15}
+							/>
+							{waR?.status === 'STARTING'
+								? 'Reiniciar reserva'
+								: waR?.status === 'FAILED'
+									? 'Reconectar reserva'
+									: 'Conectar reserva'}
 						</button>
 					{/if}
 					<button class="btn btn-ghost" disabled={ocupado} onclick={() => ligarReserva(false)}>

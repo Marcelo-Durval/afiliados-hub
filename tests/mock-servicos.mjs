@@ -355,12 +355,18 @@ function waha(req, res, corpo) {
 	}
 	if (url === '/api/sessions/default/restart' && req.method === 'POST') {
 		estado.chamadasSessao = (estado.chamadasSessao || []).concat('restart');
-		estado.sessao = estado.loginInvalido ? 'FAILED' : 'WORKING';
+		// presoIniciando: o WhatsApp não termina de carregar (só login novo resolve)
+		estado.sessao = estado.presoIniciando
+			? 'STARTING'
+			: estado.loginInvalido
+				? 'FAILED'
+				: 'WORKING';
 		return json(res, 201, { name: 'default', status: estado.sessao });
 	}
 	if (url === '/api/sessions/default/logout' && req.method === 'POST') {
 		estado.chamadasSessao = (estado.chamadasSessao || []).concat('logout');
 		estado.loginInvalido = false;
+		estado.presoIniciando = false;
 		estado.sessao = 'SCAN_QR_CODE';
 		return json(res, 201, { name: 'default', status: estado.sessao });
 	}

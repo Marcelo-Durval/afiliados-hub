@@ -21,8 +21,9 @@ routerAdd('GET', '/api/app/whatsapp/status', (e) => {
 routerAdd('POST', '/api/app/whatsapp/iniciar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono']);
-	const r = require(`${__hooks}/lib/waha.js`).iniciar(e.app, require(`${__hooks}/lib/util.js`).sessaoPedida(e));
-	u.auditar(e.app, user.id, 'whatsapp.iniciar', r.status, '');
+	const novoLogin = !!u.corpo(e).novo_login;
+	const r = require(`${__hooks}/lib/waha.js`).iniciar(e.app, u.sessaoPedida(e), { novoLogin });
+	u.auditar(e.app, user.id, 'whatsapp.iniciar', (novoLogin ? 'login novo → ' : '') + r.status + (r.travado ? ' (continua iniciando)' : ''), '');
 	return e.json(200, r);
 });
 

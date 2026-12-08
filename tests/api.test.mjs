@@ -8,6 +8,8 @@
  * colado → sincronizar grupos → agendar → despacho pelo cron → clique no
  * link curto → permissões por papel.
  */
+// datas do teste no mesmo fuso do servidor ("hoje"/"amanhã" de Brasília, inclusive depois das 21h)
+process.env.TZ = 'America/Sao_Paulo';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -416,6 +418,40 @@ await passo(
 			'não usa /start (no WAHA ele não faz nada em sessão FAILED)'
 		);
 		await ctl({ sessao: 'WORKING' });
+	}
+);
+
+await passo(
+	'WhatsApp preso em "Iniciando": Reiniciar mantém o login; QR novo só quando pedido',
+	async () => {
+		const ctl = (b) =>
+			fetch('http://127.0.0.1:8787/_controle', { method: 'POST', body: JSON.stringify(b) });
+		// passageiro: reiniciar resolve
+		await ctl({
+			sessao: 'STARTING',
+			presoIniciando: false,
+			loginInvalido: false,
+			chamadasSessao: []
+		});
+		const r1 = await req('POST', '/api/app/whatsapp/iniciar', {}, dono);
+		assert.equal(r1.status, 200, r1.txt);
+		assert.equal(r1.json.status, 'WORKING');
+		// preso de vez: avisa (travado) sem apagar o login
+		await ctl({ sessao: 'STARTING', presoIniciando: true, chamadasSessao: [] });
+		const r2 = await req('POST', '/api/app/whatsapp/iniciar', {}, dono);
+		assert.equal(r2.status, 200, r2.txt);
+		assert.equal(r2.json.status, 'STARTING');
+		assert.equal(r2.json.travado, true);
+		let est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		assert.deepEqual(est.chamadasSessao, ['restart'], 'não desloga sem a pessoa pedir');
+		// a pessoa pede QR novo
+		const r3 = await req('POST', '/api/app/whatsapp/iniciar', { novo_login: true }, dono);
+		assert.equal(r3.status, 200, r3.txt);
+		assert.equal(r3.json.status, 'SCAN_QR_CODE');
+		assert.equal(r3.json.relogin, true);
+		est = await (await fetch('http://127.0.0.1:8787/_estado')).json();
+		assert.deepEqual(est.chamadasSessao, ['restart', 'logout']);
+		await ctl({ sessao: 'WORKING', presoIniciando: false });
 	}
 );
 
@@ -1617,43 +1653,52 @@ await passo(
 			dono
 		);
 		assert.equal(pergunta.status, 200, pergunta.txt);
-		assert.equal(pergunta.json.criados.length, 0, 'não grava antes de decidir');
-		assert.equal(pergunta.json.confirmar_limite.total, 1, JSON.stringify(pergunta.json));
 		const amanha0 = new Date();
 		amanha0.setHours(24, 0, 0, 0);
-		assert.ok(
-			new Date(pergunta.json.confirmar_limite.itens[0].sugestao.replace(' ', 'T')) >= amanha0,
-			'sugere outro dia'
-		);
-		// "remarcar para o próximo vago"
-		const cheio = await req(
-			'POST',
-			'/api/app/posts/agendar',
-			{
-				oferta: panela.id,
-				grupos: [grupoCasa.id],
-				quando: 'proximo',
-				forcar: true,
-				limite: 'ajustar'
-			},
-			dono
-		);
-		assert.equal(cheio.status, 200, cheio.txt);
-		assert.ok(
-			new Date(cheio.json.criados[0].agendado_para.replace(' ', 'T')) >= amanha0,
-			'foi para outro dia: ' + cheio.json.criados[0].agendado_para
-		);
-		// lote também pergunta antes
-		const loteCheio = await req(
-			'POST',
-			'/api/app/posts/agendar-lote',
-			{ ofertas: [ofertaId], forcar: true },
-			dono
-		);
-		assert.ok(
-			loteCheio.json.confirmar_limite && loteCheio.json.criados === 0,
-			JSON.stringify(loteCheio.json)
-		);
+		// tarde da noite o próximo horário livre já é amanhã (fora do limite de hoje): grava direto
+		const jaAmanha =
+			pergunta.json.criados.length === 1 &&
+			new Date(pergunta.json.criados[0].agendado_para.replace(' ', 'T')) >= amanha0;
+		// post agendado para amanhã (usado mais abaixo)
+		let postAmanha = jaAmanha ? pergunta.json.criados[0] : null;
+		if (!jaAmanha) {
+			assert.equal(pergunta.json.criados.length, 0, 'não grava antes de decidir');
+			assert.equal(pergunta.json.confirmar_limite.total, 1, JSON.stringify(pergunta.json));
+			assert.ok(
+				new Date(pergunta.json.confirmar_limite.itens[0].sugestao.replace(' ', 'T')) >= amanha0,
+				'sugere outro dia'
+			);
+			// "remarcar para o próximo vago"
+			const cheio = await req(
+				'POST',
+				'/api/app/posts/agendar',
+				{
+					oferta: panela.id,
+					grupos: [grupoCasa.id],
+					quando: 'proximo',
+					forcar: true,
+					limite: 'ajustar'
+				},
+				dono
+			);
+			assert.equal(cheio.status, 200, cheio.txt);
+			assert.ok(
+				new Date(cheio.json.criados[0].agendado_para.replace(' ', 'T')) >= amanha0,
+				'foi para outro dia: ' + cheio.json.criados[0].agendado_para
+			);
+			postAmanha = cheio.json.criados[0];
+			// lote também pergunta antes
+			const loteCheio = await req(
+				'POST',
+				'/api/app/posts/agendar-lote',
+				{ ofertas: [ofertaId], forcar: true },
+				dono
+			);
+			assert.ok(
+				loteCheio.json.confirmar_limite && loteCheio.json.criados === 0,
+				JSON.stringify(loteCheio.json)
+			);
+		}
 		// "manter o horário": grava com ignorar_limite e o despacho não remarca
 		const agoraCheio = await req(
 			'POST',
@@ -1690,7 +1735,7 @@ await passo(
 		// "enviar agora" de um post da fila também pergunta
 		const agoraAcao = await req(
 			'POST',
-			`/api/app/posts/${cheio.json.criados[0].id}/acao`,
+			`/api/app/posts/${postAmanha.id}/acao`,
 			{ acao: 'agora' },
 			dono
 		);
@@ -1698,7 +1743,7 @@ await passo(
 		// reorganizar: com o dia cheio nada de hoje precisa mudar (já foi pedido o próximo vago)
 		const reo = await req('POST', '/api/app/fila/reorganizar', {}, dono);
 		assert.equal(reo.status, 200, reo.txt);
-		const pAgora = cheio.json.criados[0];
+		const pAgora = postAmanha;
 		await req('POST', `/api/app/posts/${pAgora.id}/acao`, { acao: 'cancelar' }, dono);
 
 		// número reserva
