@@ -185,4 +185,74 @@ function acaoPost(app, user, postId, b) {
 	return ({ ok: true, voltou_para_novas: voltouParaNovas, preco_aceito: precoAceito, texto_atualizado: textoAtualizado, agendado_para: p.getString('agendado_para') });
 }
 
-module.exports = { acaoPost };
+/**
+ * Vários posts de uma vez (seleção na Programação):
+ *   reagendar — a partir de `a_partir` (ou já), cada um no 1º horário livre do canal, na ordem
+ *               em que estavam; respeita intervalo, janela, horários de pico e limite do dia.
+ *   cancelar  — cancela (a oferta volta para "Novas" se não tiver outro post).
+ */
+function acaoLote(app, user, ids, b) {
+	const u = require(`${__hooks}/lib/util.js`);
+	const fila = require(`${__hooks}/lib/fila.js`);
+	const lista = (Array.isArray(ids) ? ids : []).map(String).filter(Boolean).slice(0, 500);
+	if (!lista.length) throw new BadRequestError('Selecione ao menos um post.');
+	const posts = [];
+	for (const id of lista) {
+		try {
+			const p = app.findRecordById('posts', id);
+			if (p.getString('status') === 'agendado' || p.getString('status') === 'erro') posts.push(p);
+		} catch (_) {}
+	}
+	if (!posts.length) throw new BadRequestError('Nenhum dos posts selecionados está na fila (agendado ou com erro).');
+	posts.sort((x, y) => (x.getString('agendado_para') < y.getString('agendado_para') ? -1 : 1));
+	const feitos = [];
+	const erros = [];
+	let ofertasDeVolta = 0;
+	if (b.acao === 'cancelar') {
+		for (const p of posts) {
+			try {
+				const r = acaoPost(app, user, p.id, { acao: 'cancelar', motivo: b.motivo || '' });
+				if (r.voltou_para_novas) ofertasDeVolta++;
+				feitos.push(p.id);
+			} catch (err) {
+				erros.push(String((err && err.message) || err).slice(0, 160));
+			}
+		}
+		return { ok: true, feitos: feitos.length, erros, ofertas_de_volta: ofertasDeVolta };
+	}
+	if (b.acao !== 'reagendar') throw new BadRequestError('Ação inválida.');
+	let desde = new Date();
+	if (b.a_partir) {
+		desde = new Date(b.a_partir);
+		if (isNaN(desde.getTime())) throw new BadRequestError('Data/hora inválida.');
+	}
+	const cfg = u.config(app);
+	const grupos = {};
+	// os horários antigos dos selecionados ficam livres; cada um que encaixa passa a ocupar o seu
+	const pendentes = posts.map((p) => p.id);
+	const horarios = [];
+	for (const p of posts) {
+		try {
+			const gid = p.getString('grupo');
+			const g = grupos[gid] || (grupos[gid] = app.findRecordById('grupos', gid));
+			let quando = fila.primeiroBuraco(app, g, cfg, desde, pendentes);
+			quando = fila.encaixarNoLimite(app, g, cfg, quando, pendentes);
+			acaoPost(app, user, p.id, { acao: 'editar', agendado_para: quando.toISOString() });
+			feitos.push(p.id);
+			horarios.push(quando.getTime());
+		} catch (err) {
+			erros.push(String((err && err.message) || err).slice(0, 160));
+		}
+		pendentes.splice(pendentes.indexOf(p.id), 1);
+	}
+	horarios.sort((x, y) => x - y);
+	return {
+		ok: true,
+		feitos: feitos.length,
+		erros,
+		primeiro: horarios.length ? u.dataPB(new Date(horarios[0])) : '',
+		ultimo: horarios.length ? u.dataPB(new Date(horarios[horarios.length - 1])) : ''
+	};
+}
+
+module.exports = { acaoPost, acaoLote };

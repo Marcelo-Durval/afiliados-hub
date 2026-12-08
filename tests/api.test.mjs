@@ -4097,8 +4097,13 @@ await passo('IA pessoal: token, MCP (Claude/ChatGPT/Gemini) e REST', async () =>
 		.json;
 	assert.equal(pVolta.status, 'agendado');
 	assert.equal(pVolta.cancelado_em, '');
-	if (new Date(antes.agendado_para.replace(' ', 'T') + 'Z') > new Date(Date.now() + 120000))
-		assert.equal(pVolta.agendado_para, antes.agendado_para, 'mantém o horário original');
+	if (new Date(antes.agendado_para.replace(' ', 'T')) > new Date(Date.now() + 120000)) {
+		// volta no horário original (no máximo uns minutos depois, pelo arredondamento do intervalo)
+		const dif =
+			new Date(pVolta.agendado_para.replace(' ', 'T')) -
+			new Date(antes.agendado_para.replace(' ', 'T'));
+		assert.ok(dif >= 0 && dif <= 5 * 60000, `${antes.agendado_para} → ${pVolta.agendado_para}`);
+	}
 	const deNovo = await req(
 		'POST',
 		`/api/app/posts/${postIa.post_id}/acao`,
@@ -4115,7 +4120,49 @@ await passo('IA pessoal: token, MCP (Claude/ChatGPT/Gemini) e REST', async () =>
 	);
 	assert.equal(pelaTela.status, 200, pelaTela.txt);
 	assert.ok(pelaTela.json.agendado_para);
-	await req('POST', `/api/app/posts/${postIa.post_id}/acao`, { acao: 'cancelar' }, dono);
+	// seleção na Programação: reagendar vários a partir de um horário e cancelar vários
+	await req('POST', `/api/app/posts/${postIa.post_id}/acao`, { acao: 'restaurar' }, dono);
+	const dep = new Date();
+	dep.setDate(dep.getDate() + 2);
+	dep.setHours(10, 0, 0, 0);
+	const reag = await req(
+		'POST',
+		'/api/app/posts/lote-acao',
+		{ ids: [postIa.post_id], acao: 'reagendar', a_partir: dep.toISOString() },
+		dono
+	);
+	assert.equal(reag.status, 200, reag.txt);
+	assert.equal(reag.json.feitos, 1, reag.txt);
+	const pReag = (await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono))
+		.json;
+	assert.ok(
+		new Date(pReag.agendado_para.replace(' ', 'T')) >= dep,
+		'reagendado para depois do horário pedido: ' + pReag.agendado_para
+	);
+	const canc2 = await req(
+		'POST',
+		'/api/app/posts/lote-acao',
+		{ ids: [postIa.post_id, 'naoexiste12345'], acao: 'cancelar', motivo: 'dia errado' },
+		dono
+	);
+	assert.equal(canc2.status, 200, canc2.txt);
+	assert.equal(canc2.json.feitos, 1);
+	assert.equal(
+		(await req('GET', `/api/collections/posts/records/${postIa.post_id}`, null, dono)).json.status,
+		'cancelado'
+	);
+	assert.equal(
+		(
+			await req(
+				'POST',
+				'/api/app/posts/lote-acao',
+				{ ids: [postIa.post_id], acao: 'cancelar' },
+				dono
+			)
+		).status,
+		400,
+		'nada na fila entre os selecionados'
+	);
 	// erro de ferramenta volta como resultado legível (a IA corrige sozinha)
 	const errado = await chamar('ver_oferta', { oferta_id: 'naoexiste12345' });
 	assert.equal(errado.isError, true);

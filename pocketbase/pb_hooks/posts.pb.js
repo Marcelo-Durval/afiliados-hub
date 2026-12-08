@@ -249,6 +249,14 @@ onRecordAfterDeleteSuccess((e) => {
 }, 'posts');
 
 /** Editar texto/horário, cancelar, reenviar ou mandar agora. */
+/** Vários posts de uma vez: { ids, acao: 'reagendar' | 'cancelar', a_partir?, motivo? } */
+routerAdd('POST', '/api/app/posts/lote-acao', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const user = u.exigir(e, ['dono', 'editor']);
+	const b = u.corpo(e);
+	return e.json(200, require(`${__hooks}/lib/acoes.js`).acaoLote(e.app, user, b.ids, b));
+});
+
 routerAdd('POST', '/api/app/posts/{id}/acao', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);

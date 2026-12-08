@@ -38,6 +38,82 @@
 	let editTexto = $state('');
 	let editData = $state('');
 
+	// ---- seleção (vários posts de uma vez: reagendar ou cancelar)
+	let sel = $state<string[]>([]);
+	const podeSelecionar = $derived(podeEditar() && (aba === 'agendado' || aba === 'erro'));
+	const selecionavel = (p: any) => p.status === 'agendado' || p.status === 'erro';
+	function alternarSel(id: string) {
+		sel = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id];
+	}
+	function alternarDia(lista: any[]) {
+		const ids = lista.filter(selecionavel).map((p) => p.id);
+		const todos = ids.every((id) => sel.includes(id));
+		sel = todos ? sel.filter((id) => !ids.includes(id)) : [...new Set([...sel, ...ids])];
+	}
+	let selecionandoTodos = $state(false);
+	/** Todos os posts do filtro atual (não só os desta página). */
+	async function selecionarTodos() {
+		selecionandoTodos = true;
+		try {
+			const r = await consulta(1, 500);
+			sel = r.items.filter(selecionavel).map((p: any) => p.id);
+			if (r.totalItems > 500) toast('Selecionei os primeiros 500.', 'warning');
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			selecionandoTodos = false;
+		}
+	}
+	let reagendarAberto = $state(false);
+	let reagendarModo = $state<'agora' | 'data'>('data');
+	let reagendarData = $state('');
+	let cancelarLoteAberto = $state(false);
+	let motivoLote = $state('');
+	let processandoLote = $state(false);
+	function abrirReagendar() {
+		const amanha = new Date();
+		amanha.setDate(amanha.getDate() + 1);
+		amanha.setHours(8, 0, 0, 0);
+		reagendarData = paraInputLocal(amanha.toISOString());
+		reagendarModo = 'data';
+		reagendarAberto = true;
+	}
+	async function loteAcao(corpo: Record<string, unknown>) {
+		processandoLote = true;
+		try {
+			const r = await api('posts/lote-acao', { ids: sel, ...corpo });
+			const falhas = r.erros?.length ? ` ${r.erros.length} não deu: ${r.erros[0]}` : '';
+			if (corpo.acao === 'reagendar')
+				toast(
+					`${r.feitos} post(s) reagendado(s)` +
+						(r.primeiro ? `: de ${dataHoraBR(r.primeiro)} até ${dataHoraBR(r.ultimo)}.` : '.') +
+						falhas,
+					r.erros?.length ? 'warning' : 'success',
+					8000
+				);
+			else
+				toast(
+					`${r.feitos} post(s) cancelado(s)` +
+						(r.ofertas_de_volta
+							? `; ${r.ofertas_de_volta} oferta(s) voltaram para a base (Novas).`
+							: '.') +
+						falhas,
+					r.erros?.length ? 'warning' : 'success',
+					8000
+				);
+			sel = [];
+			reagendarAberto = false;
+			cancelarLoteAberto = false;
+			motivoLote = '';
+			atualizarLista();
+			carregarSituacao();
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			processandoLote = false;
+		}
+	}
+
 	let cancelando = $state<any>(null);
 	let cancelarAberto = $state(false);
 	let motivoCancelar = $state('');
@@ -233,6 +309,7 @@
 		carregando = true;
 		if (!trocaDePagina) {
 			// troca de aba/filtro: limpa na hora e mostra o esqueleto
+			sel = [];
 			posts = [];
 			total = 0;
 			contar();
@@ -611,12 +688,23 @@
 						: ''}
 				</h2>
 				<div class="card overflow-hidden">
-					<table class="tabela-m table">
+					<table class="tabela-m table sm:table-fixed">
 						<thead>
 							<tr>
+								{#if podeSelecionar}
+									{@const idsDia = lista.filter(selecionavel).map((p) => p.id)}
+									<th class="w-10">
+										<input
+											type="checkbox"
+											aria-label="Selecionar os posts deste dia"
+											checked={idsDia.length > 0 && idsDia.every((id) => sel.includes(id))}
+											onchange={() => alternarDia(lista)}
+										/>
+									</th>
+								{/if}
 								<th class="w-20">Horário</th>
 								<th>Produto</th>
-								<th class="w-56">Canal</th>
+								<th class="w-48">Canal</th>
 								<th class="w-20 text-right">Cliques</th>
 								<th class="w-28">Situação</th>
 								<th class="w-36 text-right"><span class="sr-only">Ações</span></th>
@@ -626,7 +714,24 @@
 							{#each lista as p (p.id)}
 								{@const aberto = abertos.includes(p.id)}
 								{@const alerta = p.status === 'cancelado' || atrasado(p) || !!p.erro}
-								<tr class="click" onclick={() => alternar(p.id)}>
+								<tr
+									class="click {sel.includes(p.id) ? 'bg-accent/5' : ''}"
+									onclick={() => alternar(p.id)}
+								>
+									{#if podeSelecionar}
+										<td class="align-top">
+											{#if selecionavel(p)}
+												<input
+													type="checkbox"
+													class="mt-1"
+													aria-label="Selecionar"
+													checked={sel.includes(p.id)}
+													onclick={(e) => e.stopPropagation()}
+													onchange={() => alternarSel(p.id)}
+												/>
+											{/if}
+										</td>
+									{/if}
 									<td class="m-valor align-top">
 										<div class="mono text-[14px] font-bold">
 											{new Date(p.agendado_para.replace(' ', 'T')).toLocaleTimeString('pt-BR', {
@@ -767,7 +872,7 @@
 								</tr>
 								{#if aberto}
 									<tr class="detalhe">
-										<td colspan="6" class="m-linha bg-surface-2">
+										<td colspan={podeSelecionar ? 7 : 6} class="m-linha bg-surface-2">
 											<div class="grid gap-4 py-1 lg:grid-cols-[1fr_320px]">
 												<div class="min-w-0 space-y-2">
 													{#if p.status === 'cancelado'}
@@ -870,6 +975,92 @@
 		onmudar={(p) => carregar(p, true)}
 	/>
 {/if}
+
+{#if sel.length}
+	<div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 lg:bottom-6 lg:pl-64">
+		<div
+			class="card flex flex-wrap items-center gap-2 px-4 py-2.5 shadow-2xl"
+			style="background: var(--surface)"
+			role="status"
+		>
+			<span class="text-[13px] font-semibold whitespace-nowrap">{sel.length} selecionado(s)</span>
+			{#if total > sel.length}
+				<button class="btn btn-ghost btn-sm" disabled={selecionandoTodos} onclick={selecionarTodos}>
+					{selecionandoTodos ? 'Selecionando…' : `Selecionar todos os ${total} do filtro`}
+				</button>
+			{/if}
+			<button class="btn btn-sm" disabled={processandoLote} onclick={abrirReagendar}>
+				<Icon nome="clock" size={14} /> Reagendar
+			</button>
+			<button
+				class="btn btn-danger btn-sm"
+				disabled={processandoLote}
+				onclick={() => (cancelarLoteAberto = true)}
+			>
+				<Icon nome="ban" size={14} /> Cancelar
+			</button>
+			<button class="btn btn-ghost btn-sm" onclick={() => (sel = [])}>Limpar</button>
+		</div>
+	</div>
+{/if}
+
+<Modal bind:open={reagendarAberto} title="Reagendar {sel.length} post(s)">
+	<div class="space-y-3 text-[13.5px]">
+		<label class="flex items-start gap-2">
+			<input type="radio" value="data" bind:group={reagendarModo} class="mt-1" />
+			<span class="flex-1">
+				A partir de um dia e horário
+				{#if reagendarModo === 'data'}
+					<input class="input mt-1.5" type="datetime-local" bind:value={reagendarData} />
+				{/if}
+			</span>
+		</label>
+		<label class="flex items-start gap-2">
+			<input type="radio" value="agora" bind:group={reagendarModo} class="mt-1" />
+			<span>Nos próximos horários livres, a partir de agora</span>
+		</label>
+		<p class="text-[12.5px] text-fg-dim">
+			Cada post vai para o primeiro horário livre do seu canal, na mesma ordem de antes, respeitando
+			o intervalo entre posts, a janela de envio, os horários de pico e o limite do dia (o que não
+			couber passa para o dia seguinte).
+		</p>
+	</div>
+	{#snippet footer()}
+		<button class="btn btn-ghost" onclick={() => (reagendarAberto = false)}>Voltar</button>
+		<button
+			class="btn"
+			disabled={processandoLote || (reagendarModo === 'data' && !reagendarData)}
+			onclick={() =>
+				loteAcao({
+					acao: 'reagendar',
+					a_partir: reagendarModo === 'data' ? deInputLocal(reagendarData) : ''
+				})}
+		>
+			{processandoLote ? 'Reagendando…' : 'Reagendar'}
+		</button>
+	{/snippet}
+</Modal>
+
+<ConfirmDialog
+	bind:open={cancelarLoteAberto}
+	title="Cancelar {sel.length} post(s)?"
+	text="Eles não serão enviados. As ofertas que não tiverem outro post voltam para a base (aba Novas em Ofertas), prontas para agendar de novo. Dá para desfazer em Cancelados → Voltar à fila."
+	confirmLabel={processandoLote ? 'Cancelando…' : 'Cancelar posts'}
+	loading={processandoLote}
+	danger
+	onconfirm={() => loteAcao({ acao: 'cancelar', motivo: motivoLote })}
+>
+	<div class="mt-3">
+		<Field label="Motivo (opcional)">
+			<input
+				class="input"
+				maxlength="300"
+				placeholder="Ex.: agendei no dia errado"
+				bind:value={motivoLote}
+			/>
+		</Field>
+	</div>
+</ConfirmDialog>
 
 <ConfirmDialog
 	bind:open={cancelarAberto}
