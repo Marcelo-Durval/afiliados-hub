@@ -193,4 +193,43 @@ function resumoMotivos(motivos) {
 		.join(', ');
 }
 
-module.exports = { resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };
+/**
+ * Aprende: as categorias da Shopee `alvos` passam a cair em `catId`
+ * (e deixam de cair em qualquer outra categoria do app).
+ */
+function aprenderCategorias(app, catId, alvos) {
+	const novos = {};
+	for (const a of alvos) if (a) novos[String(a)] = true;
+	if (!catId || !Object.keys(novos).length) return;
+	for (const c of app.findRecordsByFilter('categorias', '', '', 200, 0)) {
+		let lista = [];
+		try {
+			lista = JSON.parse(c.getString('shopee_cats') || '[]').map(String);
+		} catch (_) {}
+		const antes = lista.length;
+		let mudou = false;
+		if (c.id === catId) {
+			for (const a in novos) if (lista.indexOf(a) < 0) lista.push(a);
+			mudou = lista.length !== antes;
+		} else {
+			lista = lista.filter((x) => !novos[x]);
+			mudou = lista.length !== antes;
+		}
+		if (mudou) {
+			c.set('shopee_cats', lista);
+			app.save(c);
+		}
+	}
+}
+
+/** Categoria mais específica da Shopee gravada na oferta ('' se não tiver). */
+function catShopeeDe(rec) {
+	try {
+		const sc = JSON.parse(rec.getString('shopee_cats') || '[]');
+		return Array.isArray(sc) && sc.length ? String(sc[sc.length - 1]) : '';
+	} catch (_) {
+		return '';
+	}
+}
+
+module.exports = { aprenderCategorias, catShopeeDe, resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };

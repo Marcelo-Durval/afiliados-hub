@@ -325,13 +325,50 @@ routerAdd('POST', '/api/app/ofertas/lote', (e) => {
 	const user = u.exigir(e, ['dono', 'editor']);
 	const b = u.corpo(e);
 	const acao = String(b.acao || '');
-	if (acao !== 'excluir' && acao !== 'descartar') throw new BadRequestError('Ação inválida.');
+	if (acao !== 'excluir' && acao !== 'descartar' && acao !== 'categoria') throw new BadRequestError('Ação inválida.');
+	// mudar a categoria de várias de uma vez ('' = sem categoria)
+	let catNova = '';
+	if (acao === 'categoria') {
+		catNova = String(b.categoria || '');
+		if (catNova) {
+			try {
+				e.app.findRecordById('categorias', catNova);
+			} catch (_) {
+				throw new BadRequestError('Categoria não encontrada.');
+			}
+		}
+	}
 	const vistos = {};
 	const ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter((id) => /^[a-z0-9]{15}$/.test(id) && !vistos[id] && (vistos[id] = true));
 	if (!ids.length) throw new BadRequestError('Selecione ao menos uma oferta.');
 	if (ids.length > 1000) throw new BadRequestError('No máximo 1000 ofertas por vez.');
 	let feitas = 0;
 	const mantidas = [];
+	if (acao === 'categoria') {
+		const of = require(`${__hooks}/lib/ofertas.js`);
+		const alvos = [];
+		e.app.runInTransaction((tx) => {
+			for (const id of ids) {
+				let rec;
+				try {
+					rec = tx.findRecordById('ofertas', id);
+				} catch (_) {
+					continue;
+				}
+				feitas++;
+				if (rec.getString('categoria') === catNova) continue;
+				rec.set('categoria', catNova);
+				tx.save(rec);
+				alvos.push(of.catShopeeDe(rec));
+			}
+			// as próximas ofertas dessas categorias da Shopee já chegam classificadas
+			if (catNova) of.aprenderCategorias(tx, catNova, alvos);
+		});
+		let nome = 'Sem categoria';
+		if (catNova) nome = e.app.findRecordById('categorias', catNova).getString('nome');
+		u.auditar(e.app, user.id, 'oferta.categoria', `${feitas} oferta(s) movida(s) para "${nome}"`, catNova);
+		return e.json(200, { feitas, mantidas: 0, categoria: nome });
+	}
 	e.app.runInTransaction((tx) => {
 		for (const id of ids) {
 			let rec;

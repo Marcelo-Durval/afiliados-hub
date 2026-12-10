@@ -34,6 +34,7 @@
 		'oferta.relampago': 'Importou do Relâmpago',
 		'oferta.excluir': 'Excluiu ofertas',
 		'oferta.descartar': 'Descartou ofertas',
+		'oferta.categoria': 'Mudou a categoria de ofertas',
 		'oferta.pesquisa': 'Importou da Pesquisa avançada',
 		'agente.rodar': 'Pediu execução do agente de IA',
 		'fonte.ler': 'Leu fonte',

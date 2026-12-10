@@ -3659,6 +3659,36 @@ await passo(
 		let o = (await of()).json;
 		assert.equal(o.status, 'nova');
 		assert.equal(o.categoria, lar.id);
+		// lote: muda a categoria de várias de uma vez ('' = sem categoria)
+		const semCat = await req(
+			'POST',
+			'/api/app/ofertas/lote',
+			{ acao: 'categoria', categoria: '', ids: [id] },
+			dono
+		);
+		assert.equal(semCat.status, 200, semCat.txt);
+		assert.deepEqual([semCat.json.feitas, semCat.json.categoria], [1, 'Sem categoria']);
+		assert.equal((await of()).json.categoria, '');
+		const volta = await req(
+			'POST',
+			'/api/app/ofertas/lote',
+			{ acao: 'categoria', categoria: lar.id, ids: [id, 'naoexiste123456'] },
+			dono
+		);
+		assert.deepEqual([volta.json.feitas, volta.json.categoria], [1, 'Lar']);
+		assert.equal((await of()).json.categoria, lar.id);
+		assert.equal(
+			(
+				await req(
+					'POST',
+					'/api/app/ofertas/lote',
+					{ acao: 'categoria', categoria: 'naoexiste123456', ids: [id] },
+					dono
+				)
+			).status,
+			400,
+			'categoria inexistente'
+		);
 		const depois = await req(
 			'POST',
 			'/api/app/pesquisa',

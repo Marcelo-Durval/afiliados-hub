@@ -63,22 +63,8 @@ onRecordUpdateRequest((e) => {
 	const catNova = e.record.getString('categoria');
 	if (catNova && catNova !== e.record.original().getString('categoria')) {
 		try {
-			const sc = JSON.parse(e.record.getString('shopee_cats') || '[]');
-			const alvo = Array.isArray(sc) && sc.length ? String(sc[sc.length - 1]) : '';
-			if (alvo) {
-				for (const c of e.app.findRecordsByFilter('categorias', '', '', 200, 0)) {
-					let lista = [];
-					try {
-						lista = JSON.parse(c.getString('shopee_cats') || '[]').map(String);
-					} catch (_) {}
-					const tem = lista.indexOf(alvo) >= 0;
-					if (c.id === catNova && !tem) lista.push(alvo);
-					else if (c.id !== catNova && tem) lista = lista.filter((x) => x !== alvo);
-					else continue;
-					c.set('shopee_cats', lista);
-					e.app.save(c);
-				}
-			}
+			const o = require(`${__hooks}/lib/ofertas.js`);
+			o.aprenderCategorias(e.app, catNova, [o.catShopeeDe(e.record)]);
 		} catch (err) {
 			console.log('[aprender categoria]', err);
 		}

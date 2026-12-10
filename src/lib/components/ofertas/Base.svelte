@@ -279,6 +279,35 @@
 		}
 	}
 
+	// mudar a categoria de todas as marcadas de uma vez
+	let catLoteAberto = $state(false);
+	let catLote = $state('');
+	let movendoCat = $state(false);
+	async function moverCategoria() {
+		movendoCat = true;
+		let feitas = 0;
+		let nome = '';
+		try {
+			for (let i = 0; i < marcadas.length; i += 1000) {
+				const r = await api('ofertas/lote', {
+					acao: 'categoria',
+					categoria: catLote,
+					ids: marcadas.slice(i, i + 1000)
+				});
+				feitas += r.feitas;
+				nome = r.categoria;
+			}
+			toast(`${feitas} oferta(s) movida(s) para “${nome}”.`, 'success');
+			marcadas = [];
+			catLoteAberto = false;
+			carregar(1);
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			movendoCat = false;
+		}
+	}
+
 	// excluir / descartar as marcadas (pede confirmação)
 	let acaoLote = $state<'' | 'excluir' | 'descartar'>('');
 	let executandoLote = $state(false);
@@ -734,6 +763,16 @@
 				</button>
 			{/if}
 			<button class="btn btn-ghost btn-sm" onclick={() => (marcadas = [])}>Limpar</button>
+			<button
+				class="btn btn-ghost btn-sm"
+				title="Mudar a categoria das marcadas"
+				onclick={() => {
+					catLote = categorias[0]?.id || '';
+					catLoteAberto = true;
+				}}
+			>
+				<Icon nome="tag" size={14} /> <span class="hidden sm:inline">Categoria</span>
+			</button>
 			{#if status !== 'descartada'}
 				<button
 					class="btn btn-ghost btn-icon btn-sm"
@@ -767,6 +806,32 @@
 		</div>
 	</div>
 {/if}
+
+<Modal
+	bind:open={catLoteAberto}
+	title={`Mudar a categoria de ${marcadas.length} oferta(s)`}
+	size="sm"
+>
+	<label class="block">
+		<span class="field-label">Nova categoria</span>
+		<select class="input" bind:value={catLote}>
+			{#each categorias as c (c.id)}<option value={c.id}>{c.nome}</option>{/each}
+			<option value="">Sem categoria</option>
+		</select>
+	</label>
+	<p class="mt-2 text-[12.5px] text-fg-dim">
+		O canal de cada oferta passa a ser o da categoria escolhida. O sistema também aprende: as
+		próximas ofertas do mesmo tipo de produto da Shopee já chegam nessa categoria.
+	</p>
+	{#snippet footer()}
+		<button class="btn btn-ghost" disabled={movendoCat} onclick={() => (catLoteAberto = false)}>
+			Cancelar
+		</button>
+		<button class="btn" disabled={movendoCat} onclick={moverCategoria}>
+			{movendoCat ? 'Movendo…' : 'Mover'}
+		</button>
+	{/snippet}
+</Modal>
 
 <Modal
 	bind:open={() => !!acaoLote, (v) => !v && !executandoLote && (acaoLote = '')}
