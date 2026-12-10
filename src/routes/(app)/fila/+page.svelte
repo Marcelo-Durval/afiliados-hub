@@ -987,6 +987,8 @@
 {/if}
 
 {#if sel.length}
+	<!-- espaço para a barra flutuante não cobrir o fim da página -->
+	<div class="h-24" aria-hidden="true"></div>
 	<div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 lg:bottom-6 lg:pl-64">
 		<div
 			class="card flex flex-wrap items-center gap-2 px-4 py-2.5 shadow-2xl"

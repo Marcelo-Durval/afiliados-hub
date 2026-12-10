@@ -811,7 +811,8 @@
 {/if}
 
 {#if marcados.length}
-	<div class="h-16 lg:hidden" aria-hidden="true"></div>
+	<!-- espaço para a barra flutuante não cobrir o fim da página -->
+	<div class="h-24" aria-hidden="true"></div>
 	<div class="fixed inset-x-0 bottom-20 z-40 flex justify-center px-4 lg:bottom-6 lg:pl-64">
 		<div
 			class="card flex w-full max-w-full items-center gap-2 px-3 py-2.5 shadow-2xl sm:w-auto"

@@ -279,6 +279,23 @@
 		}
 	}
 
+	// chama `fn` quando o elemento chega perto da tela (rolagem infinita)
+	function aoAparecer(el: HTMLElement, fn: () => void) {
+		let atual = fn;
+		const obs = new IntersectionObserver((ent) => ent[0]?.isIntersecting && atual(), {
+			rootMargin: '400px 0px'
+		});
+		obs.observe(el);
+		return {
+			update(novo: () => void) {
+				atual = novo;
+			},
+			destroy() {
+				obs.disconnect();
+			}
+		};
+	}
+
 	// mudar a categoria de todas as marcadas de uma vez
 	let catLoteAberto = $state(false);
 	let catLote = $state('');
@@ -738,12 +755,15 @@
 		{/each}
 	</div>
 	{#if ofertas.length < total}
-		<div class="mt-4 text-center">
+		<!-- carrega sozinho ao chegar perto do fim; o botão fica para quem preferir tocar -->
+		<div class="mt-4 text-center" use:aoAparecer={() => !carregando && carregar(pagina + 1)}>
 			<button class="btn btn-ghost" disabled={carregando} onclick={() => carregar(pagina + 1)}>
-				Carregar mais ({total - ofertas.length})
+				{carregando ? 'Carregando…' : `Carregar mais (${total - ofertas.length})`}
 			</button>
 		</div>
 	{/if}
+	<!-- com ofertas marcadas, a barra de seleção fica por cima do fim da lista: dá espaço para rolar até o fim -->
+	{#if marcadas.length}<div class="h-24" aria-hidden="true"></div>{/if}
 {/if}
 
 {#if marcadas.length}
