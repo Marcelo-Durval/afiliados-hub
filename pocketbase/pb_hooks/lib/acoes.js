@@ -95,7 +95,7 @@ function acaoPost(app, user, postId, b) {
 							const base = p.getString('texto_base');
 							if (base) {
 								const linkRec = app.findRecordById('links', p.getString('link'));
-								p.set('texto', fila.renderizarPost(of, base, fila.urlDoLink(app, linkRec)));
+								p.set('texto', fila.renderizarPost(of, base, fila.urlDoLink(app, linkRec), p.getString('grupo')));
 								textoAtualizado = true;
 							}
 						}

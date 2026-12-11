@@ -5,7 +5,16 @@
 	import { podeEditar } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg } from '$lib/format';
-	import { CAMPOS, EXEMPLO, renderizar } from '$lib/modelo';
+	import {
+		CAMPOS,
+		EXEMPLO,
+		EXEMPLOS,
+		blocosSe,
+		descreverCondicoes,
+		renderizar,
+		type BlocoSe
+	} from '$lib/modelo';
+	import SeEntao from '$lib/components/modelos/SeEntao.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Modal from '$lib/components/ui/Modal.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
@@ -38,6 +47,7 @@
 
 	let modelos = $state<any[]>([]);
 	let categorias = $state<any[]>([]);
+	let canais = $state<string[]>([]);
 
 	let aberto = $state(false);
 	let form = $state<{
@@ -54,11 +64,79 @@
 	let apagar = $state<any>(null);
 	let apagarAberto = $state(false);
 
+	// trechos "Se… então" do texto aberto: cartões para editar/remover sem mexer na sintaxe
+	let textarea = $state<HTMLTextAreaElement | null>(null);
+	let seAberto = $state(false);
+	let seInicial = $state<BlocoSe | null>(null);
+	let seEditando = $state<{ inicio: number; fim: number } | null>(null);
+	const regras = $derived(blocosSe(form.variacoes[ativa] || ''));
+
+	function novoSe() {
+		seInicial = null;
+		seEditando = null;
+		seAberto = true;
+	}
+	function editarSe(r: { inicio: number; fim: number; bloco: BlocoSe | null }) {
+		seInicial = r.bloco;
+		seEditando = { inicio: r.inicio, fim: r.fim };
+		seAberto = true;
+	}
+	function salvarSe(bloco: string) {
+		const t = form.variacoes[ativa] || '';
+		if (seEditando) {
+			form.variacoes[ativa] = t.slice(0, seEditando.inicio) + bloco + t.slice(seEditando.fim);
+			return;
+		}
+		// novo: entra numa linha própria onde está o cursor (ou no fim, antes do link)
+		let pos =
+			textarea && document.activeElement !== null
+				? (textarea.selectionStart ?? t.length)
+				: t.length;
+		if (!textarea || pos > t.length) pos = t.length;
+		const iLink = t.lastIndexOf('{link}');
+		if (pos === t.length && iLink >= 0) pos = t.lastIndexOf('\n', iLink) + 1;
+		const antes = t.slice(0, pos);
+		const depois = t.slice(pos);
+		const sep1 = antes && !antes.endsWith('\n') ? '\n' : '';
+		const sep2 = depois && !depois.startsWith('\n') ? '\n' : '';
+		form.variacoes[ativa] = antes + sep1 + bloco + sep2 + depois;
+	}
+	function removerSe(r: { inicio: number; fim: number }) {
+		const t = form.variacoes[ativa] || '';
+		let ini = r.inicio;
+		let fim = r.fim;
+		// a linha que ficaria vazia sai junto
+		const iniLinha = t.lastIndexOf('\n', ini - 1) + 1;
+		const fimLinha = t.indexOf('\n', fim);
+		if (
+			!t.slice(iniLinha, ini).trim() &&
+			!t.slice(fim, fimLinha < 0 ? t.length : fimLinha).trim()
+		) {
+			ini = iniLinha;
+			fim = fimLinha < 0 ? t.length : fimLinha + 1;
+		}
+		form.variacoes[ativa] = t.slice(0, ini) + t.slice(fim);
+	}
+
+	// prévia: "Ver como" uma oferta de exemplo, numa categoria e num canal
+	let exemplo = $state('shopee-sem');
+	let previaCategoria = $state('');
+	let previaCanal = $state('');
+	const varsPrevia = $derived({
+		...(EXEMPLOS.find((e) => e.id === exemplo) || EXEMPLOS[0]).vars,
+		CATEGORIA: previaCategoria,
+		CANAL: previaCanal
+	});
+
 	async function carregar() {
 		[modelos, categorias] = await Promise.all([
 			pb.collection('modelos').getFullList({ sort: '-padrao,nome', expand: 'categoria' }),
 			pb.collection('categorias').getFullList({ sort: 'nome' })
 		]);
+		pb.collection('grupos')
+			.getFullList({ sort: 'nome', fields: 'nome' })
+			.then((g) => (canais = [...new Set(g.map((x: any) => x.nome).filter(Boolean))] as string[]))
+			.catch(() => {});
 	}
 	onMount(carregar);
 
@@ -336,17 +414,61 @@
 						</button>
 					{/if}
 				</div>
-				<textarea class="input mono min-h-[220px] text-[13px]" bind:value={form.variacoes[ativa]}
-				></textarea>
+				<textarea
+					class="input mono min-h-[220px] text-[13px]"
+					bind:value={form.variacoes[ativa]}
+					bind:this={textarea}></textarea>
+				{#if regras.length}
+					<div class="mt-2 space-y-1.5">
+						<span class="field-label mb-0">Regras deste texto</span>
+						{#each regras as r (r.inicio)}
+							<div
+								class="flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-[12.5px] {r.bloco
+									?.condicoes
+									? 'border-line-soft'
+									: 'border-red text-red'}"
+							>
+								<div class="min-w-0 flex-1">
+									<b>Se</b>
+									{descreverCondicoes(r.bloco?.condicoes ?? null)}
+									<span class="text-fg-dim">→</span>
+									<span class="break-words">{r.bloco?.entao || '…'}</span>
+									{#if r.bloco?.senao}<br /><b>Senão</b> →
+										<span class="break-words">{r.bloco.senao}</span>{/if}
+								</div>
+								<button
+									class="btn btn-ghost btn-icon btn-sm shrink-0"
+									title="Editar regra"
+									aria-label="Editar regra"
+									onclick={() => editarSe(r)}
+								>
+									<Icon nome="pencil" size={13} />
+								</button>
+								<button
+									class="btn btn-ghost btn-icon btn-sm shrink-0"
+									title="Remover regra"
+									aria-label="Remover regra"
+									onclick={() => removerSe(r)}
+								>
+									<Icon nome="trash" size={13} />
+								</button>
+							</div>
+						{/each}
+					</div>
+				{/if}
 				<p class="field-hint">
 					Várias variações = o sistema sorteia uma a cada envio (mensagens menos repetidas). Linha
 					com campo vazio some; <b>[[ … ]]</b> some só o trecho (ex.:
 					<code>[[ (ou *{'{parcelamento}'}*)]]</code>) e <b>[[a||b]]</b> usa a primeira opção
 					completa (ex.: <code>[[{'{parcelamento}'}||{'{preco_pix}'} no Pix||{'{preco}'}]]</code>).
-					*negrito*, _itálico_, ~riscado~ como no WhatsApp.
+					*negrito*, _itálico_, ~riscado~ como no WhatsApp. <b>Se… então</b> mostra um texto só quando
+					a oferta combina (ex.: só para a Shopee).
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-1.5">
+				<button class="btn btn-sm" onclick={novoSe} title="Texto que só aparece em certas ofertas">
+					<Icon nome="plus" size={13} /> Se… então
+				</button>
 				{#each CAMPOS as c (c.nome)}
 					<button class="btn btn-ghost btn-sm" title={c.descricao} onclick={() => inserir(c.nome)}>
 						{'{' + c.nome + '}'}
@@ -355,16 +477,37 @@
 			</div>
 		</div>
 		<div>
-			<span class="field-label">Prévia com um produto de exemplo (sem cupom)</span>
+			<span class="field-label">Prévia: ver como</span>
+			<div class="mb-2 flex flex-wrap gap-1.5">
+				{#each EXEMPLOS as ex (ex.id)}
+					<button class="chip {exemplo === ex.id ? 'on' : ''}" onclick={() => (exemplo = ex.id)}>
+						{ex.rotulo}
+					</button>
+				{/each}
+			</div>
+			{#if /\b(categoria|canal)\s*!?=/.test(form.variacoes[ativa] || '')}
+				<div class="mb-2 grid grid-cols-2 gap-2">
+					<select class="input py-1.5 text-[12.5px]" bind:value={previaCategoria}>
+						<option value="">Categoria: nenhuma</option>
+						{#each categorias as c (c.id)}<option value={c.nome}>{c.nome}</option>{/each}
+					</select>
+					<select class="input py-1.5 text-[12.5px]" bind:value={previaCanal}>
+						<option value="">Canal: nenhum</option>
+						{#each canais as c (c)}<option value={c}>{c}</option>{/each}
+					</select>
+				</div>
+			{/if}
 			<div class="rounded-2xl p-3" style="background:#0b141a">
 				<div
 					class="ml-auto max-w-[95%] rounded-xl rounded-tr-sm px-3 py-2 text-[13.5px] leading-snug break-words whitespace-pre-wrap"
 					style="background:#005c4b; color:#e9edef"
 				>
-					{@html formatarWhatsApp(renderizar(form.variacoes[ativa] || '', EXEMPLO) || '…')}
+					{@html formatarWhatsApp(renderizar(form.variacoes[ativa] || '', varsPrevia) || '…')}
 				</div>
 			</div>
-			<p class="field-hint">A linha do cupom some porque o exemplo não tem cupom.</p>
+			<p class="field-hint">
+				Troque o exemplo para conferir cada caminho: sem cupom, a linha do cupom some.
+			</p>
 		</div>
 	</div>
 	{#snippet footer()}
@@ -372,6 +515,14 @@
 		<button class="btn" disabled={salvando} onclick={salvar}>Salvar modelo</button>
 	{/snippet}
 </Modal>
+
+<SeEntao
+	bind:open={seAberto}
+	inicial={seInicial}
+	categorias={categorias.map((c) => c.nome)}
+	{canais}
+	onsalvar={salvarSe}
+/>
 
 <ConfirmDialog
 	bind:open={apagarAberto}

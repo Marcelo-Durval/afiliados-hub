@@ -42,7 +42,7 @@ export const EXEMPLO: Record<string, string> = {
 	link: 'https://seu.link/r/AbC123x'
 };
 
-function preencher(trecho: string, vars: Record<string, string>) {
+function preencher(trecho: string, vars: Record<string, any>) {
 	let vazio = false;
 	const texto = trecho.replace(/\{([a-z_]+)\}/g, (m, nome) => {
 		if (!(nome in vars)) return m;
@@ -72,8 +72,282 @@ function semAVista(texto: string): string {
 		.join('');
 }
 
-export function renderizar(texto: string, vars: Record<string, string>): string {
-	texto = semAVista(texto);
+// ---------------------------------------------------------------- condições [[se …: … | senão: …]]
+// Cópia da regra de pb_hooks/lib/modelo.js (o servidor é quem monta o texto enviado).
+
+export type Condicao = { campo: string; op: string; valor: string };
+export type BlocoSe = {
+	condicoes: Condicao[] | null;
+	textoCond: string;
+	entao: string;
+	senao: string;
+};
+
+/** O que a tela "Se… então" oferece. tipo: lista (valores fixos), presenca (tem/sem), numero, nome (texto livre). */
+export const CAMPOS_COND: {
+	campo: string;
+	rotulo: string;
+	tipo: 'lista' | 'presenca' | 'numero' | 'nome' | 'simnao';
+	valores?: string[];
+	sufixo?: string;
+}[] = [
+	{ campo: 'loja', rotulo: 'Loja', tipo: 'lista', valores: ['Shopee', 'Amazon', 'Mercado Livre'] },
+	{ campo: 'cupom', rotulo: 'Cupom', tipo: 'presenca' },
+	{ campo: 'oficial', rotulo: 'Loja oficial', tipo: 'simnao' },
+	{ campo: 'desconto', rotulo: 'Desconto', tipo: 'numero', sufixo: '%' },
+	{ campo: 'preco', rotulo: 'Preço', tipo: 'numero', sufixo: 'R$' },
+	{ campo: 'parcelamento', rotulo: 'Parcelamento', tipo: 'presenca' },
+	{ campo: 'pix', rotulo: 'Preço no Pix', tipo: 'presenca' },
+	{ campo: 'avaliacao', rotulo: 'Avaliação', tipo: 'numero' },
+	{ campo: 'vendas', rotulo: 'Vendas', tipo: 'numero' },
+	{ campo: 'categoria', rotulo: 'Categoria', tipo: 'nome' },
+	{ campo: 'canal', rotulo: 'Canal', tipo: 'nome' }
+];
+
+const NOMES_LOJA: Record<string, string> = {
+	shopee: 'shopee',
+	amazon: 'amazon',
+	mercadolivre: 'mercado livre',
+	'mercado livre': 'mercado livre',
+	ml: 'mercado livre'
+};
+
+function normal(s: unknown): string {
+	return String(s ?? '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.trim();
+}
+
+function numero(v: unknown): number {
+	if (typeof v === 'number') return v;
+	const n = parseFloat(
+		String(v || '')
+			.replace(/[^\d,.-]/g, '')
+			.replace(/\.(?=\d{3}(\D|$))/g, '')
+			.replace(',', '.')
+	);
+	return isFinite(n) ? n : 0;
+}
+
+export function lerCondicoes(txt: string): Condicao[] | null {
+	const lista: Condicao[] = [];
+	const re =
+		/^\s*(?:(tem|sem)\s+([a-z_]+)|([a-z_]+)\s*(!=|>=|<=|=|<|>)\s*("([^"]*)"|[^\s"]+))\s*(?:\be\b|$)/;
+	let resto = String(txt || '').trim();
+	while (resto) {
+		const m = re.exec(resto);
+		if (!m || !m[0]) return null;
+		if (m[1]) lista.push({ campo: m[2], op: m[1], valor: '' });
+		else lista.push({ campo: m[3], op: m[4], valor: m[6] != null ? m[6] : m[5] });
+		resto = resto.slice(m[0].length).trim();
+	}
+	return lista.length ? lista : null;
+}
+
+export function valeCondicao(c: Condicao, v: Record<string, any>): boolean {
+	const presente: Record<string, boolean> = {
+		cupom: !!v.cupom,
+		parcelamento: !!v.parcelamento,
+		pix: !!v.preco_pix,
+		oficial: !!v.loja_oficial
+	};
+	if (c.op === 'tem' || c.op === 'sem') {
+		if (!(c.campo in presente)) return false;
+		return c.op === 'tem' ? presente[c.campo] : !presente[c.campo];
+	}
+	const cmpTexto = (atual: unknown) => {
+		const ig = normal(atual) === normal(c.valor);
+		return c.op === '=' ? ig : c.op === '!=' ? !ig : false;
+	};
+	if (c.campo === 'loja') {
+		const atual = NOMES_LOJA[normal(v.PLATAFORMA || v.plataforma)] || normal(v.plataforma);
+		const quer = NOMES_LOJA[normal(c.valor)] || normal(c.valor);
+		return c.op === '=' ? atual === quer : c.op === '!=' ? atual !== quer : false;
+	}
+	if (c.campo === 'oficial') {
+		const ig = presente.oficial === ['sim', 's', 'true', '1'].includes(normal(c.valor));
+		return c.op === '=' ? ig : c.op === '!=' ? !ig : false;
+	}
+	if (c.campo === 'categoria') return cmpTexto(v.CATEGORIA);
+	if (c.campo === 'canal') return cmpTexto(v.CANAL);
+	const nums: Record<string, number> = {
+		desconto: 'DESCONTO' in v ? v.DESCONTO : numero(v.desconto),
+		preco: 'PRECO' in v ? v.PRECO : numero(v.preco),
+		avaliacao: 'AVALIACAO' in v ? v.AVALIACAO : numero(v.avaliacao),
+		vendas: 'VENDAS' in v ? v.VENDAS : numero(v.vendas)
+	};
+	if (!(c.campo in nums)) return false;
+	const a = Number(nums[c.campo]) || 0;
+	const b = numero(c.valor);
+	switch (c.op) {
+		case '>=':
+			return a >= b;
+		case '<=':
+			return a <= b;
+		case '>':
+			return a > b;
+		case '<':
+			return a < b;
+		case '=':
+			return a === b;
+		case '!=':
+			return a !== b;
+	}
+	return false;
+}
+
+export function lerBlocoSe(dentro: string): BlocoSe | null {
+	if (!/^\s*se\s/i.test(dentro)) return null;
+	const corpo = dentro.replace(/^\s*se\s+/i, '');
+	let cond = '';
+	let resto = '';
+	let aspas = false;
+	for (let i = 0; i < corpo.length; i++) {
+		const ch = corpo[i];
+		if (ch === '"') aspas = !aspas;
+		if (ch === ':' && !aspas) {
+			cond = corpo.slice(0, i);
+			resto = corpo.slice(i + 1).replace(/^ /, '');
+			break;
+		}
+	}
+	if (!cond) return null;
+	const k = resto.search(/\s*\|\s*sen[aã]o:\s?/i);
+	const entao = k >= 0 ? resto.slice(0, k) : resto;
+	const senao = k >= 0 ? resto.slice(k).replace(/^\s*\|\s*sen[aã]o:\s?/i, '') : '';
+	return { condicoes: lerCondicoes(cond), textoCond: cond.trim(), entao, senao };
+}
+
+/** Blocos [[se …]] do texto, com a posição (aceita [[ ]] dentro e várias linhas). */
+export function blocosSe(
+	texto: string
+): { inicio: number; fim: number; dentro: string; bloco: BlocoSe | null }[] {
+	const out: { inicio: number; fim: number; dentro: string; bloco: BlocoSe | null }[] = [];
+	const t = String(texto || '');
+	let i = 0;
+	while ((i = t.indexOf('[[', i)) >= 0) {
+		if (!/^\[\[\s*se\s/i.test(t.slice(i, i + 8))) {
+			i += 2;
+			continue;
+		}
+		let nivel = 0;
+		let j = i;
+		for (; j < t.length - 1; j++) {
+			if (t[j] === '[' && t[j + 1] === '[') {
+				nivel++;
+				j++;
+			} else if (t[j] === ']' && t[j + 1] === ']') {
+				nivel--;
+				j++;
+				if (nivel === 0) break;
+			}
+		}
+		if (nivel !== 0) break;
+		const dentro = t.slice(i + 2, j - 1);
+		out.push({ inicio: i, fim: j + 1, dentro, bloco: lerBlocoSe(dentro) });
+		i = j + 1;
+	}
+	return out;
+}
+
+function aplicarCondicoes(texto: string, vars: Record<string, any>): string {
+	const blocos = blocosSe(texto);
+	if (!blocos.length) return String(texto || '');
+	let saida = '';
+	let pos = 0;
+	for (const b of blocos) {
+		saida += texto.slice(pos, b.inicio);
+		pos = b.fim;
+		if (!b.bloco || !b.bloco.condicoes) {
+			saida += '[[]]';
+			continue;
+		}
+		const vale = b.bloco.condicoes.every((c) => valeCondicao(c, vars));
+		const escolhido = vale ? b.bloco.entao : b.bloco.senao;
+		if (!escolhido.trim()) {
+			saida += '[[]]';
+			continue;
+		}
+		saida += escolhido
+			.split('\n')
+			.map((l) => (l.trim() && /\{[a-z_]+\}/.test(l) && !l.includes('[[') ? '[[' + l + ']]' : l))
+			.join('\n');
+	}
+	return saida + texto.slice(pos);
+}
+
+/** Monta o texto de um bloco a partir da tela "Se… então". */
+export function montarBlocoSe(conds: Condicao[], entao: string, senao = ''): string {
+	const partes = conds.map((c) => {
+		if (c.op === 'tem' || c.op === 'sem') return `${c.op} ${c.campo}`;
+		const v = String(c.valor ?? '').trim();
+		const valor = /^[\d.,]+$/.test(v) || /^[A-Za-zÀ-ú]+$/.test(v) ? v : `"${v.replace(/"/g, '')}"`;
+		return `${c.campo} ${c.op} ${valor}`;
+	});
+	const fim = senao.trim() ? ` | senão: ${senao.trim()}` : '';
+	return `[[se ${partes.join(' e ')}: ${entao.trim()}${fim}]]`;
+}
+
+/** Frase da condição para os cartões da tela ("Loja é Shopee e tem cupom"). */
+export function descreverCondicoes(conds: Condicao[] | null): string {
+	if (!conds) return 'condição não reconhecida';
+	const OPS: Record<string, string> = {
+		'=': 'é',
+		'!=': 'não é',
+		'>=': '≥',
+		'<=': '≤',
+		'>': '>',
+		'<': '<'
+	};
+	return conds
+		.map((c) => {
+			const def = CAMPOS_COND.find((d) => d.campo === c.campo);
+			const nome = def?.rotulo || c.campo;
+			if (c.op === 'tem' || c.op === 'sem') return `${c.op} ${nome.toLowerCase()}`;
+			if (def?.tipo === 'simnao')
+				return normal(c.valor) === 'sim' ? 'é loja oficial' : 'não é loja oficial';
+			const suf = def?.sufixo === '%' ? '%' : '';
+			const pre = def?.sufixo === 'R$' ? 'R$ ' : '';
+			return `${nome} ${OPS[c.op] || c.op} ${pre}${c.valor}${suf}`;
+		})
+		.join(' e ');
+}
+
+/** Ofertas de exemplo para a prévia ("Ver como"). */
+export const EXEMPLOS: { id: string; rotulo: string; vars: Record<string, any> }[] = [
+	{ id: 'shopee', rotulo: 'Shopee com cupom', vars: { ...EXEMPLO, cupom: 'FRETE10' } },
+	{ id: 'shopee-sem', rotulo: 'Shopee sem cupom', vars: { ...EXEMPLO } },
+	{
+		id: 'amazon',
+		rotulo: 'Amazon',
+		vars: {
+			...EXEMPLO,
+			plataforma: 'Amazon',
+			loja: 'Amazon.com.br',
+			preco_pix: '',
+			vendas: '',
+			parcelamento: '',
+			pagamento: 'R$ 59,90'
+		}
+	},
+	{
+		id: 'ml',
+		rotulo: 'Mercado Livre',
+		vars: {
+			...EXEMPLO,
+			plataforma: 'Mercado Livre',
+			loja_oficial: '',
+			preco_pix: '',
+			desconto: '15%',
+			preco_de: 'R$ 69,90'
+		}
+	}
+];
+
+export function renderizar(texto: string, vars: Record<string, any>): string {
+	texto = aplicarCondicoes(semAVista(texto), vars);
 	const saida: string[] = [];
 	for (const linha of String(texto || '').split('\n')) {
 		const sem = linha.replace(/\[\[([\s\S]*?)\]\]/g, (_, dentro) => {

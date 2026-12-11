@@ -524,6 +524,52 @@ await passo('canal entra pelo link de convite (só se a conta for dona/admin)', 
 	);
 });
 
+await passo(
+	'modelos: trechos condicionais [[se …]] (loja, cupom, desconto, categoria, canal)',
+	async () => {
+		const of = (
+			await req('GET', `/api/collections/ofertas/records/${ofertaId}?expand=categoria`, null, dono)
+		).json;
+		const cat = of.expand?.categoria?.nome || '';
+		const texto = [
+			'*{titulo}*',
+			'[[se loja = Shopee: 🎟️ Loja com cupom {cupom}]]',
+			'[[se loja = Shopee e sem cupom: Shopee sem cupom]]',
+			'[[se loja = Amazon: é Amazon | senão: não é Amazon]]',
+			'[[se desconto >= 30 e avaliacao >= 4,5: 🔥 ótimo]]',
+			'[[se preco < 10: barato demais]]',
+			`[[se categoria = "${cat}": na categoria certa]]`,
+			`[[se canal = "${grupoVip.nome}": só no VIP]]`,
+			'[[se loja oficial: condição errada some]]',
+			'{link}'
+		].join('\n');
+		const prev = async (extra) =>
+			(await req('POST', '/api/app/posts/previa', { oferta: ofertaId, texto, ...extra }, dono)).json
+				.texto;
+		const t1 = await prev({});
+		assert.doesNotMatch(t1, /Loja com cupom/, 'sem cupom: o trecho some (campo vazio)');
+		assert.match(t1, /Shopee sem cupom/);
+		assert.match(t1, /não é Amazon/);
+		assert.doesNotMatch(t1, /^é Amazon$/m);
+		assert.match(t1, /🔥 ótimo/);
+		assert.doesNotMatch(t1, /barato demais|condição errada|\[\[|\]\]/);
+		if (cat) assert.match(t1, /na categoria certa/);
+		assert.doesNotMatch(t1, /só no VIP/, 'sem canal: não vale');
+		assert.doesNotMatch(t1, /\n\n\n/, 'trecho que some não deixa linha em branco');
+		assert.match(await prev({ grupo: grupoVip.id }), /só no VIP/, 'no canal VIP vale');
+		await req('PATCH', `/api/collections/ofertas/records/${ofertaId}`, { cupom: 'FRETE10' }, dono);
+		const t2 = await prev({});
+		assert.match(t2, /🎟️ Loja com cupom FRETE10/);
+		assert.doesNotMatch(t2, /Shopee sem cupom/);
+		await req(
+			'PATCH',
+			`/api/collections/ofertas/records/${ofertaId}`,
+			{ cupom: of.cupom || '' },
+			dono
+		);
+	}
+);
+
 await passo('modelos do afiliado: trechos opcionais [[…]] e alternativas [[a||b]]', async () => {
 	const modelos = (await req('GET', '/api/collections/modelos/records?perPage=50', null, dono)).json
 		.items;

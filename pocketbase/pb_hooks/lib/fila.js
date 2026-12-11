@@ -252,13 +252,23 @@ function montarTexto(app, oferta, grupo, opcoes) {
 		base = s.texto;
 		variacao = s.indice;
 	}
-	return { texto: renderizarPost(oferta, base, link.url), base, variacao, modelo: modeloRec, link };
+	return { texto: renderizarPost(oferta, base, link.url, grupo), base, variacao, modelo: modeloRec, link };
 }
 
-/** Preenche o modelo com os dados atuais da oferta; o link sempre vai no post. */
-function renderizarPost(oferta, base, url) {
+/**
+ * Preenche o modelo com os dados atuais da oferta; o link sempre vai no post.
+ * `grupo` (registro ou id, opcional): o canal, para as condições [[se canal = …]].
+ */
+function renderizarPost(oferta, base, url, grupo) {
 	const modelo = require(`${__hooks}/lib/modelo.js`);
-	let texto = modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), url));
+	const o = modelo.ofertaParaObjeto(oferta);
+	if (grupo) {
+		try {
+			const g = typeof grupo === 'string' ? $app.findRecordById('grupos', grupo) : grupo;
+			o.canal_nome = g.getString('nome');
+		} catch (_) {}
+	}
+	let texto = modelo.renderizar(base, modelo.variaveis(o, url));
 	if (texto.indexOf(url) < 0) texto = `${texto}\n\n${url}`;
 	return texto;
 }
@@ -318,7 +328,7 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 	} catch (_) {}
 	if (!linkRec) return { ok: true };
 	p.set('preco_texto', precoAgora);
-	return { ok: true, texto: renderizarPost(oferta, base, urlDoLink(app, linkRec)) };
+	return { ok: true, texto: renderizarPost(oferta, base, urlDoLink(app, linkRec), p.getString('grupo')) };
 }
 
 function podeUsarGrupo(usuario, grupo) {

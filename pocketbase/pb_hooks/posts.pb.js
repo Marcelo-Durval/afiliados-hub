@@ -39,12 +39,19 @@ routerAdd('POST', '/api/app/posts/previa', (e) => {
 			modelo_nome: m ? m.getString('nome') : '',
 			avisos: fila.avisosDoModelo(m, oferta),
 			variacoes: vars.length,
-			texto: modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
+			texto: modelo.renderizar(base, modelo.variaveis(Object.assign(modelo.ofertaParaObjeto(oferta), { canal_nome: grupo ? grupo.getString('nome') : '' }), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
 		});
+	}
+	// texto pronto: o canal (para [[se canal = …]]) vem de b.grupo, se informado
+	let canal = '';
+	if (b.grupo) {
+		try {
+			canal = e.app.findRecordById('grupos', b.grupo).getString('nome');
+		} catch (_) {}
 	}
 	return e.json(200, {
 		base: base,
-		texto: modelo.renderizar(base, modelo.variaveis(modelo.ofertaParaObjeto(oferta), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
+		texto: modelo.renderizar(base, modelo.variaveis(Object.assign(modelo.ofertaParaObjeto(oferta), { canal_nome: canal }), (u.linkBase(e.app) || 'https://seu.link') + '/r/AbC123x'))
 	});
 });
 

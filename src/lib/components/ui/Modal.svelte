@@ -1,3 +1,8 @@
+<script module lang="ts">
+	// janelas abertas, da mais antiga para a mais nova: o Esc fecha só a de cima
+	const pilha: symbol[] = [];
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
@@ -26,9 +31,21 @@
 		open = false;
 		onclose?.();
 	}
+
+	const eu = Symbol('modal');
+	$effect(() => {
+		if (!open) return;
+		pilha.push(eu);
+		return () => {
+			const i = pilha.indexOf(eu);
+			if (i >= 0) pilha.splice(i, 1);
+		};
+	});
 </script>
 
-<svelte:window onkeydown={(e) => open && e.key === 'Escape' && fechar()} />
+<svelte:window
+	onkeydown={(e) => open && e.key === 'Escape' && pilha[pilha.length - 1] === eu && fechar()}
+/>
 
 {#if open}
 	<div
