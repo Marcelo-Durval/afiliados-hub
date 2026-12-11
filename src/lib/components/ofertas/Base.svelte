@@ -16,6 +16,7 @@
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import AgendarModal from '$lib/components/AgendarModal.svelte';
+	import OfertaSemApi from '$lib/components/ofertas/OfertaSemApi.svelte';
 	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 	import FiltroPlataforma from '$lib/components/FiltroPlataforma.svelte';
 
@@ -43,6 +44,9 @@
 
 	let link = $state('');
 	let importando = $state(false);
+	let semApi = $state<any>(null);
+	let semApiUrl = $state('');
+	let semApiAberto = $state(false);
 
 	let buscaAberta = $state(false);
 	let busca = $state({
@@ -196,17 +200,28 @@
 		importando = true;
 		try {
 			const r = await api('ofertas/importar', { url: link.trim() });
+			if (r.precisa_dados) {
+				// loja sem API configurada: confere/completa os dados à mão
+				semApiUrl = link.trim();
+				semApi = r;
+				semApiAberto = true;
+				return;
+			}
 			link = '';
-			toast(r.nova ? 'Oferta adicionada.' : 'Oferta já existia — preço atualizado.', 'success');
-			const o = await pb.collection('ofertas').getOne(r.id, { expand: 'categoria' });
-			selecionada = o;
-			agendarAberto = true;
-			atualizarLista();
+			await importada(r.id, r.nova);
 		} catch (e) {
 			toast(erroMsg(e), 'error');
 		} finally {
 			importando = false;
 		}
+	}
+
+	async function importada(id: string, nova: boolean) {
+		toast(nova ? 'Oferta adicionada.' : 'Oferta já existia — dados atualizados.', 'success');
+		const o = await pb.collection('ofertas').getOne(id, { expand: 'categoria' });
+		selecionada = o;
+		agendarAberto = true;
+		atualizarLista();
 	}
 
 	async function buscar() {
@@ -504,9 +519,7 @@
 			<input
 				class="input pl-9"
 				bind:value={link}
-				placeholder={lojasBusca.length > 1
-					? `Cole o link de um produto (${nomesLojas})`
-					: 'Cole o link de um produto da Shopee'}
+				placeholder="Cole o link de um produto (Shopee, Mercado Livre ou Amazon)"
 			/>
 		</div>
 		<button class="btn shrink-0" disabled={importando || !link.trim()}>
@@ -826,6 +839,16 @@
 		</div>
 	</div>
 {/if}
+
+<OfertaSemApi
+	bind:open={semApiAberto}
+	url={semApiUrl}
+	sugestao={semApi}
+	onsalvo={(id, nova) => {
+		link = '';
+		importada(id, nova);
+	}}
+/>
 
 <Modal
 	bind:open={catLoteAberto}

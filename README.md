@@ -87,6 +87,13 @@ Ferramentas: `resumo`, `listar_categorias`, `listar_canais`, `listar_modelos`, `
 - **A Amazon não informa comissão nem vendas pela API:** como no ML, esses filtros não barram ofertas da Amazon. Vendas só no painel do Associados.
 - Também vale na **conferência de preço antes de enviar** e no botão Compartilhar do celular. Ainda não: Fontes e alertas da vitrine.
 
+### Sem a API da loja (colar link e conferir)
+
+Enquanto a API de uma loja não está configurada (ex.: o app do Mercado Livre ainda em aprovação), colar um link — ou usar o Compartilhar do celular — abre **Conferir o produto**: o sistema reconhece a loja e o produto (segue `meli.la`, `amzn.to`, `a.co`), tenta ler nome, foto e preço da página pública da loja (uma requisição só, identificada; se a loja pedir login ou captcha, nada é lido) e a pessoa confere/completa nome, foto (link ou enviada do celular), preço à vista, preço "de", parcelamento, cupom e vendedor. No Compartilhar, o nome já vem do texto compartilhado pelo app da loja.
+
+- **Link:** se o link colado já é de afiliado (`meli.la`, `amzn.to`, ou com `matt_word` / `tag=`), é ele que vai nos posts. Senão, o link é montado com a etiqueta/tag configurada; sem nenhuma das duas, o sistema pede o link gerado no portal de afiliados.
+- O preço digitado **não é conferido na loja** antes do envio. Para mudar, cole o link de novo (os dados digitados voltam preenchidos).
+
 ### Relâmpago
 
 Aba de Ofertas para garimpar ofertas com filtros no estilo da Oferta Relâmpago do app da Shopee — categoria, desconto (30%+, 50%+, 70%+), faixa de preço, comissão, nota, loja oficial e **⏳ termina hoje** (pelo fim da promoção de cada item) — com ordenação por desconto, vendas, comissão, preço ou "termina primeiro". Nada é gravado até escolher: marque as ofertas e **Só importar** ou **Agendar** (no canal da categoria, no próximo horário livre ou a partir de um horário). A API de afiliados não tem uma lista própria de Oferta Relâmpago; a tela usa a busca de ofertas (várias páginas) e filtra.

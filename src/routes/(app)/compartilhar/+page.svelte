@@ -9,6 +9,7 @@
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Thumb from '$lib/components/Thumb.svelte';
 	import Icon from '$lib/components/icons/DynamicIcon.svelte';
+	import OfertaSemApi from '$lib/components/ofertas/OfertaSemApi.svelte';
 
 	/**
 	 * Destino do "Compartilhar" do celular (PWA share target): no app da Shopee
@@ -16,7 +17,7 @@
 	 * Compartilhar → Afiliados Hub abre esta tela com o link do produto, que já
 	 * vira oferta — e dá para agendar no canal da categoria com um toque.
 	 */
-	let estado = $state<'lendo' | 'pronto' | 'sem-link' | 'erro'>('lendo');
+	let estado = $state<'lendo' | 'pronto' | 'sem-link' | 'erro' | 'manual'>('lendo');
 	let mensagem = $state('');
 	let oferta = $state<any>(null);
 	let categorias = $state<any[]>([]);
@@ -38,10 +39,42 @@
 		return '';
 	}
 
+	/** Nome do produto no texto compartilhado pelo app da loja (sem o link e sem "Olha o que encontrei…"). */
+	function dicaDeTitulo(...partes: (string | null)[]): string {
+		for (const p of partes) {
+			const t = String(p || '')
+				.replace(/https?:\/\/\S+/gi, ' ')
+				.replace(
+					/^\s*(olha (s[oó] )?o que (eu )?encontrei[^:]*:|confira[^:]*:|veja[^:]*:|d[aê] uma olhada[^:]*:)/i,
+					''
+				)
+				.replace(/\s*(no|na) (Mercado Livre|Amazon|Shopee)\s*[!.:]?\s*$/i, '')
+				.replace(/\s+/g, ' ')
+				.trim();
+			if (t.length >= 8 && !/^(mercado livre|amazon|shopee)$/i.test(t)) return t;
+		}
+		return '';
+	}
+
+	let semApi = $state<any>(null);
+	let semApiAberto = $state(false);
+	let dica = '';
+
+	async function abrirOferta(id: string) {
+		oferta = await pb.collection('ofertas').getOne(id, { expand: 'categoria' });
+		estado = 'pronto';
+	}
+
 	async function importar(url: string) {
 		estado = 'lendo';
 		try {
-			const r = await api('ofertas/importar', { url });
+			const r = await api('ofertas/importar', { url, titulo: dica });
+			if (r.precisa_dados) {
+				semApi = r;
+				semApiAberto = true;
+				estado = 'manual';
+				return;
+			}
 			oferta = await pb.collection('ofertas').getOne(r.id, { expand: 'categoria' });
 			estado = 'pronto';
 		} catch (e) {
@@ -61,6 +94,7 @@
 			return;
 		}
 		link = url;
+		dica = dicaDeTitulo(q.get('text'), q.get('title'));
 		await importar(url);
 	});
 
@@ -113,6 +147,11 @@
 <div class="mx-auto max-w-lg">
 	{#if estado === 'lendo'}
 		<div class="card card-pad text-center text-[13.5px] text-fg-dim">Lendo o produto na loja…</div>
+	{:else if estado === 'manual'}
+		<div class="card card-pad space-y-3 text-center text-[13.5px]">
+			<p class="text-fg-dim">Confira os dados do produto para salvar a oferta.</p>
+			<button class="btn mx-auto" onclick={() => (semApiAberto = true)}>Conferir o produto</button>
+		</div>
 	{:else if estado === 'sem-link' || estado === 'erro'}
 		<div class="card card-pad space-y-3">
 			<p class="text-[13.5px]">
@@ -203,3 +242,13 @@
 		</p>
 	{/if}
 </div>
+
+<OfertaSemApi
+	bind:open={semApiAberto}
+	url={link}
+	sugestao={semApi}
+	onsalvo={(id, nova) => {
+		toast(nova ? 'Oferta adicionada.' : 'Oferta atualizada.', 'success');
+		abrirOferta(id);
+	}}
+/>

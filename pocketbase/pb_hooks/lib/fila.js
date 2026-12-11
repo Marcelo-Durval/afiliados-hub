@@ -219,7 +219,9 @@ function linkCurto(app, oferta, grupo) {
 		const origem = oferta.getString('link_produto') || oferta.getString('link_oferta');
 		if (!origem) throw new BadRequestError('Oferta sem link do produto.');
 		const subId = grupo ? 'g' + grupo.id : 'avulso';
-		const destino = plat.gerarLinkAfiliado(app, origem, [subId]);
+		// oferta digitada à mão com o link de afiliado colado: o post leva esse link
+		const proprio = oferta.getBool('manual') ? oferta.getString('link_oferta') : '';
+		const destino = proprio || plat.gerarLinkAfiliado(app, origem, [subId]);
 		link = new Record(app.findCollectionByNameOrId('links'));
 		for (let i = 0; i < 5; i++) {
 			link.set('codigo', u.codigo(7));
@@ -294,7 +296,8 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 	const plataforma = oferta.getString('plataforma');
 	const regP = require(`${__hooks}/lib/plataformas/index.js`);
 	const nomePlat = regP.de(plataforma || 'shopee');
-	// sem como ler a loja (não configurada ou loja desconhecida): envia sem conferir
+	// sem como ler a loja (não configurada, loja desconhecida ou preço digitado à mão): envia sem conferir
+	if (oferta.getBool('manual')) return { ok: true };
 	if (!regP.podeLer(app, plataforma || 'shopee')) return { ok: true };
 	// referência: o preço que está escrito no post (ou o da oferta, em posts antigos)
 	const precoAntes = p.getFloat('preco_texto') || oferta.getFloat('preco');

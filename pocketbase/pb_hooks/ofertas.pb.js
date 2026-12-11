@@ -124,14 +124,26 @@ routerAdd('GET', '/api/app/shopee/categorias', (e) => {
 	return e.json(200, require(`${__hooks}/lib/plataformas/shopee.js`).categorias());
 });
 
-/** Cola um link de produto → consulta a plataforma e grava a oferta. */
+/**
+ * Cola um link de produto → consulta a plataforma e grava a oferta.
+ * Sem a API da loja (ou com `sem_api`): devolve { precisa_dados, … } com o que
+ * deu para reconhecer/ler; com `manual` ({ titulo, preco, … }) grava a oferta digitada.
+ */
 routerAdd('POST', '/api/app/ofertas/importar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	const user = u.exigir(e, ['dono', 'editor']);
 	const b = u.corpo(e);
 	const reg = require(`${__hooks}/lib/plataformas/index.js`);
+	b.url = String(b.url || '').trim();
 	const id = reg.detectar(b.url);
 	if (!id) throw new BadRequestError('Link não reconhecido. Por enquanto: Shopee, Mercado Livre e Amazon.');
+	if (b.sem_api || b.manual || !reg.podeLer(e.app, id)) {
+		const sa = require(`${__hooks}/lib/semapi.js`);
+		if (!b.manual) return e.json(200, sa.sugestao(e.app, id, b.url, b.titulo));
+		const r = sa.gravarManual(e.app, id, b.url, b.manual, user.id);
+		u.auditar(e.app, user.id, 'oferta.importar', `${r.rec.getString('titulo').slice(0, 110)} (sem API)`, r.rec.id);
+		return e.json(200, { id: r.rec.id, nova: r.nova });
+	}
 	const dados = reg.obter(id).importarPorLink(e.app, b.url);
 	const r = require(`${__hooks}/lib/ofertas.js`).gravar(e.app, dados, { origem: 'link', usuario: user.id, status: 'nova' });
 	u.auditar(e.app, user.id, 'oferta.importar', dados.titulo.slice(0, 120), r.rec.id);
@@ -143,7 +155,11 @@ routerAdd('POST', '/api/app/ofertas/{id}/atualizar', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e, ['dono', 'editor']);
 	const rec = e.app.findRecordById('ofertas', e.request.pathValue('id'));
-	const plat = require(`${__hooks}/lib/plataformas/index.js`).obter(rec.getString('plataforma'));
+	const reg = require(`${__hooks}/lib/plataformas/index.js`);
+	if (rec.getBool('manual') && (!reg.podeLer(e.app, rec.getString('plataforma')) || rec.getString('item_id').indexOf('link-') === 0)) {
+		throw new BadRequestError('Esta oferta foi cadastrada sem a API da loja: para mudar o preço, cole o link de novo e confira os dados.');
+	}
+	const plat = reg.obter(rec.getString('plataforma'));
 	const dados = plat.produto(e.app, rec.getString('item_id'), rec.getString('shop_id'));
 	require(`${__hooks}/lib/ofertas.js`).gravar(e.app, dados, {});
 	return e.json(200, { ok: true });

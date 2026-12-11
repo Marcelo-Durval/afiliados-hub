@@ -384,12 +384,9 @@ await passo('link colado da Shopee vira oferta (formato -i.shop.item)', async ()
 		{ url: 'https://www.amazon.com.br/dp/B000' },
 		dono
 	);
-	assert.equal(outra.status, 400);
-	assert.match(
-		outra.json.message,
-		/Configurações → Amazon/,
-		'Amazon sem credencial: diz onde configurar'
-	);
+	assert.equal(outra.status, 200, outra.txt);
+	assert.equal(outra.json.precisa_dados, true, 'Amazon sem API: pede os dados');
+	assert.match(outra.json.aviso, /etiqueta/, 'link sem tag e sem tag configurada: avisa');
 });
 
 await passo(
@@ -675,6 +672,116 @@ await passo('agendar no próximo horário respeita intervalo por grupo', async (
 		'link de afiliado com subId do grupo'
 	);
 });
+
+await passo(
+	'link sem a API da loja: confere os dados, grava à mão e o post usa o link colado',
+	async () => {
+		const url = 'https://www.amazon.com.br/Fone-Teste/dp/B0MANUAL01?tag=minha-20&ref=x';
+		const sem = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{ url: 'https://www.amazon.com.br/dp/B0MANUAL01' },
+			dono
+		);
+		assert.equal(sem.json.precisa_dados, true);
+		const semTag = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{ url: 'https://www.amazon.com.br/dp/B0MANUAL01', manual: { titulo: 'X', preco: 10 } },
+			dono
+		);
+		assert.equal(semTag.status, 400);
+		assert.match(semTag.json.message, /etiqueta de afiliado/);
+
+		const s1 = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{ url, titulo: 'Fone de teste sem API' },
+			dono
+		);
+		assert.equal(s1.status, 200, s1.txt);
+		assert.equal(s1.json.plataforma, 'amazon');
+		assert.equal(s1.json.item_id, 'B0MANUAL01');
+		assert.equal(s1.json.link_afiliado, true);
+		assert.equal(s1.json.aviso, '');
+		assert.equal(s1.json.titulo, 'Fone de teste sem API', 'nome do texto compartilhado');
+		assert.equal(s1.json.existente, '');
+
+		const faltando = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{ url, manual: { titulo: 'Fone', preco: '' } },
+			dono
+		);
+		assert.equal(faltando.status, 400);
+		assert.match(faltando.json.message, /preço/);
+
+		const ok = await req(
+			'POST',
+			'/api/app/ofertas/importar',
+			{
+				url,
+				manual: {
+					titulo: 'Fone de teste sem API',
+					preco: '89,90',
+					preco_de: 129.9,
+					parcelas: 10,
+					parcela_sem_juros: true,
+					cupom: 'FONE10',
+					loja: 'Loja X'
+				}
+			},
+			dono
+		);
+		assert.equal(ok.status, 200, ok.txt);
+		assert.equal(ok.json.nova, true);
+		const of = (await req('GET', `/api/collections/ofertas/records/${ok.json.id}`, null, dono))
+			.json;
+		assert.equal(of.manual, true);
+		assert.equal(of.item_id, 'B0MANUAL01');
+		assert.equal(of.preco, 89.9);
+		assert.equal(of.preco_de, 129.9);
+		assert.equal(Math.round(of.desconto), 31);
+		assert.equal(of.parcelas, 10);
+		assert.equal(of.parcela_sem_juros, true);
+		assert.equal(of.cupom, 'FONE10');
+		assert.equal(of.loja, 'Loja X');
+		assert.equal(of.link_oferta, url);
+
+		// colar de novo: traz o que já foi digitado
+		const s2 = await req('POST', '/api/app/ofertas/importar', { url }, dono);
+		assert.equal(s2.json.existente, ok.json.id);
+		assert.equal(s2.json.preco, 89.9);
+		assert.equal(s2.json.cupom, 'FONE10');
+
+		// "atualizar na loja" explica que foi digitada à mão
+		const at = await req('POST', `/api/app/ofertas/${ok.json.id}/atualizar`, {}, dono);
+		assert.equal(at.status, 400);
+		assert.match(at.json.message, /sem a API/);
+
+		// agenda: o post leva o link colado e o preço digitado (sem conferir na loja)
+		const ag = await req(
+			'POST',
+			'/api/app/posts/agendar',
+			{ oferta: ok.json.id, grupos: [grupoCasa.id], quando: 'proximo' },
+			dono
+		);
+		assert.equal(ag.status, 200, ag.txt);
+		assert.equal(ag.json.criados.length, 1, ag.txt);
+		const p = (
+			await req(
+				'GET',
+				`/api/collections/posts/records/${ag.json.criados[0].id}?expand=link`,
+				null,
+				dono
+			)
+		).json;
+		assert.equal(p.expand.link.destino, url);
+		assert.match(p.texto, /89,90/);
+		const c = await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
+		assert.equal(c.status, 200, c.txt);
+	}
+);
 
 await passo(
 	'categoria decide o canal: agendar sem escolher grupo vai para o canal da categoria',

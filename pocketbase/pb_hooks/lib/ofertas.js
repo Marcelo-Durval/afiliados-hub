@@ -74,6 +74,8 @@ function gravar(app, dados, extra) {
 		if (dados[c] !== undefined && dados[c] !== null) rec.set(c, dados[c]);
 	}
 	// 01/01/3000 = "sem prazo" na Shopee: não é fim de promoção
+	// digitada à mão (sem a API da loja) ou lida da loja
+	rec.set('manual', !!extra.manual);
 	if (dados.oferta_fim && new Date(dados.oferta_fim).getUTCFullYear() < 2900) rec.set('oferta_fim', new Date(dados.oferta_fim).toISOString().replace('T', ' '));
 	app.save(rec);
 	try {
