@@ -297,8 +297,18 @@ function validarAntesDeEnviar(app, p, cfg, cache) {
 	const regP = require(`${__hooks}/lib/plataformas/index.js`);
 	const nomePlat = regP.de(plataforma || 'shopee');
 	// sem como ler a loja (não configurada, loja desconhecida ou preço digitado à mão): envia sem conferir
-	if (oferta.getBool('manual')) return { ok: true };
-	if (!regP.podeLer(app, plataforma || 'shopee')) return { ok: true };
+	// sem conferir a loja, o texto ainda é remontado (o "{termina}" é relativo à hora do envio)
+	const remontar = () => {
+		const base = p.getString('texto_base');
+		if (!base) return undefined;
+		try {
+			return renderizarPost(oferta, base, urlDoLink(app, app.findRecordById('links', p.getString('link'))), p.getString('grupo'));
+		} catch (_) {
+			return undefined;
+		}
+	};
+	if (oferta.getBool('manual')) return { ok: true, texto: remontar() };
+	if (!regP.podeLer(app, plataforma || 'shopee')) return { ok: true, texto: remontar() };
 	// referência: o preço que está escrito no post (ou o da oferta, em posts antigos)
 	const precoAntes = p.getFloat('preco_texto') || oferta.getFloat('preco');
 	if (!cache[ofertaId]) {

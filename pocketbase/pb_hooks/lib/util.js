@@ -103,6 +103,25 @@ function dataPB(d) {
 	return new Date(d).toISOString().replace('T', ' ');
 }
 
+/**
+ * Período dos relatórios: ?periodo=hoje|ontem (dia do calendário, horário do
+ * servidor) ou ?dias=N (últimos N dias até agora). Devolve { dias, periodo, desde, ate } em formato PB.
+ */
+function periodo(e, padrao) {
+	const q = e.request.url.query();
+	const nome = String(q.get('periodo') || '');
+	if (nome === 'hoje' || nome === 'ontem') {
+		const ini = new Date();
+		ini.setHours(0, 0, 0, 0);
+		if (nome === 'ontem') ini.setDate(ini.getDate() - 1);
+		const fim = new Date(ini);
+		fim.setDate(fim.getDate() + 1);
+		return { dias: 1, periodo: nome, desde: dataPB(ini), ate: dataPB(fim) };
+	}
+	const dias = Math.min(90, Math.max(1, Number(q.get('dias') || padrao || 30)));
+	return { dias: dias, periodo: '', desde: dataPB(Date.now() - dias * 86400000), ate: '9999-12-31 00:00:00.000Z' };
+}
+
 /** Lê um campo date do PocketBase como Date (ou null). */
 function lerData(rec, campo) {
 	const s = rec.getString(campo);
@@ -153,7 +172,7 @@ function sessaoPedida(e) {
 	return nome;
 }
 
-module.exports = { curarApp,
+module.exports = { periodo, curarApp,
 	sessaoPedida,
 	config,
 	gravarConfig,

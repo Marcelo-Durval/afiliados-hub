@@ -2417,6 +2417,121 @@ await passo(
 );
 
 await passo(
+	'categoria automática por palavra inteira; lote só aprende o que se repete; relâmpago e relatórios de hoje/ontem',
+	async () => {
+		const cat = await req(
+			'POST',
+			'/api/collections/categorias/records',
+			{ nome: 'Católico', palavras: 'cristo, missa, terço', ativa: true },
+			dono
+		);
+		assert.equal(cat.status, 200, cat.txt);
+		const manual = async (asin, titulo) => {
+			const r = await req(
+				'POST',
+				'/api/app/ofertas/importar',
+				{
+					url: `https://www.amazon.com.br/dp/${asin}?tag=minha-20`,
+					manual: { titulo, preco: 100 }
+				},
+				dono
+			);
+			assert.equal(r.status, 200, r.txt);
+			return (await req('GET', `/api/collections/ofertas/records/${r.json.id}`, null, dono)).json;
+		};
+		const monitor = await manual(
+			'B0MONITOR1',
+			'Monitor LCD Cristal Líquido 24 com transmissão HDMI'
+		);
+		assert.notEqual(
+			monitor.categoria,
+			cat.json.id,
+			'"cristo" não acha "cristal", "missa" não acha "transmissão"'
+		);
+		const terco = await manual('B0TERCO001', 'Kit 3 Terços de Madeira');
+		assert.equal(terco.categoria, cat.json.id, 'plural da palavra conta');
+
+		// lote: categoria da Shopee que aparece uma vez só não é aprendida
+		const a = await manual('B0LOTE0001', 'Item A');
+		const b = await manual('B0LOTE0002', 'Item B');
+		const c = await manual('B0LOTE0003', 'Item C');
+		for (const [o, sc] of [
+			[a, ['9', '9111']],
+			[b, ['9', '9222']],
+			[c, ['9', '9111']]
+		]) {
+			const r = await req(
+				'PATCH',
+				`/api/collections/ofertas/records/${o.id}`,
+				{ shopee_cats: sc },
+				dono
+			);
+			assert.equal(r.status, 200, r.txt);
+		}
+		const lote = async (ids) =>
+			req(
+				'POST',
+				'/api/app/ofertas/lote',
+				{ acao: 'categoria', categoria: cat.json.id, ids },
+				dono
+			);
+		await lote([a.id, b.id]);
+		const aprendeu = async () =>
+			(await req('GET', `/api/collections/categorias/records/${cat.json.id}`, null, dono)).json
+				.shopee_cats || [];
+		assert.deepEqual(
+			await aprendeu(),
+			[],
+			'cada categoria da Shopee apareceu uma vez: não aprende'
+		);
+		await req('PATCH', `/api/collections/ofertas/records/${a.id}`, { categoria: '' }, dono);
+		await req('PATCH', `/api/collections/ofertas/records/${c.id}`, { categoria: '' }, dono);
+		await lote([a.id, c.id]);
+		assert.deepEqual(await aprendeu(), ['9111'], 'repetida: aprende');
+		const ap = await req('GET', `/api/app/categorias/${cat.json.id}/aprendidas`, null, dono);
+		assert.equal(ap.status, 200, ap.txt);
+		assert.equal(ap.json.itens.length, 1);
+		assert.equal(ap.json.itens[0].id, '9111');
+		assert.match(ap.json.itens[0].exemplo, /Item [AC]/);
+		assert.equal(ap.json.itens[0].qtd, 2);
+
+		// relâmpago: condição e {termina}
+		const fim = new Date(Date.now() + 2 * 3600000).toISOString().replace('T', ' ');
+		const pf = await req(
+			'PATCH',
+			`/api/collections/ofertas/records/${a.id}`,
+			{ oferta_fim: fim },
+			dono
+		);
+		assert.equal(pf.status, 200, pf.txt);
+		const texto = '[[se tem relampago: ⚡ RELÂMPAGO — {termina} | senão: Oferta normal]]\n{titulo}';
+		const pv = await req('POST', '/api/app/posts/previa', { oferta: a.id, texto }, dono);
+		assert.equal(pv.status, 200, pv.txt);
+		assert.match(pv.json.texto, /^⚡ RELÂMPAGO — termina (hoje|amanhã) às \d\d:\d\d$/m);
+		const pv2 = await req('POST', '/api/app/posts/previa', { oferta: b.id, texto }, dono);
+		assert.match(pv2.json.texto, /^Oferta normal$/m);
+
+		// relatórios: hoje e ontem
+		for (const per of ['hoje', 'ontem']) {
+			const r = await req('GET', `/api/app/resumo?periodo=${per}`, null, dono);
+			assert.equal(r.status, 200, r.txt);
+			assert.equal(r.json.periodo, per);
+			const d = await req('GET', `/api/app/desempenho?periodo=${per}`, null, dono);
+			assert.equal(d.status, 200, d.txt);
+		}
+		const ontem = (await req('GET', '/api/app/resumo?periodo=ontem', null, dono)).json;
+		const hoje = (await req('GET', '/api/app/resumo?periodo=hoje', null, dono)).json;
+		const sete = (await req('GET', '/api/app/resumo?dias=7', null, dono)).json;
+		assert.ok(hoje.enviados_periodo + ontem.enviados_periodo <= sete.enviados_periodo);
+		assert.ok(hoje.enviados_periodo > 0, 'posts enviados hoje aparecem em "Hoje"');
+
+		for (const o of [monitor, terco, a, b, c])
+			await req('DELETE', `/api/collections/ofertas/records/${o.id}`, null, dono);
+		await req('DELETE', `/api/collections/categorias/records/${cat.json.id}`, null, dono);
+	}
+);
+
+await passo(
 	'parcelamento automático, intervalo aleatório, bloco manual com horário e automáticas depois, foto grande',
 	async () => {
 		const cfg = (await req('GET', '/api/collections/configuracoes/records', null, dono)).json

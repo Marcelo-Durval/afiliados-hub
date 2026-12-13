@@ -21,6 +21,10 @@ export const CAMPOS: { nome: string; descricao: string }[] = [
 	{ nome: 'avaliacao', descricao: 'Nota (ex.: 4,8)' },
 	{ nome: 'parcelamento', descricao: 'Ex.: 10x de R$ 29,90 sem juros (se informado)' },
 	{ nome: 'pagamento', descricao: 'Parcelamento; sem ele, o preço no Pix ou o preço' },
+	{
+		nome: 'termina',
+		descricao: 'Fim da oferta relâmpago: “termina hoje às 21:15” (some se não tiver fim)'
+	},
 	{ nome: 'link', descricao: 'Link com rastreio de cliques' }
 ];
 
@@ -39,6 +43,7 @@ export const EXEMPLO: Record<string, string> = {
 	avaliacao: '4,8',
 	parcelamento: '10x de R$ 5,99 sem juros',
 	pagamento: '10x de R$ 5,99 sem juros',
+	termina: '',
 	link: 'https://seu.link/r/AbC123x'
 };
 
@@ -93,6 +98,7 @@ export const CAMPOS_COND: {
 }[] = [
 	{ campo: 'loja', rotulo: 'Loja', tipo: 'lista', valores: ['Shopee', 'Amazon', 'Mercado Livre'] },
 	{ campo: 'cupom', rotulo: 'Cupom', tipo: 'presenca' },
+	{ campo: 'relampago', rotulo: 'Oferta relâmpago', tipo: 'presenca' },
 	{ campo: 'oficial', rotulo: 'Loja oficial', tipo: 'simnao' },
 	{ campo: 'desconto', rotulo: 'Desconto', tipo: 'numero', sufixo: '%' },
 	{ campo: 'preco', rotulo: 'Preço', tipo: 'numero', sufixo: 'R$' },
@@ -151,7 +157,8 @@ export function valeCondicao(c: Condicao, v: Record<string, any>): boolean {
 		cupom: !!v.cupom,
 		parcelamento: !!v.parcelamento,
 		pix: !!v.preco_pix,
-		oficial: !!v.loja_oficial
+		oficial: !!v.loja_oficial,
+		relampago: !!v.termina
 	};
 	if (c.op === 'tem' || c.op === 'sem') {
 		if (!(c.campo in presente)) return false;
@@ -305,6 +312,8 @@ export function descreverCondicoes(conds: Condicao[] | null): string {
 		.map((c) => {
 			const def = CAMPOS_COND.find((d) => d.campo === c.campo);
 			const nome = def?.rotulo || c.campo;
+			if (c.campo === 'relampago')
+				return c.op === 'tem' ? 'é oferta relâmpago' : 'não é oferta relâmpago';
 			if (c.op === 'tem' || c.op === 'sem') return `${c.op} ${nome.toLowerCase()}`;
 			if (def?.tipo === 'simnao')
 				return normal(c.valor) === 'sim' ? 'é loja oficial' : 'não é loja oficial';
@@ -319,6 +328,11 @@ export function descreverCondicoes(conds: Condicao[] | null): string {
 export const EXEMPLOS: { id: string; rotulo: string; vars: Record<string, any> }[] = [
 	{ id: 'shopee', rotulo: 'Shopee com cupom', vars: { ...EXEMPLO, cupom: 'FRETE10' } },
 	{ id: 'shopee-sem', rotulo: 'Shopee sem cupom', vars: { ...EXEMPLO } },
+	{
+		id: 'relampago',
+		rotulo: 'Shopee relâmpago',
+		vars: { ...EXEMPLO, termina: 'termina hoje às 21:15' }
+	},
 	{
 		id: 'amazon',
 		rotulo: 'Amazon',

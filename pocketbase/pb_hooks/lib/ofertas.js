@@ -38,10 +38,21 @@ function categoriaAutomatica(app, titulo, shopeeCats) {
 			.map((p) => p.trim())
 			.filter((p) => p.length >= 3);
 		for (const p of palavras) {
-			if (t.indexOf(p) >= 0) return c.id;
+			if (temPalavra(t, p)) return c.id;
 		}
 	}
 	return '';
+}
+
+/**
+ * A palavra (ou expressão) aparece inteira no título? Aceita o plural
+ * ("monitor" acha "monitores"), mas não pedaço de outra palavra
+ * ("cristo" não acha "cristal", "missa" não acha "transmissão").
+ */
+function temPalavra(texto, palavra) {
+	const p = String(palavra || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	if (!p) return false;
+	return new RegExp('(^|[^a-z0-9])' + p + '(s|es)?(?=$|[^a-z0-9])').test(texto);
 }
 
 const CAMPOS_PRECO = ['frete_gratis', 'shopee_cats', 'loja_oficial', 'titulo', 'imagem_url', 'preco', 'preco_de', 'desconto', 'comissao_taxa', 'comissao_valor', 'vendas', 'avaliacao', 'loja', 'link_produto', 'link_oferta', 'shop_id'];
@@ -234,4 +245,4 @@ function catShopeeDe(rec) {
 	}
 }
 
-module.exports = { aprenderCategorias, catShopeeDe, resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };
+module.exports = { temPalavra, aprenderCategorias, catShopeeDe, resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };

@@ -11,8 +11,10 @@
 routerAdd('GET', '/api/app/resumo', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e);
-	const dias = Math.min(90, Math.max(1, Number(e.request.url.query().get('dias') || 7)));
-	const desde = u.dataPB(Date.now() - dias * 86400000);
+	const per = u.periodo(e, 7);
+	const dias = per.dias;
+	const desde = per.desde;
+	const ate = per.ate;
 	const hoje = new Date();
 	hoje.setHours(0, 0, 0, 0);
 	const amanha = new Date(hoje.getTime() + 86400000);
@@ -21,17 +23,17 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	const porDia = arrayOf(new DynamicModel({ dia: '', total: 0 }));
 	e.app
 		.db()
-		.newQuery("SELECT strftime('%Y-%m-%d', created, 'localtime') AS dia, COUNT(*) AS total FROM cliques WHERE created >= {:d} GROUP BY dia ORDER BY dia")
-		.bind({ d: desde })
+		.newQuery("SELECT strftime('%Y-%m-%d', created, 'localtime') AS dia, COUNT(*) AS total FROM cliques WHERE created >= {:d} AND created < {:a} GROUP BY dia ORDER BY dia")
+		.bind({ d: desde, a: ate })
 		.all(porDia);
 
 	const topOfertas = arrayOf(new DynamicModel({ id: '', titulo: '', imagem_url: '', plataforma: '', total: 0 }));
 	e.app
 		.db()
 		.newQuery(
-			'SELECT o.id AS id, o.titulo AS titulo, o.imagem_url AS imagem_url, o.plataforma AS plataforma, COUNT(c.id) AS total FROM cliques c JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} GROUP BY o.id ORDER BY total DESC LIMIT 10'
+			'SELECT o.id AS id, o.titulo AS titulo, o.imagem_url AS imagem_url, o.plataforma AS plataforma, COUNT(c.id) AS total FROM cliques c JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} AND c.created < {:a} GROUP BY o.id ORDER BY total DESC LIMIT 10'
 		)
-		.bind({ d: desde })
+		.bind({ d: desde, a: ate })
 		.all(topOfertas);
 
 	// grupos ativos + desativados que tiveram movimento no período (senão o total não bate)
@@ -39,9 +41,9 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	e.app
 		.db()
 		.newQuery(
-			"SELECT * FROM (SELECT g.id AS id, g.nome AS nome, g.ativo AS ativo, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d}) AS posts, (SELECT COUNT(*) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS vendas, (SELECT CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d}) AS comissao FROM grupos g) WHERE ativo = 1 OR posts > 0 OR cliques > 0 OR vendas > 0 ORDER BY ativo DESC, comissao DESC, cliques DESC, posts DESC"
+			"SELECT * FROM (SELECT g.id AS id, g.nome AS nome, g.ativo AS ativo, (SELECT COUNT(*) FROM cliques c WHERE c.grupo = g.id AND c.created >= {:d} AND c.created < {:a}) AS cliques, (SELECT COUNT(*) FROM posts p WHERE p.grupo = g.id AND p.status = 'enviado' AND p.enviado_em >= {:d} AND p.enviado_em < {:a}) AS posts, (SELECT COUNT(*) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d} AND v.data_compra < {:a}) AS vendas, (SELECT CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) FROM vendas v WHERE v.grupo = g.id AND v.cancelada = 0 AND v.data_compra >= {:d} AND v.data_compra < {:a}) AS comissao FROM grupos g) WHERE ativo = 1 OR posts > 0 OR cliques > 0 OR vendas > 0 ORDER BY ativo DESC, comissao DESC, cliques DESC, posts DESC"
 		)
-		.bind({ d: desde })
+		.bind({ d: desde, a: ate })
 		.all(porGrupo);
 
 	// confirmada = pedido concluído na Shopee (COMPLETED); o resto (não cancelado) ainda está pendente
@@ -49,9 +51,9 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	e.app
 		.db()
 		.newQuery(
-			"SELECT COALESCE(SUM(CASE WHEN cancelada = 0 THEN 1 ELSE 0 END), 0) AS qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 THEN valor ELSE 0 END), 0) * 100) AS INTEGER) AS valor, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS comissao, COALESCE(SUM(CASE WHEN cancelada = 0 AND UPPER(status) = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS conf_qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 AND UPPER(status) = 'COMPLETED' THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS conf_comissao, COALESCE(SUM(CASE WHEN cancelada = 1 THEN 1 ELSE 0 END), 0) AS canc_qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 1 THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS canc_comissao FROM vendas WHERE data_compra >= {:d}"
+			"SELECT COALESCE(SUM(CASE WHEN cancelada = 0 THEN 1 ELSE 0 END), 0) AS qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 THEN valor ELSE 0 END), 0) * 100) AS INTEGER) AS valor, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS comissao, COALESCE(SUM(CASE WHEN cancelada = 0 AND UPPER(status) = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS conf_qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 0 AND UPPER(status) = 'COMPLETED' THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS conf_comissao, COALESCE(SUM(CASE WHEN cancelada = 1 THEN 1 ELSE 0 END), 0) AS canc_qtd, CAST(ROUND(COALESCE(SUM(CASE WHEN cancelada = 1 THEN comissao ELSE 0 END), 0) * 100) AS INTEGER) AS canc_comissao FROM vendas WHERE data_compra >= {:d} AND data_compra < {:a}"
 		)
-		.bind({ d: desde })
+		.bind({ d: desde, a: ate })
 		.one(totVendas);
 
 	// vendas do período, uma por linha, com o status que a Shopee informa
@@ -59,9 +61,9 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	e.app
 		.db()
 		.newQuery(
-			"SELECT v.id AS id, v.data_compra AS data_compra, v.pedido_id AS pedido_id, COALESCE(NULLIF(o.titulo, ''), v.item_nome) AS item_nome, v.qtd AS qtd, CAST(ROUND(v.valor * 100) AS INTEGER) AS valor, CAST(ROUND(v.comissao * 100) AS INTEGER) AS comissao, v.status AS status, v.cancelada AS cancelada, COALESCE(g.nome, '') AS canal FROM vendas v LEFT JOIN ofertas o ON o.id = v.oferta LEFT JOIN grupos g ON g.id = v.grupo WHERE v.data_compra >= {:d} ORDER BY v.data_compra DESC LIMIT 500"
+			"SELECT v.id AS id, v.data_compra AS data_compra, v.pedido_id AS pedido_id, COALESCE(NULLIF(o.titulo, ''), v.item_nome) AS item_nome, v.qtd AS qtd, CAST(ROUND(v.valor * 100) AS INTEGER) AS valor, CAST(ROUND(v.comissao * 100) AS INTEGER) AS comissao, v.status AS status, v.cancelada AS cancelada, COALESCE(g.nome, '') AS canal FROM vendas v LEFT JOIN ofertas o ON o.id = v.oferta LEFT JOIN grupos g ON g.id = v.grupo WHERE v.data_compra >= {:d} AND v.data_compra < {:a} ORDER BY v.data_compra DESC LIMIT 500"
 		)
-		.bind({ d: desde })
+		.bind({ d: desde, a: ate })
 		.all(listaVendas);
 
 	// por plataforma: posts enviados e cliques (vendas: só a Shopee informa)
@@ -70,15 +72,15 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	const pp = arrayOf(new DynamicModel({ plataforma: '', total: 0 }));
 	e.app
 		.db()
-		.newQuery("SELECT COALESCE(o.plataforma, '') AS plataforma, COUNT(*) AS total FROM posts p LEFT JOIN ofertas o ON o.id = p.oferta WHERE p.status = 'enviado' AND p.enviado_em >= {:d} GROUP BY 1")
-		.bind({ d: desde })
+		.newQuery("SELECT COALESCE(o.plataforma, '') AS plataforma, COUNT(*) AS total FROM posts p LEFT JOIN ofertas o ON o.id = p.oferta WHERE p.status = 'enviado' AND p.enviado_em >= {:d} AND p.enviado_em < {:a} GROUP BY 1")
+		.bind({ d: desde, a: ate })
 		.all(pp);
 	for (const x of pp) plat(x.plataforma).posts += x.total;
 	const pc = arrayOf(new DynamicModel({ plataforma: '', total: 0 }));
 	e.app
 		.db()
-		.newQuery("SELECT COALESCE(o.plataforma, '') AS plataforma, COUNT(*) AS total FROM cliques c LEFT JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} GROUP BY 1")
-		.bind({ d: desde })
+		.newQuery("SELECT COALESCE(o.plataforma, '') AS plataforma, COUNT(*) AS total FROM cliques c LEFT JOIN ofertas o ON o.id = c.oferta WHERE c.created >= {:d} AND c.created < {:a} GROUP BY 1")
+		.bind({ d: desde, a: ate })
 		.all(pc);
 	for (const x of pc) plat(x.plataforma).cliques += x.total;
 
@@ -86,19 +88,20 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 	e.app
 		.db()
 		.newQuery(
-			"SELECT COALESCE(o.titulo, v.item_nome) AS nome, COALESCE(o.imagem_url, '') AS imagem_url, COUNT(*) AS vendas, CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) AS comissao FROM vendas v LEFT JOIN ofertas o ON o.id = v.oferta WHERE v.cancelada = 0 AND v.data_compra >= {:d} GROUP BY v.item_id ORDER BY comissao DESC LIMIT 10"
+			"SELECT COALESCE(o.titulo, v.item_nome) AS nome, COALESCE(o.imagem_url, '') AS imagem_url, COUNT(*) AS vendas, CAST(ROUND(COALESCE(SUM(v.comissao), 0) * 100) AS INTEGER) AS comissao FROM vendas v LEFT JOIN ofertas o ON o.id = v.oferta WHERE v.cancelada = 0 AND v.data_compra >= {:d} AND v.data_compra < {:a} GROUP BY v.item_id ORDER BY comissao DESC LIMIT 10"
 		)
-		.bind({ d: desde })
+		.bind({ d: desde, a: ate })
 		.all(topVendas);
 
 	return e.json(200, {
 		dias,
+		periodo: per.periodo,
 		ofertas_novas: cont('ofertas', "status = 'nova'"),
 		agendados: cont('posts', "status = 'agendado'"),
 		erros: cont('posts', "status = 'erro'"),
 		enviados_hoje: cont('posts', "status = 'enviado' AND enviado_em >= {:a} AND enviado_em < {:b}", { a: u.dataPB(hoje), b: u.dataPB(amanha) }),
-		enviados_periodo: cont('posts', "status = 'enviado' AND enviado_em >= {:d}", { d: desde }),
-		cliques_periodo: cont('cliques', 'created >= {:d}', { d: desde }),
+		enviados_periodo: cont('posts', "status = 'enviado' AND enviado_em >= {:d} AND enviado_em < {:a}", { d: desde, a: ate }),
+		cliques_periodo: cont('cliques', 'created >= {:d} AND created < {:a}', { d: desde, a: ate }),
 		cliques_por_dia: porDia,
 		top_ofertas: topOfertas,
 		por_plataforma: Object.keys(porPlat).map((k) => porPlat[k]),
@@ -130,9 +133,11 @@ routerAdd('GET', '/api/app/resumo', (e) => {
 routerAdd('GET', '/api/app/desempenho', (e) => {
 	const u = require(`${__hooks}/lib/util.js`);
 	u.exigir(e);
-	const dias = Math.min(90, Math.max(1, Number(e.request.url.query().get('dias') || 30)));
-	const desde = u.dataPB(Date.now() - dias * 86400000);
-	const posts = e.app.findRecordsByFilter('posts', "status = 'enviado' && enviado_em >= {:d}", 'enviado_em', 20000, 0, { d: desde });
+	const per = u.periodo(e, 30);
+	const dias = per.dias;
+	const desde = per.desde;
+	const ate = per.ate;
+	const posts = e.app.findRecordsByFilter('posts', "status = 'enviado' && enviado_em >= {:d} && enviado_em < {:a}", 'enviado_em', 20000, 0, { d: desde, a: ate });
 	const nomes = {};
 	for (const m of e.app.findRecordsByFilter('modelos', '', '', 500, 0)) nomes[m.id] = m.getString('nome');
 	const porLink = {};
@@ -161,13 +166,13 @@ routerAdd('GET', '/api/app/desempenho', (e) => {
 	};
 	const porHora = [];
 	for (let h = 0; h < 24; h++) porHora.push({ hora: h, cliques: 0, vendas: 0 });
-	for (const c of e.app.findRecordsByFilter('cliques', 'created >= {:d}', '', 100000, 0, { d: desde })) {
+	for (const c of e.app.findRecordsByFilter('cliques', 'created >= {:d} && created < {:a}', '', 100000, 0, { d: desde, a: ate })) {
 		const t = u.lerData(c, 'created');
 		porHora[t.getHours()].cliques++;
 		const x = atribuir(porLink[c.getString('link')], t.getTime());
 		if (x) stats[x.k].cliques++;
 	}
-	for (const v of e.app.findRecordsByFilter('vendas', 'cancelada = false && data_compra >= {:d}', '', 20000, 0, { d: desde })) {
+	for (const v of e.app.findRecordsByFilter('vendas', 'cancelada = false && data_compra >= {:d} && data_compra < {:a}', '', 20000, 0, { d: desde, a: ate })) {
 		const t = u.lerData(v, 'data_compra');
 		if (t) porHora[t.getHours()].vendas++;
 		const x = t && atribuir(porOfertaGrupo[v.getString('oferta') + ':' + v.getString('grupo')], t.getTime());
@@ -183,5 +188,5 @@ routerAdd('GET', '/api/app/desempenho', (e) => {
 	// sugestão: as 4 horas com mais cliques (só com volume mínimo)
 	const total = porHora.reduce((a, h) => a + h.cliques, 0);
 	const picos = total >= 30 ? porHora.slice().sort((a, b) => b.cliques - a.cliques).slice(0, 4).map((h) => h.hora).sort((a, b) => a - b) : [];
-	return e.json(200, { dias, modelos, por_hora: porHora, horarios_sugeridos: picos.map((h) => (h < 10 ? '0' : '') + h + ':00') });
+	return e.json(200, { dias, periodo: per.periodo, modelos, por_hora: porHora, horarios_sugeridos: picos.map((h) => (h < 10 ? '0' : '') + h + ':00') });
 });

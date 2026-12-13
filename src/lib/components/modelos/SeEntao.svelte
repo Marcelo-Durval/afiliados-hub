@@ -54,6 +54,11 @@
 
 	function opsDe(campo: string): [string, string][] {
 		const t = defDe(campo)?.tipo;
+		if (campo === 'relampago')
+			return [
+				['tem', 'é'],
+				['sem', 'não é']
+			];
 		if (t === 'presenca')
 			return [
 				['tem', 'tem'],

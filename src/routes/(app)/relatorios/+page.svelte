@@ -17,6 +17,16 @@
 	import Paginacao from '$lib/components/ui/Paginacao.svelte';
 
 	let dias = $state(30);
+	// 'hoje' | 'ontem' = dia do calendário; '' = últimos `dias` dias
+	let periodo = $state<'' | 'hoje' | 'ontem'>('');
+	const consulta = $derived(periodo ? `periodo=${periodo}` : `dias=${dias}`);
+	const PERIODOS: [string, number, string][] = [
+		['hoje', 1, 'Hoje'],
+		['ontem', 1, 'Ontem'],
+		['', 7, '7 dias'],
+		['', 30, '30 dias'],
+		['', 90, '90 dias']
+	];
 
 	// status de cada venda, como a Shopee informa
 	function situacao(v: any): { rotulo: string; classe: string; titulo: string } {
@@ -67,7 +77,7 @@
 		const meu = ++seq;
 		carregando = true;
 		try {
-			const res = await Promise.all([api(`resumo?dias=${dias}`), api(`desempenho?dias=${dias}`)]);
+			const res = await Promise.all([api(`resumo?${consulta}`), api(`desempenho?${consulta}`)]);
 			if (meu !== seq) return; // trocou o período no meio
 			[r, desemp] = res;
 		} catch (e) {
@@ -128,7 +138,7 @@
 		b ? ((a / b) * 100).toFixed(1).replace('.', ',') + '%' : '—';
 
 	function exportar() {
-		baixarCsv(`canais-${dias}d.csv`, [
+		baixarCsv(`canais-${periodo || dias + 'd'}.csv`, [
 			[
 				'Canal/grupo',
 				'Posts enviados',
@@ -157,15 +167,16 @@
 >
 	{#snippet actions()}
 		<div class="flex flex-wrap items-center gap-1.5">
-			{#each [7, 30, 90] as d (d)}
+			{#each PERIODOS as [p, d, rotulo] (rotulo)}
 				<button
-					class="chip {dias === d ? 'on' : ''}"
+					class="chip {periodo === p && (p || dias === d) ? 'on' : ''}"
 					onclick={() => {
+						periodo = p as '' | 'hoje' | 'ontem';
 						dias = d;
 						carregar();
 					}}
 				>
-					{d} dias
+					{rotulo}
 				</button>
 			{/each}
 			{#if podeEditar() && noPlano('vendas')}
@@ -295,7 +306,7 @@
 		</section>
 	{/if}
 
-	<section class="card card-pad mt-4">
+	<section class="card card-pad mt-4" class:hidden={!!periodo}>
 		<h2 class="section-title mb-3">Cliques por dia</h2>
 		{#if r.cliques_periodo}
 			<BarChart

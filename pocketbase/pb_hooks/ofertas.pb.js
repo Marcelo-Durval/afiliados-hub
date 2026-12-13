@@ -377,8 +377,14 @@ routerAdd('POST', '/api/app/ofertas/lote', (e) => {
 				tx.save(rec);
 				alvos.push(of.catShopeeDe(rec));
 			}
-			// as próximas ofertas dessas categorias da Shopee já chegam classificadas
-			if (catNova) of.aprenderCategorias(tx, catNova, alvos);
+			// as próximas ofertas dessas categorias da Shopee já chegam classificadas.
+			// Em lote, só aprende a categoria da Shopee que se repete (um produto
+			// misturado por engano na seleção não ensina a categoria errada)
+			if (catNova) {
+				const qtd = {};
+				for (const a of alvos) if (a) qtd[a] = (qtd[a] || 0) + 1;
+				of.aprenderCategorias(tx, catNova, alvos.length === 1 ? alvos : Object.keys(qtd).filter((a) => qtd[a] >= 2));
+			}
 		});
 		let nome = 'Sem categoria';
 		if (catNova) nome = e.app.findRecordById('categorias', catNova).getString('nome');
@@ -529,4 +535,32 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 		pendentes: r.pendentes,
 		lida_antes: f.getString('ultima_leitura')
 	});
+});
+
+/**
+ * Categorias da Shopee que uma categoria aprendeu (com um produto de exemplo),
+ * para a equipe conferir e esquecer as que foram aprendidas por engano.
+ */
+routerAdd('GET', '/api/app/categorias/{id}/aprendidas', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	u.exigir(e);
+	const cat = e.app.findRecordById('categorias', e.request.pathValue('id'));
+	let lista = [];
+	try {
+		lista = JSON.parse(cat.getString('shopee_cats') || '[]').map(String);
+	} catch (_) {}
+	const shopee = require(`${__hooks}/lib/plataformas/shopee.js`);
+	const itens = lista.map((sc) => {
+		const info = shopee.infoCategoria(sc);
+		let exemplo = '';
+		let qtd = 0;
+		try {
+			// shopee_cats é uma lista JSON de ids (números longos): basta procurar o texto
+			const achadas = e.app.findRecordsByFilter('ofertas', 'shopee_cats ~ {:a}', '-updated', 1, 0, { a: sc });
+			if (achadas.length) exemplo = achadas[0].getString('titulo');
+			qtd = e.app.countRecords('ofertas', $dbx.exp('categoria = {:c} AND shopee_cats LIKE {:a}', { c: cat.id, a: '%' + sc + '%' }));
+		} catch (_) {}
+		return { id: sc, nome: info ? info.titulo : '', exemplo: exemplo.slice(0, 120), qtd: qtd };
+	});
+	return e.json(200, { itens });
 });

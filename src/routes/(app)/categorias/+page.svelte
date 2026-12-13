@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { pb } from '$lib/pocketbase';
+	import { pb, api } from '$lib/pocketbase';
 	import { ehDono } from '$lib/state.svelte';
 	import { toast } from '$lib/services/toast';
 	import { erroMsg } from '$lib/format';
@@ -35,6 +35,7 @@
 		palavras: '',
 		busca_palavras: '',
 		aprendidas: 0,
+		shopee_cats: [] as string[],
 		destinos: [] as string[],
 		modelo: '',
 		ativa: true,
@@ -70,6 +71,7 @@
 					palavras: c.palavras || '',
 					busca_palavras: c.busca_palavras || '',
 					aprendidas: (c.shopee_cats || []).length,
+					shopee_cats: [...(c.shopee_cats || [])].map(String),
 					destinos: [...(c.destinos || [])],
 					modelo: c.modelo || '',
 					ativa: c.ativa !== false,
@@ -81,12 +83,30 @@
 					palavras: '',
 					busca_palavras: '',
 					aprendidas: 0,
+					shopee_cats: [] as string[],
 					destinos: [],
 					modelo: '',
 					ativa: true,
 					cor: CORES[categorias.length % CORES.length]
 				};
+		aprendidasLista = null;
+		esquecidas = [];
 		aberto = true;
+	}
+
+	// categorias da Shopee aprendidas: a equipe confere e esquece as erradas
+	let aprendidasLista = $state<any[] | null>(null);
+	let esquecidas = $state<string[]>([]);
+	let carregandoAprendidas = $state(false);
+	async function verAprendidas() {
+		carregandoAprendidas = true;
+		try {
+			aprendidasLista = (await api(`categorias/${form.id}/aprendidas`)).itens;
+		} catch (e) {
+			toast(erroMsg(e), 'error');
+		} finally {
+			carregandoAprendidas = false;
+		}
 	}
 
 	async function salvar() {
@@ -100,7 +120,9 @@
 				modelo: form.modelo,
 				ativa: form.ativa,
 				cor: form.cor
-			};
+			} as Record<string, any>;
+			if (esquecidas.length)
+				dados.shopee_cats = form.shopee_cats.filter((x) => !esquecidas.includes(x));
 			if (form.id) await pb.collection('categorias').update(form.id, dados);
 			else await pb.collection('categorias').create(dados);
 			aberto = false;
@@ -304,10 +326,53 @@
 				placeholder="panela, air fryer, organizador, jogo de cama"></textarea>
 		</Field>
 		{#if form.aprendidas}
-			<p class="-mt-2 text-[12px] text-fg-dim">
-				Já reconhece {form.aprendidas} categoria(s) da Shopee — aprendidas quando alguém classificou uma
-				oferta nesta categoria.
-			</p>
+			<div class="-mt-2 text-[12px] text-fg-dim">
+				Já reconhece {form.aprendidas - esquecidas.length} categoria(s) da Shopee — aprendidas quando
+				alguém classificou uma oferta nesta categoria.
+				{#if !aprendidasLista}
+					<button
+						type="button"
+						class="underline"
+						disabled={carregandoAprendidas}
+						onclick={verAprendidas}
+					>
+						{carregandoAprendidas ? 'Carregando…' : 'Ver e corrigir'}
+					</button>
+				{/if}
+			</div>
+			{#if aprendidasLista}
+				<ul
+					class="-mt-1 divide-y divide-line-soft rounded-xl border border-line-soft text-[12.5px]"
+				>
+					{#each aprendidasLista as a (a.id)}
+						{@const fora = esquecidas.includes(a.id)}
+						<li class="flex items-center gap-2 px-3 py-2" class:opacity-40={fora}>
+							<div class="min-w-0 flex-1">
+								<div class="truncate font-medium" class:line-through={fora}>
+									{a.nome || `Categoria da Shopee nº ${a.id}`}
+								</div>
+								{#if a.exemplo}<div class="truncate text-fg-dim">Ex.: {a.exemplo}</div>{/if}
+							</div>
+							<button
+								type="button"
+								class="btn btn-ghost btn-sm shrink-0"
+								onclick={() =>
+									(esquecidas = fora
+										? esquecidas.filter((x) => x !== a.id)
+										: [...esquecidas, a.id])}
+							>
+								{fora ? 'Desfazer' : 'Esquecer'}
+							</button>
+						</li>
+					{/each}
+				</ul>
+				{#if esquecidas.length}
+					<p class="-mt-1 text-[12px] text-fg-dim">
+						Ao salvar, novas ofertas dessas categorias da Shopee deixam de cair aqui (as que já
+						estão aqui não mudam).
+					</p>
+				{/if}
+			{/if}
 		{/if}
 		<Field
 			label="Buscar ofertas desta categoria (busca automática)"

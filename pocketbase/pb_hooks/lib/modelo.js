@@ -25,10 +25,34 @@ const CAMPOS = [
 	'plataforma',
 	'parcelamento',
 	'pagamento',
+	'termina',
 	'link'
 ];
 
 const NOME_PLATAFORMA = { shopee: 'Shopee', amazon: 'Amazon', mercadolivre: 'Mercado Livre' };
+
+/**
+ * Quando a promoção acaba, em horário de Brasília (UTC-3), relativo a agora:
+ * "termina hoje às 21:15", "termina amanhã às 10:00", "termina 20/12 às 23:59".
+ * Vazio sem data de fim (ou já terminou).
+ */
+function terminaEm(fimIso, agora) {
+	if (!fimIso) return '';
+	const fim = new Date(String(fimIso).replace(' ', 'T'));
+	const t = fim.getTime();
+	const now = agora || Date.now();
+	if (isNaN(t) || t <= now || fim.getUTCFullYear() >= 2900) return '';
+	const BR = 3 * 3600000;
+	const f = new Date(t - BR);
+	const h = new Date(now - BR);
+	const p = (n) => String(n).padStart(2, '0');
+	const dia = (d) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+	const dif = Math.round((dia(f) - dia(h)) / 86400000);
+	const hora = `${p(f.getUTCHours())}:${p(f.getUTCMinutes())}`;
+	if (dif === 0) return `termina hoje às ${hora}`;
+	if (dif === 1) return `termina amanhã às ${hora}`;
+	return `termina ${p(f.getUTCDate())}/${p(f.getUTCMonth() + 1)} às ${hora}`;
+}
 
 function brl(n) {
 	const v = Number(n || 0);
@@ -64,6 +88,8 @@ function variaveis(o, link) {
 		parcelamento: parc,
 		// {preco} é o preço normal da loja (o do cartão), não "à vista"
 		pagamento: parc || (precoPix ? precoPix + ' no Pix' : preco > 0 ? brl(preco) : ''),
+		// fim da promoção (oferta relâmpago): "termina hoje às 21:15"
+		termina: terminaEm(o.oferta_fim),
 		link: String(link || ''),
 		// só para as condições [[se …]] (maiúsculas: {CAMPO} nunca é trocado no texto)
 		PLATAFORMA: String(o.plataforma || ''),
@@ -131,7 +157,7 @@ function semAVista(texto) {
  *   [[se desconto >= 50: 🔥 Metade do preço! | senão: Bom desconto]]
  * Condições (juntadas com "e", todas precisam valer):
  *   loja = / != Shopee | Amazon | "Mercado Livre"     oficial = sim | não
- *   tem / sem cupom | parcelamento | pix
+ *   tem / sem cupom | parcelamento | pix | relampago
  *   desconto, preco, avaliacao, vendas  >= <= > < = !=  número
  *   categoria, canal  = / !=  "Nome"
  * O texto escolhido segue a regra de sempre: campo vazio derruba só o trecho.
@@ -178,7 +204,9 @@ function valeCondicao(c, vars) {
 		cupom: !!v.cupom,
 		parcelamento: !!v.parcelamento,
 		pix: !!v.preco_pix,
-		oficial: !!v.loja_oficial
+		oficial: !!v.loja_oficial,
+		// oferta relâmpago = tem hora para acabar (a Shopee informa o fim da promoção)
+		relampago: !!v.termina
 	};
 	if (c.op === 'tem' || c.op === 'sem') {
 		if (!(c.campo in presente)) return false;
@@ -407,7 +435,8 @@ function ofertaParaObjeto(rec) {
 		plataforma: rec.getString('plataforma'),
 		parcelas: rec.getInt('parcelas'),
 		parcela_sem_juros: rec.getBool('parcela_sem_juros'),
-		parcela_formato: 'completo'
+		parcela_formato: 'completo',
+		oferta_fim: rec.getString('oferta_fim')
 	};
 	// categoria (para as condições [[se categoria = …]])
 	try {
@@ -442,4 +471,5 @@ function variacoesDe(rec) {
 	}
 }
 
-module.exports = { lerBlocoSe, blocosSe, lerCondicoes, valeCondicao, aplicarCondicoes, condicoesFalhas, condicoesDe, sortearComIndice, CAMPOS, variaveis, renderizar, sortearVariacao, ofertaParaObjeto, variacoesDe, brl };
+module.exports = {
+	terminaEm, lerBlocoSe, blocosSe, lerCondicoes, valeCondicao, aplicarCondicoes, condicoesFalhas, condicoesDe, sortearComIndice, CAMPOS, variaveis, renderizar, sortearVariacao, ofertaParaObjeto, variacoesDe, brl };
