@@ -12,6 +12,8 @@
 		blocosSe,
 		descreverCondicoes,
 		renderizar,
+		revisarCampos,
+		normalizarCampos,
 		type BlocoSe
 	} from '$lib/modelo';
 	import SeEntao from '$lib/components/modelos/SeEntao.svelte';
@@ -70,6 +72,8 @@
 	let seInicial = $state<BlocoSe | null>(null);
 	let seEditando = $state<{ inicio: number; fim: number } | null>(null);
 	const regras = $derived(blocosSe(form.variacoes[ativa] || ''));
+	// {campos} escritos de outro jeito ({produto}, {preço}…) e os que não existem
+	const revisao = $derived(revisarCampos(form.variacoes[ativa] || ''));
 
 	function novoSe() {
 		seInicial = null;
@@ -418,6 +422,33 @@
 					class="input mono min-h-[220px] text-[13px]"
 					bind:value={form.variacoes[ativa]}
 					bind:this={textarea}></textarea>
+				{#if revisao.desconhecidos.length || revisao.trocados.length}
+					<div
+						class="mt-2 rounded-lg border px-2.5 py-2 text-[12.5px] {revisao.desconhecidos.length
+							? 'border-red text-red'
+							: 'border-line-soft text-fg-muted'}"
+					>
+						{#if revisao.desconhecidos.length}
+							<b>{revisao.desconhecidos.join(', ')}</b>
+							{revisao.desconhecidos.length > 1 ? 'não são campos' : 'não é um campo'} — vai aparecer
+							assim no post. Toque num campo da lista abaixo para inserir o certo.
+						{/if}
+						{#if revisao.trocados.length}
+							<div class:mt-1={revisao.desconhecidos.length}>
+								Entendido como:
+								{revisao.trocados.map(([a, b]) => `${a} → ${b}`).join(' · ')}
+								<button
+									type="button"
+									class="ml-1 underline"
+									onclick={() =>
+										(form.variacoes[ativa] = normalizarCampos(form.variacoes[ativa] || ''))}
+								>
+									usar os nomes certos
+								</button>
+							</div>
+						{/if}
+					</div>
+				{/if}
 				{#if regras.length}
 					<div class="mt-2 space-y-1.5">
 						<span class="field-label mb-0">Regras deste texto</span>

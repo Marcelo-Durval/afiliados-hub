@@ -150,6 +150,83 @@ function semAVista(texto) {
 		.join('');
 }
 
+// ---------------------------------------------------------------- nomes de campo escritos de outro jeito
+/*
+ * "{produto}", "{preço}", "{Preço antigo}", "{PREÇO DE}"… viram o campo certo
+ * ({titulo}, {preco}, {preco_de}). Sem acento, minúsculo, espaço/hífen = "_".
+ * O que não for reconhecido fica como está (o editor avisa).
+ */
+const APELIDOS = {
+	produto: 'titulo',
+	nome: 'titulo',
+	nome_produto: 'titulo',
+	nome_do_produto: 'titulo',
+	titulo_produto: 'titulo',
+	descricao: 'descricao_curta',
+	preco_atual: 'preco',
+	preco_por: 'preco',
+	preco_promocional: 'preco',
+	valor: 'preco',
+	preco_antigo: 'preco_de',
+	preco_anterior: 'preco_de',
+	preco_original: 'preco_de',
+	preco_normal: 'preco_de',
+	de: 'preco_de',
+	pix: 'preco_pix',
+	preco_no_pix: 'preco_pix',
+	off: 'desconto',
+	porcentagem: 'desconto',
+	desconto_percentual: 'desconto',
+	codigo_cupom: 'cupom',
+	cupom_desconto: 'cupom',
+	vendedor: 'loja',
+	nome_loja: 'loja',
+	loja_nome: 'loja',
+	parcelas: 'parcelamento',
+	parcelado: 'parcelamento',
+	nota: 'avaliacao',
+	estrelas: 'avaliacao',
+	vendidos: 'vendas',
+	url: 'link',
+	link_afiliado: 'link',
+	link_produto: 'link',
+	fim: 'termina',
+	termino: 'termina',
+	acaba: 'termina',
+	loja_plataforma: 'plataforma'
+};
+
+function nomeDeCampo(bruto) {
+	const n = String(bruto || '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.trim()
+		.replace(/[\s-]+/g, '_');
+	if (CAMPOS.indexOf(n) >= 0) return n;
+	return APELIDOS[n] || '';
+}
+
+/** Troca {Nome Escrito De Outro Jeito} pelo campo certo. Só mexe no que reconhece. */
+function normalizarCampos(texto) {
+	return String(texto || '').replace(/\{([^{}\n]{1,40})\}/g, (m, bruto) => {
+		if (/^[A-Z_]+$/.test(bruto)) return m; // {PRECO}: variável escondida das condições
+		if (/^[a-z_]+$/.test(bruto) && CAMPOS.indexOf(bruto) >= 0) return m;
+		const n = nomeDeCampo(bruto);
+		return n ? '{' + n + '}' : m;
+	});
+}
+
+/** Campos {…} que não existem (para avisar no editor). */
+function camposDesconhecidos(texto) {
+	const fora = [];
+	String(texto || '').replace(/\{([^{}\n]{1,40})\}/g, (m, bruto) => {
+		if (!nomeDeCampo(bruto) && fora.indexOf(m) < 0) fora.push(m);
+		return m;
+	});
+	return fora;
+}
+
 // ---------------------------------------------------------------- condições [[se …: … | senão: …]]
 /*
  * Trecho condicional, montado pela tela "Se… então" (ou à mão):
@@ -338,7 +415,7 @@ function aplicarCondicoes(texto, vars) {
 }
 
 function renderizar(texto, vars) {
-	texto = aplicarCondicoes(semAVista(texto), vars);
+	texto = aplicarCondicoes(semAVista(normalizarCampos(texto)), vars);
 	const linhas = String(texto || '').split('\n');
 	const saida = [];
 	for (const linha of linhas) {
@@ -472,4 +549,6 @@ function variacoesDe(rec) {
 }
 
 module.exports = {
+	normalizarCampos,
+	camposDesconhecidos,
 	terminaEm, lerBlocoSe, blocosSe, lerCondicoes, valeCondicao, aplicarCondicoes, condicoesFalhas, condicoesDe, sortearComIndice, CAMPOS, variaveis, renderizar, sortearVariacao, ofertaParaObjeto, variacoesDe, brl };

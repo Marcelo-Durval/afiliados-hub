@@ -77,6 +77,88 @@ function semAVista(texto: string): string {
 		.join('');
 }
 
+// ---------------------------------------------------------------- nomes de campo escritos de outro jeito
+// Cópia de pb_hooks/lib/modelo.js: "{produto}", "{preço}", "{Preço antigo}" viram o campo certo.
+const APELIDOS: Record<string, string> = {
+	produto: 'titulo',
+	nome: 'titulo',
+	nome_produto: 'titulo',
+	nome_do_produto: 'titulo',
+	titulo_produto: 'titulo',
+	descricao: 'descricao_curta',
+	preco_atual: 'preco',
+	preco_por: 'preco',
+	preco_promocional: 'preco',
+	valor: 'preco',
+	preco_antigo: 'preco_de',
+	preco_anterior: 'preco_de',
+	preco_original: 'preco_de',
+	preco_normal: 'preco_de',
+	de: 'preco_de',
+	pix: 'preco_pix',
+	preco_no_pix: 'preco_pix',
+	off: 'desconto',
+	porcentagem: 'desconto',
+	desconto_percentual: 'desconto',
+	codigo_cupom: 'cupom',
+	cupom_desconto: 'cupom',
+	vendedor: 'loja',
+	nome_loja: 'loja',
+	loja_nome: 'loja',
+	parcelas: 'parcelamento',
+	parcelado: 'parcelamento',
+	nota: 'avaliacao',
+	estrelas: 'avaliacao',
+	vendidos: 'vendas',
+	url: 'link',
+	link_afiliado: 'link',
+	link_produto: 'link',
+	fim: 'termina',
+	termino: 'termina',
+	acaba: 'termina',
+	loja_plataforma: 'plataforma'
+};
+const NOMES_CAMPOS = new Set(CAMPOS.map((c) => c.nome));
+
+/** Nome certo do campo ('' se não existir). */
+export function nomeDeCampo(bruto: string): string {
+	const n = String(bruto || '')
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.trim()
+		.replace(/[\s-]+/g, '_');
+	if (NOMES_CAMPOS.has(n)) return n;
+	return APELIDOS[n] || '';
+}
+
+export function normalizarCampos(texto: string): string {
+	return String(texto || '').replace(/\{([^{}\n]{1,40})\}/g, (m, bruto: string) => {
+		if (/^[A-Z_]+$/.test(bruto)) return m;
+		if (/^[a-z_]+$/.test(bruto) && NOMES_CAMPOS.has(bruto)) return m;
+		const n = nomeDeCampo(bruto);
+		return n ? '{' + n + '}' : m;
+	});
+}
+
+/** {campos} do texto: os escritos de outro jeito (com o nome certo) e os que não existem. */
+export function revisarCampos(texto: string): {
+	trocados: [string, string][];
+	desconhecidos: string[];
+} {
+	const trocados: [string, string][] = [];
+	const desconhecidos: string[] = [];
+	String(texto || '').replace(/\{([^{}\n]{1,40})\}/g, (m, bruto: string) => {
+		if (/^[A-Z_]+$/.test(bruto) || NOMES_CAMPOS.has(bruto)) return m;
+		const n = nomeDeCampo(bruto);
+		if (n) {
+			if (!trocados.some(([a]) => a === m)) trocados.push([m, `{${n}}`]);
+		} else if (!desconhecidos.includes(m)) desconhecidos.push(m);
+		return m;
+	});
+	return { trocados, desconhecidos };
+}
+
 // ---------------------------------------------------------------- condições [[se …: … | senão: …]]
 // Cópia da regra de pb_hooks/lib/modelo.js (o servidor é quem monta o texto enviado).
 
@@ -361,7 +443,7 @@ export const EXEMPLOS: { id: string; rotulo: string; vars: Record<string, any> }
 ];
 
 export function renderizar(texto: string, vars: Record<string, any>): string {
-	texto = aplicarCondicoes(semAVista(texto), vars);
+	texto = aplicarCondicoes(semAVista(normalizarCampos(texto)), vars);
 	const saida: string[] = [];
 	for (const linha of String(texto || '').split('\n')) {
 		const sem = linha.replace(/\[\[([\s\S]*?)\]\]/g, (_, dentro) => {

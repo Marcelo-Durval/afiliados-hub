@@ -522,6 +522,25 @@ await passo('canal entra pelo link de convite (só se a conta for dona/admin)', 
 });
 
 await passo(
+	'modelos: campos escritos de outro jeito ({produto}, {preço antigo}) funcionam',
+	async () => {
+		const r = await req(
+			'POST',
+			'/api/app/posts/previa',
+			{
+				oferta: ofertaId,
+				texto: '✨ {produto}\nDe ~{preço antigo}~\nPor *{Preço}*\n{link}\n{nao_existe}'
+			},
+			dono
+		);
+		assert.equal(r.status, 200, r.txt);
+		assert.doesNotMatch(r.json.texto, /\{produto\}|\{pre[çc]o/i, r.json.texto);
+		assert.match(r.json.texto, /Por \*R\$ [\d.,]+\*/);
+		assert.match(r.json.texto, /\{nao_existe\}/, 'o que não existe fica (o editor avisa)');
+	}
+);
+
+await passo(
 	'modelos: trechos condicionais [[se …]] (loja, cupom, desconto, categoria, canal)',
 	async () => {
 		const of = (
