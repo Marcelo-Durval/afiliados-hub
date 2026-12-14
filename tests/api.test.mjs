@@ -799,6 +799,46 @@ await passo(
 		assert.match(p.texto, /89,90/);
 		const c = await req('POST', `/api/app/posts/${p.id}/acao`, { acao: 'cancelar' }, dono);
 		assert.equal(c.status, 200, c.txt);
+
+		// modelo alterado: posts agendados com ele ganham o texto novo (editados à mão, não)
+		const mod = await req(
+			'POST',
+			'/api/collections/modelos/records',
+			{ nome: 'Teste fila', variacoes: ['Versão A: {titulo}\n{link}'] },
+			dono
+		);
+		assert.equal(mod.status, 200, mod.txt);
+		const ag2 = await req(
+			'POST',
+			'/api/app/posts/agendar',
+			{ oferta: ok.json.id, grupos: [grupoCasa.id], quando: 'proximo', modelo: mod.json.id },
+			dono
+		);
+		assert.equal(ag2.json.criados.length, 1, ag2.txt);
+		const pid = ag2.json.criados[0].id;
+		const ler = async () =>
+			(await req('GET', `/api/collections/posts/records/${pid}`, null, dono)).json;
+		assert.match((await ler()).texto, /^Versão A: Fone/);
+		const up = await req(
+			'PATCH',
+			`/api/collections/modelos/records/${mod.json.id}`,
+			{ variacoes: ['Versão B: {produto} por {preço}\n{link}'] },
+			dono
+		);
+		assert.equal(up.status, 200, up.txt);
+		const depois = await ler();
+		assert.match(depois.texto, /^Versão B: Fone de teste sem API por R\$ 89,90/);
+		assert.ok(depois.texto.includes('/r/'), 'link continua');
+		await req('POST', `/api/app/posts/${pid}/acao`, { acao: 'editar', texto: 'Texto meu' }, dono);
+		await req(
+			'PATCH',
+			`/api/collections/modelos/records/${mod.json.id}`,
+			{ variacoes: ['Versão C\n{link}'] },
+			dono
+		);
+		assert.equal((await ler()).texto, 'Texto meu', 'editado à mão não muda');
+		await req('POST', `/api/app/posts/${pid}/acao`, { acao: 'cancelar' }, dono);
+		await req('DELETE', `/api/collections/modelos/records/${mod.json.id}`, null, dono);
 	}
 );
 

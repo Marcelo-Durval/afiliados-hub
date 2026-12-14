@@ -201,7 +201,28 @@
 					await pb.collection('modelos').update(m.id, { padrao: false });
 			}
 			aberto = false;
-			toast('Modelo salvo.', 'success');
+			let naFila = 0;
+			if (form.id) {
+				try {
+					naFila = (
+						await pb.collection('posts').getList(1, 1, {
+							filter: pb.filter(
+								"modelo = {:m} && texto_base != '' && (status = 'agendado' || status = 'erro')",
+								{ m: r.id }
+							),
+							fields: 'id'
+						})
+					).totalItems;
+				} catch {
+					/* só para a mensagem */
+				}
+			}
+			toast(
+				naFila
+					? `Modelo salvo — ${naFila} post(s) agendado(s) com ele já estão com o texto novo.`
+					: 'Modelo salvo.',
+				'success'
+			);
 			carregar();
 		} catch (e) {
 			toast(erroMsg(e), 'error');

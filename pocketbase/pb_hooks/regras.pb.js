@@ -129,3 +129,14 @@ onRecordCreateRequest((e) => {
 	}
 	e.next();
 }, 'users');
+
+// modelo alterado: os posts agendados com ele já saem com o texto novo
+onRecordAfterUpdateSuccess((e) => {
+	e.next();
+	try {
+		const n = require(`${__hooks}/lib/fila.js`).atualizarPostsDoModelo(e.app, e.record);
+		if (n) console.log(`[modelo] ${n} post(s) agendado(s) atualizados com "${e.record.getString('nome')}"`);
+	} catch (err) {
+		console.log('[modelo] posts agendados não atualizados', err);
+	}
+}, 'modelos');

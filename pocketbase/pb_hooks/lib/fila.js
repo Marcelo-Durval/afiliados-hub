@@ -275,6 +275,35 @@ function renderizarPost(oferta, base, url, grupo) {
 	return texto;
 }
 
+/**
+ * O modelo mudou: os posts ainda na fila que saíram dele (e não foram editados
+ * à mão) passam a usar o texto novo, na mesma variação. Devolve quantos mudaram.
+ */
+function atualizarPostsDoModelo(app, modeloRec) {
+	const modelo = require(`${__hooks}/lib/modelo.js`);
+	const vars = modelo.variacoesDe(modeloRec).map((v) => String(v || '').trim()).filter(Boolean);
+	if (!vars.length) return 0;
+	let feitos = 0;
+	const posts = app.findRecordsByFilter('posts', "modelo = {:m} && texto_base != '' && (status = 'agendado' || status = 'erro')", 'agendado_para', 5000, 0, { m: modeloRec.id });
+	for (const p of posts) {
+		try {
+			const idx = Math.max(0, p.getInt('variacao')) % vars.length;
+			const base = vars[idx];
+			if (base === p.getString('texto_base') && idx === p.getInt('variacao')) continue;
+			const oferta = app.findRecordById('ofertas', p.getString('oferta'));
+			const link = app.findRecordById('links', p.getString('link'));
+			p.set('texto_base', base);
+			p.set('variacao', idx);
+			p.set('texto', renderizarPost(oferta, base, urlDoLink(app, link), p.getString('grupo')));
+			app.save(p);
+			feitos++;
+		} catch (err) {
+			console.log('[modelo] não atualizou o post', p.id, err);
+		}
+	}
+	return feitos;
+}
+
 /** URL que vai no post para um registro de link (curto, ou o de afiliado se não houver domínio). */
 function urlDoLink(app, linkRec) {
 	const base = util().linkBase(app);
@@ -1082,4 +1111,4 @@ function destravar(app) {
 	return presos.length;
 }
 
-module.exports = { primeiroBuraco, simular, resumoLimite, reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
+module.exports = { atualizarPostsDoModelo, primeiroBuraco, simular, resumoLimite, reorganizarPeloLimite, encaixarNoLimite, limiteNoDia, ocupadosNoDia, enviadosHoje, intervaloMinutos, automaticosDesde, empurrarAutomaticos, lerHorarios, limiteDiario, avisosDoModelo, validarAntesDeEnviar, renderizarPost, urlDoLink, destinosDaCategoria, ajustarJanela, proximoHorario, escolherModelo, linkCurto, montarTexto, agendar, despachar, destravar, podeUsarGrupo };
