@@ -10,6 +10,10 @@
 	import PlataformaBadge from '$lib/components/PlataformaBadge.svelte';
 
 	let { cfg = $bindable() }: { cfg: any } = $props();
+	// mesma leitura do servidor (fila.js lerHorarios): HH:MM distintos
+	const qtdPico = $derived(
+		new Set(String(cfg?.envio_horarios || '').match(/([01]?\d|2[0-3]):([0-5]\d)/g) || []).size
+	);
 </script>
 
 <div class="grid items-start gap-4 lg:grid-cols-2">
@@ -31,6 +35,14 @@
 						placeholder="08:00, 12:00, 19:00, 21:00"
 					/>
 				</Field>
+				{#if qtdPico > 0}
+					<p class="mt-1.5 rounded-lg bg-yellow-soft px-3 py-2 text-[12px] text-fg">
+						<b>Atenção:</b> com horários de pico, cada canal recebe
+						<b>só {qtdPico} post(s) por dia</b>
+						— um em cada horário. O que passar disso vai para os dias seguintes (a janela e o intervalo
+						abaixo deixam de valer). Para postar o dia todo, apague este campo.
+					</p>
+				{/if}
 			</div>
 			<Field
 				label="Intervalo entre posts — mín. (min)"

@@ -106,7 +106,8 @@ routerAdd('GET', '/api/app/ml', (e) => {
 		redirect: u.linkBase(e.app) ? ml.redirectUri(e.app) : '',
 		tem_secret: !!u.segredo(e.app, 'ml_client_secret'),
 		matt_word: cfg.getString('ml_matt_word'),
-		matt_tool: cfg.getString('ml_matt_tool')
+		matt_tool: cfg.getString('ml_matt_tool'),
+		ultimo_erro: ml.ultimoErro(e.app)
 	});
 });
 
@@ -121,13 +122,23 @@ routerAdd('POST', '/api/app/ml/conectar', (e) => {
 routerAdd('GET', '/api/app/ml/callback', (e) => {
 	const q = e.request.url.query();
 	const ml = require(`${__hooks}/lib/plataformas/mercadolivre.js`);
-	if (q.get('error')) return e.redirect(302, '/configuracoes?ml=recusado');
+	const u = require(`${__hooks}/lib/util.js`);
+	// o erro fica registrado (auditoria + Configurações): antes só ia no endereço e se perdia
+	const falhou = (msg) => {
+		msg = String(msg || 'Falha ao conectar').slice(0, 400);
+		try {
+			ml.registrarErro(e.app, msg);
+		} catch (_) {}
+		u.auditar(e.app, '', 'ml.erro', 'Falha ao conectar o Mercado Livre: ' + msg, '');
+		return e.redirect(302, '/configuracoes?ml=erro&msg=' + encodeURIComponent(msg));
+	};
+	if (q.get('error')) return falhou(ml.explicarErroCallback(e.app, q.get('error'), q.get('error_description')));
 	try {
 		ml.concluirConexao(e.app, q.get('code'), q.get('state'));
-		require(`${__hooks}/lib/util.js`).auditar(e.app, '', 'config.segredo', 'Conectou a conta do Mercado Livre', '');
+		u.auditar(e.app, '', 'config.segredo', 'Conectou a conta do Mercado Livre', '');
 		return e.redirect(302, '/configuracoes?ml=ok');
 	} catch (err) {
-		return e.redirect(302, '/configuracoes?ml=erro&msg=' + encodeURIComponent(String((err && err.message) || err).slice(0, 200)));
+		return falhou((err && err.message) || err);
 	}
 });
 

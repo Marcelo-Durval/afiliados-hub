@@ -446,6 +446,7 @@ function buscarNasLojas(app, cfg, buscas, simular, log) {
 	}
 	for (const b of buscas) {
 		for (const loja of lojas) {
+			if (!b.palavra && !reg.tem(loja, 'busca_vazia')) continue; // Mercado Livre/Amazon só buscam com palavra
 			try {
 				const res = reg.obter(loja).buscarOfertas(app, { palavra: b.palavra, ordem: 'mais_vendidos', pagina: 1, limite: 50 });
 				if (simular) {

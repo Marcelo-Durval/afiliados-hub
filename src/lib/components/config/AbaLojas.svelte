@@ -37,6 +37,9 @@
 	let linkEtiqueta = $state('');
 	let conectandoMl = $state(false);
 	let testandoMl = $state(false);
+	/** Resultado do último “Testar” do ML: um item por etapa (conta, busca, preço, etiqueta). */
+	let passosMl = $state<{ nome: string; ok: boolean; detalhe: string }[]>([]);
+	let erroTesteMl = $state('');
 	let testando = $state(false);
 	let testandoAmazon = $state(false);
 
@@ -67,12 +70,27 @@
 	async function testarMl() {
 		testandoMl = true;
 		try {
+			erroTesteMl = '';
 			const r = await api('plataformas/mercadolivre/testar', {});
-			toast(r.exemplo, 'success');
+			passosMl = r.passos || [];
+			toast(
+				r.ok ? 'Mercado Livre OK' : 'O teste achou um problema — veja abaixo.',
+				r.ok ? 'success' : 'error'
+			);
 		} catch (e) {
-			toast(erroMsg(e), 'error');
+			passosMl = [];
+			erroTesteMl = erroMsg(e);
+			toast(erroTesteMl, 'error');
 		} finally {
 			testandoMl = false;
+		}
+	}
+	async function copiarRedirect() {
+		try {
+			await navigator.clipboard.writeText(ml?.redirect || '');
+			toast('URL copiada.', 'success');
+		} catch {
+			toast('Não consegui copiar — selecione e copie à mão.', 'error');
 		}
 	}
 	async function salvarEtiqueta() {
@@ -199,6 +217,28 @@
 				</li>
 			</ol>
 		</details>
+		{#if !ml?.conectado && ml?.ultimo_erro?.msg}
+			<div class="rounded-lg border border-red bg-red-soft px-3 py-2 text-[12.5px] text-red">
+				<b>Última tentativa de conexão falhou</b>
+				{#if ml.ultimo_erro.quando}<span class="text-fg-dim">
+						({dataHoraBR(ml.ultimo_erro.quando)})
+					</span>{/if}:
+				<span class="break-words">{ml.ultimo_erro.msg}</span>
+			</div>
+		{/if}
+		{#if ml?.redirect}
+			<Field
+				label="URL de redirecionamento (cadastre exatamente esta no app do Mercado Livre)"
+				hint="Precisa ser idêntica, com https e sem barra no final."
+			>
+				<div class="flex gap-2">
+					<input class="input mono min-w-0 flex-1" readonly value={ml.redirect} />
+					<button class="btn btn-ghost btn-sm" type="button" onclick={copiarRedirect}>
+						Copiar
+					</button>
+				</div>
+			</Field>
+		{/if}
 		<div class="grid gap-3 sm:grid-cols-2">
 			<Field label="App ID">
 				<input class="input mono" bind:value={cfg.ml_client_id} autocomplete="off" />
@@ -227,8 +267,22 @@
 				<button class="btn btn-sm" onclick={conectarMl} disabled={conectandoMl}>
 					{conectandoMl ? 'Abrindo…' : 'Salvar e conectar conta'}
 				</button>
+				<span class="text-[12px] text-fg-dim">
+					Clique uma vez só e conclua a autorização em até 15 minutos.
+				</span>
 			{/if}
 		</div>
+		{#if passosMl.length || erroTesteMl}
+			<ul class="space-y-1 rounded-lg border border-line-soft px-3 py-2 text-[12.5px]">
+				{#each passosMl as p (p.nome)}
+					<li class={p.ok ? '' : 'text-red'}>
+						<b>{p.ok ? '✓' : '✗'} {p.nome}:</b>
+						<span class="break-words">{p.detalhe}</span>
+					</li>
+				{/each}
+				{#if erroTesteMl}<li class="break-words text-red">{erroTesteMl}</li>{/if}
+			</ul>
+		{/if}
 		<div class="space-y-2 border-t border-line-soft pt-3">
 			<Field
 				label="Etiqueta de afiliado"

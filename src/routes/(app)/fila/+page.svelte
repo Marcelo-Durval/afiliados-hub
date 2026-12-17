@@ -214,7 +214,21 @@
 		if (grupo) f.push(pb.filter('grupo = {:g}', { g: grupo }));
 		if (loja) f.push(pb.filter('oferta.plataforma = {:p}', { p: loja }));
 		if (cats.length)
-			f.push('(' + cats.map((c) => pb.filter('oferta.categoria = {:c}', { c })).join(' || ') + ')');
+			// a categoria da oferta OU o canal da categoria: o post que está no
+			// canal "Kids & Baby" aparece no filtro Kids mesmo se a oferta
+			// estiver com outra categoria (ou nenhuma)
+			f.push(
+				'(' +
+					cats
+						.flatMap((c) => [
+							pb.filter('oferta.categoria = {:c}', { c }),
+							...(categorias.find((x) => x.id === c)?.destinos || []).map((g: string) =>
+								pb.filter('grupo = {:g}', { g })
+							)
+						])
+						.join(' || ') +
+					')'
+			);
 		const campo = abaAlvo === 'enviado' ? 'enviado_em' : 'agendado_para';
 		const [a, b] = faixa();
 		const pbData = (d: Date) => d.toISOString().replace('T', ' ');
@@ -369,7 +383,7 @@
 			.getFullList({ sort: 'nome', filter: 'ativo = true', fields: 'id,nome' })
 			.then((g) => (grupos = g));
 		pb.collection('categorias')
-			.getFullList({ sort: 'nome', fields: 'id,nome,cor' })
+			.getFullList({ sort: 'nome', fields: 'id,nome,cor,destinos' })
 			.then((c) => (categorias = c));
 		carregar();
 		let t: ReturnType<typeof setTimeout>;

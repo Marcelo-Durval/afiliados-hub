@@ -17,31 +17,77 @@ function semAcento(s) {
  * "aprendeu" (da mais específica para a mais geral), depois pelas palavras do título.
  */
 function categoriaAutomatica(app, titulo, shopeeCats) {
+	const r = pontuarCategorias(app, titulo, shopeeCats);
+	return r.length && r[0].pontos > 0 ? r[0].id : '';
+}
+
+/**
+ * Pontua cada categoria em vez de parar na primeira que "bate":
+ *  - palavras da categoria no título (palavra que está em várias
+ *    categorias vale menos; expressão de 2+ palavras vale mais);
+ *  - categoria da Shopee aprendida (vale pouco: um clique errado
+ *    no aprendizado não manda mais tudo para o canal errado);
+ *  - o que a equipe já aprovou: das ofertas aprovadas com a mesma
+ *    categoria da Shopee, quantas foram para cada categoria.
+ * Devolve [{ id, nome, pontos, motivos }] do maior para o menor.
+ */
+function pontuarCategorias(app, titulo, shopeeCats) {
 	const cats = app.findRecordsByFilter('categorias', 'ativa = true', 'nome', 200, 0);
-	const sc = (Array.isArray(shopeeCats) ? shopeeCats : []).map(String);
-	if (sc.length) {
-		for (let i = sc.length - 1; i >= 0; i--) {
-			for (const c of cats) {
-				let aprendidas = [];
-				try {
-					aprendidas = JSON.parse(c.getString('shopee_cats') || '[]');
-				} catch (_) {}
-				if (Array.isArray(aprendidas) && aprendidas.map(String).indexOf(sc[i]) >= 0) return c.id;
-			}
-		}
-	}
+	const sc = (Array.isArray(shopeeCats) ? shopeeCats : []).map(String).filter((x) => x && x !== '0');
 	const t = semAcento(titulo);
-	if (!t) return '';
-	for (const c of cats) {
-		const palavras = semAcento(c.getString('palavras'))
+	const listas = cats.map((c) =>
+		semAcento(c.getString('palavras'))
 			.split(/[,\n]/)
 			.map((p) => p.trim())
-			.filter((p) => p.length >= 3);
-		for (const p of palavras) {
-			if (temPalavra(t, p)) return c.id;
-		}
+			.filter((p) => p.length >= 3)
+	);
+	const emQuantas = {};
+	for (const l of listas) for (const p of l.filter((p, i) => l.indexOf(p) === i)) emQuantas[p] = (emQuantas[p] || 0) + 1;
+
+	// votos: ofertas aprovadas com a mesma categoria (folha) da Shopee
+	const votos = {};
+	let totalVotos = 0;
+	if (sc.length) {
+		try {
+			const aprovadas = app.findRecordsByFilter('ofertas', "status = 'aprovada' && categoria != '' && shopee_cats ~ {:f}", '-updated', 200, 0, { f: '"' + sc[sc.length - 1] + '"' });
+			for (const o of aprovadas) {
+				const k = o.getString('categoria');
+				votos[k] = (votos[k] || 0) + 1;
+				totalVotos++;
+			}
+		} catch (_) {}
 	}
-	return '';
+
+	const res = cats.map((c, ci) => {
+		let pontos = 0;
+		const motivos = [];
+		if (t) {
+			for (const p of listas[ci]) {
+				if (temPalavra(t, p)) {
+					pontos += (1 + 0.5 * (p.split(' ').length - 1)) / (emQuantas[p] || 1);
+					motivos.push(p);
+				}
+			}
+		}
+		let aprendidas = [];
+		try {
+			aprendidas = JSON.parse(c.getString('shopee_cats') || '[]');
+		} catch (_) {}
+		aprendidas = Array.isArray(aprendidas) ? aprendidas.map(String) : [];
+		for (let i = 0; i < sc.length; i++) {
+			if (aprendidas.indexOf(sc[i]) >= 0) {
+				pontos += i === sc.length - 1 ? 0.5 : 0.25;
+				motivos.push('categoria da Shopee aprendida');
+			}
+		}
+		if (totalVotos >= 2 && votos[c.id]) {
+			pontos += (2 * votos[c.id]) / totalVotos;
+			motivos.push(votos[c.id] + ' de ' + totalVotos + ' aprovadas parecidas');
+		}
+		return { id: c.id, nome: c.getString('nome'), pontos: Math.round(pontos * 100) / 100, motivos };
+	});
+	res.sort((a, b) => b.pontos - a.pontos);
+	return res;
 }
 
 /**
@@ -245,4 +291,4 @@ function catShopeeDe(rec) {
 	}
 }
 
-module.exports = { temPalavra, aprenderCategorias, catShopeeDe, resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };
+module.exports = { pontuarCategorias, temPalavra, aprenderCategorias, catShopeeDe, resumoMotivos, semAcento, categoriaAutomatica, gravar, gravarBusca, calcularScore, barrada, filtrosDaConfig };

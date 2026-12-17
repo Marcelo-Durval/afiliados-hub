@@ -48,6 +48,19 @@ routerAdd('POST', '/api/app/ofertas/buscar', (e) => {
 	// termos: a palavra digitada; se a Shopee não aceitar o filtro de categoria e não houver palavra,
 	// busca pelo nome de cada subcategoria (categoria inteira) ou da própria subcategoria
 	let termos = [String(b.palavra || '')];
+	// lojas que só buscam com palavra (Mercado Livre): sem palavra, usa as palavras de busca da categoria escolhida
+	if (!termos[0].trim() && !reg.tem(pid, 'busca_vazia') && b.categoria) {
+		try {
+			const dasCat = e.app
+				.findRecordById('categorias', b.categoria)
+				.getString('busca_palavras')
+				.split(/[\n,]/)
+				.map((x) => x.trim())
+				.filter(Boolean)
+				.slice(0, 5);
+			if (dasCat.length) termos = dasCat;
+		} catch (_) {}
+	}
 	let idx = 0;
 	let pg = Math.max(1, Number(b.pagina || 1));
 	let limitePaginas = maxPaginas;
@@ -535,6 +548,29 @@ routerAdd('POST', '/api/app/fontes/{id}/ler', (e) => {
 		pendentes: r.pendentes,
 		lida_antes: f.getString('ultima_leitura')
 	});
+});
+
+/**
+ * Por que a oferta cairia nesta categoria? Pontuação de cada categoria
+ * (palavras, categoria da Shopee aprendida, ofertas aprovadas parecidas).
+ * Body: { oferta } ou { titulo, shopee_cats }.
+ */
+routerAdd('POST', '/api/app/categorias/sugerir', (e) => {
+	const u = require(`${__hooks}/lib/util.js`);
+	const ofertas = require(`${__hooks}/lib/ofertas.js`);
+	u.exigir(e);
+	const b = e.requestInfo().body || {};
+	let titulo = String(b.titulo || '');
+	let sc = Array.isArray(b.shopee_cats) ? b.shopee_cats : [];
+	if (b.oferta) {
+		const o = e.app.findRecordById('ofertas', String(b.oferta));
+		titulo = o.getString('titulo');
+		try {
+			sc = JSON.parse(o.getString('shopee_cats') || '[]');
+		} catch (_) {}
+	}
+	const ranking = ofertas.pontuarCategorias(e.app, titulo, sc).filter((r) => r.pontos > 0);
+	return e.json(200, { categoria: ranking.length ? ranking[0].id : '', ranking });
 });
 
 /**

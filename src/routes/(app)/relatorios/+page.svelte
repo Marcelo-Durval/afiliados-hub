@@ -89,6 +89,16 @@
 	onMount(carregar);
 
 	async function aplicarHorarios() {
+		const hs = desemp.horarios_sugeridos;
+		if (
+			!confirm(
+				`Usar ${hs.join(', ')} como horários de pico?\n\n` +
+					`Atenção: com horários de pico cada canal recebe só ${hs.length} post(s) por dia, ` +
+					`um em cada horário. O que passar disso vai para os dias seguintes.\n` +
+					`Para voltar ao normal (janela + intervalo), apague os horários em Configurações → Envio.`
+			)
+		)
+			return;
 		try {
 			const cfg = await pb.collection('configuracoes').getFirstListItem('');
 			appState.config = await pb

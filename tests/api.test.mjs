@@ -2510,6 +2510,32 @@ await passo(
 		const terco = await manual('B0TERCO001', 'Kit 3 Terços de Madeira');
 		assert.equal(terco.categoria, cat.json.id, 'plural da palavra conta');
 
+		// pontuação: a palavra certa ganha da categoria da Shopee aprendida por engano
+		const errada = await req(
+			'POST',
+			'/api/collections/categorias/records',
+			{ nome: 'Eletro Teste', palavras: 'monitor', shopee_cats: ['777'], ativa: true },
+			dono
+		);
+		assert.equal(errada.status, 200, errada.txt);
+		const sug = await req(
+			'POST',
+			'/api/app/categorias/sugerir',
+			{ titulo: 'Terço São Bento', shopee_cats: ['1', '777'] },
+			dono
+		);
+		assert.equal(sug.status, 200, sug.txt);
+		assert.equal(sug.json.categoria, cat.json.id, sug.txt);
+		assert.ok(sug.json.ranking.some((r) => r.id === errada.json.id && r.pontos > 0));
+		const so = await req(
+			'POST',
+			'/api/app/categorias/sugerir',
+			{ titulo: 'Coisa qualquer', shopee_cats: ['1', '777'] },
+			dono
+		);
+		assert.equal(so.json.categoria, errada.json.id, 'sem palavra, vale a aprendida');
+		await req('DELETE', `/api/collections/categorias/records/${errada.json.id}`, null, dono);
+
 		// lote: categoria da Shopee que aparece uma vez só não é aprendida
 		const a = await manual('B0LOTE0001', 'Item A');
 		const b = await manual('B0LOTE0002', 'Item B');
@@ -3408,11 +3434,28 @@ await passo(
 		// state errado é recusado
 		let cb = await req('GET', '/api/app/ml/callback?code=code-ok&state=outro');
 		assert.match(cb.headers.get('location'), /ml=erro/);
+		// o erro fica guardado (Configurações mostra) e na auditoria
+		let stErro = (await req('GET', '/api/app/ml', null, dono)).json;
+		assert.match(stErro.ultimo_erro.msg, /Conectar de novo/);
+		cb = await req('GET', '/api/app/ml/callback?error=access_denied&error_description=negou');
+		assert.match(decodeURIComponent(cb.headers.get('location')), /Permitir/);
+		stErro = (await req('GET', '/api/app/ml', null, dono)).json;
+		assert.match(stErro.ultimo_erro.msg, /access_denied/);
+		const audMl = (
+			await req(
+				'GET',
+				`/api/collections/auditoria/records?filter=${encodeURIComponent("acao='ml.erro'")}`,
+				null,
+				dono
+			)
+		).json;
+		assert.ok(audMl.items.length >= 2, JSON.stringify(audMl));
 		cb = await req('GET', `/api/app/ml/callback?code=code-ok&state=${state}`);
 		assert.equal(cb.status, 302);
 		assert.equal(cb.headers.get('location'), '/configuracoes?ml=ok');
 		const st2 = (await req('GET', '/api/app/ml', null, dono)).json;
 		assert.equal(st2.conectado, true);
+		assert.equal(st2.ultimo_erro, null, 'conectar limpa o último erro');
 		assert.equal(st2.usuario, 'AFILIADO_TESTE');
 		assert.ok(
 			!JSON.stringify(
@@ -3546,10 +3589,21 @@ await passo(
 		);
 		assert.equal((await (await fetch('http://127.0.0.1:8787/_estado')).json()).ml.refreshes, 1);
 		await ctl({ mlExpirar: false });
-		assert.equal(
-			(await req('POST', '/api/app/plataformas/mercadolivre/testar', {}, dono)).json.ok,
-			true
+		const tst = (await req('POST', '/api/app/plataformas/mercadolivre/testar', {}, dono)).json;
+		assert.equal(tst.ok, true, JSON.stringify(tst));
+		assert.deepEqual(
+			tst.passos.map((p) => p.nome),
+			['Conta', 'Busca no catálogo', 'Preço do produto', 'Etiqueta de afiliado']
 		);
+		// busca no ML sem palavra: erro claro (antes voltava vazio, sem explicação)
+		const semPalavra = await req(
+			'POST',
+			'/api/app/ofertas/buscar',
+			{ plataforma: 'mercadolivre', palavra: '' },
+			dono
+		);
+		assert.equal(semPalavra.status, 400);
+		assert.match(semPalavra.json.message, /palavra-chave/);
 	}
 );
 

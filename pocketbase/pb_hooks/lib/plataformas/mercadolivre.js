@@ -123,12 +123,51 @@ function pedirToken(app, campos) {
 		}
 	}
 	if (res.statusCode >= 400 || !j.access_token) {
-		const e = new BadRequestError('O Mercado Livre recusou a autorização' + (j.message ? `: ${j.message}` : '') + '. Conecte a conta de novo.');
-		e.codigoMl = j.error || '';
+		const e = new BadRequestError(explicarErroToken(app, j || {}, res.statusCode));
+		e.codigoMl = (j && j.error) || '';
 		throw e;
 	}
 	void u;
 	return j;
+}
+
+/** Recusa do /oauth/token em português, com o que conferir no app do ML (o código original vai entre parênteses). */
+function explicarErroToken(app, j, status) {
+	const cod = String(j.error || '').toLowerCase();
+	const desc = String(j.error_description || j.message || '');
+	const txt = (cod + ' ' + desc).toLowerCase();
+	const original = [j.error, desc && desc !== j.error ? desc : ''].filter(Boolean).join(': ') || `HTTP ${status}`;
+	const url = redirectUri(app);
+	let msg;
+	if (cod === 'invalid_client') msg = 'O App ID e o Secret Key não conferem. Copie os dois do MESMO app no painel de desenvolvedores do Mercado Livre (sem espaços), salve e conecte de novo.';
+	else if (/code_verifier|code_challenge|pkce/.test(txt)) msg = 'A verificação de segurança (PKCE) falhou. Clique em Conectar de novo, uma vez só, e conclua a autorização em até 15 minutos.';
+	else if (/redirect/.test(txt)) msg = `A URL de redirecionamento cadastrada no app do Mercado Livre não é exatamente ${url}. Corrija no painel do ML e conecte de novo.`;
+	else if (cod === 'invalid_grant') msg = `O código de autorização venceu ou já foi usado, ou a URL de redirecionamento cadastrada no app do ML não é exatamente ${url}. Confira a URL e clique em Conectar de novo (uma vez só).`;
+	else if (cod === 'unauthorized_client' || cod === 'unsupported_grant_type' || /grant.?type/.test(txt))
+		msg = 'No app do Mercado Livre, marque os fluxos “Authorization Code” e “Refresh Token”, salve e conecte de novo.';
+	else if (cod === 'invalid_scope' || /scope/.test(txt)) msg = 'O app do Mercado Livre não tem as permissões necessárias: marque leitura (read) e acesso offline (offline_access), salve e conecte de novo.';
+	else msg = 'O Mercado Livre recusou a autorização. Confira o App ID, o Secret Key e a URL de redirecionamento e conecte de novo.';
+	return `${msg} (${original})`;
+}
+
+/** Erro que o ML mandou na volta da autorização (?error=…): mesmo texto claro. */
+function explicarErroCallback(app, erro, descricao) {
+	const cod = String(erro || '').toLowerCase();
+	if (cod === 'access_denied') return `A autorização foi recusada na tela do Mercado Livre. Clique em Conectar e escolha “Permitir”. (${erro}${descricao ? ': ' + descricao : ''})`;
+	return explicarErroToken(app, { error: erro, error_description: descricao }, 400);
+}
+
+/** Último erro de conexão (aparece em Configurações → Mercado Livre). */
+function registrarErro(app, msg) {
+	const u = util();
+	u.salvarSegredo(app, 'ml_ultimo_erro', msg ? JSON.stringify({ quando: new Date().toISOString(), msg: String(msg).slice(0, 500) }) : '');
+}
+function ultimoErro(app) {
+	try {
+		return JSON.parse(util().segredo(app, 'ml_ultimo_erro') || 'null');
+	} catch (_) {
+		return null;
+	}
 }
 
 /** Callback do OAuth: confere o state, troca o code por tokens e guarda o apelido da conta. */
@@ -136,7 +175,10 @@ function concluirConexao(app, code, state) {
 	const u = util();
 	const salvo = u.segredo(app, 'ml_state');
 	const [esperado, quando, verifier] = salvo.split(':');
-	if (!state || state !== esperado || Date.now() - num(quando) > 15 * 60000) throw new BadRequestError('Pedido de conexão vencido ou inválido. Tente conectar de novo.');
+	if (!code) throw new BadRequestError('O Mercado Livre voltou sem o código de autorização. Clique em Conectar de novo. (sem code)');
+	if (!state || !esperado || state !== esperado)
+		throw new BadRequestError('Pedido de conexão não encontrado: provavelmente clicou em Conectar mais de uma vez (só o último vale) ou trocou o App ID/Secret no meio. Clique em Conectar de novo, uma vez só. (state)');
+	if (Date.now() - num(quando) > 15 * 60000) throw new BadRequestError('Pedido de conexão vencido: passaram mais de 15 minutos desde o clique em Conectar. Clique em Conectar de novo, uma vez só. (state vencido)');
 	u.salvarSegredo(app, 'ml_state', '');
 	const cfg = u.config(app);
 	const j = pedirToken(app, {
@@ -148,6 +190,7 @@ function concluirConexao(app, code, state) {
 		code_verifier: verifier || ''
 	});
 	salvarTokens(app, j);
+	registrarErro(app, '');
 	let apelido = '';
 	try {
 		apelido = chamar(app, 'GET', '/users/me').json.nickname || '';
@@ -218,11 +261,21 @@ function chamar(app, metodo, caminho) {
 }
 
 function exigirOk(r, contexto) {
-	if (r.status >= 400) {
-		const msg = r.json && (r.json.message || r.json.error) ? `: ${r.json.message || r.json.error}` : '';
-		throw new BadRequestError(`${contexto} (Mercado Livre HTTP ${r.status})${msg}`);
-	}
+	if (r.status >= 400) throw new BadRequestError(descreverFalha(r, contexto));
 	return r.json || {};
+}
+
+/** Texto de uma resposta de erro da API, com a dica do que conferir quando é bloqueio (403). */
+function descreverFalha(r, contexto) {
+	const j = r.json || {};
+	const det = j.message || j.error || '';
+	const base = `${contexto} (Mercado Livre HTTP ${r.status}${det ? ': ' + det : ''})`;
+	if (r.status === 403)
+		return (
+			base +
+			'. O Mercado Livre bloqueou esta consulta para o seu app (PolicyAgent). Confira no painel de desenvolvedores do ML se o app está ativo, com as permissões de leitura marcadas, e conecte a conta de novo.'
+		);
+	return base;
 }
 
 // ------------------------------------------------------------------ links
@@ -448,18 +501,26 @@ function importarPorLink(app, url) {
 function buscarOfertas(app, opcoes) {
 	opcoes = opcoes || {};
 	const palavra = String(opcoes.palavra || '').trim();
-	if (!palavra) return { ofertas: [], temMais: false }; // o ML não tem "destaques" sem palavra pela API
+	// o ML não tem "destaques" sem palavra pela API
+	if (!palavra) throw new BadRequestError('No Mercado Livre a busca precisa de uma palavra-chave (ex.: fone bluetooth). Digite uma palavra ou escolha uma categoria com palavras de busca.');
 	const limite = Math.min(20, Math.max(1, Number(opcoes.limite || 20)));
 	const offset = (Math.max(1, Number(opcoes.pagina || 1)) - 1) * limite;
 	const r = chamar(app, 'GET', `/products/search?status=active&site_id=MLB&q=${encodeURIComponent(palavra)}&limit=${limite}&offset=${offset}`);
 	const j = exigirOk(r, 'A busca no Mercado Livre falhou');
 	const ofertas = [];
+	let falhas = 0;
+	let primeiroErro = '';
 	for (const p of j.results || []) {
 		try {
 			const o = produtoCatalogo(app, p.id, p.buy_box_winner ? p : null);
 			if (o) ofertas.push(o);
-		} catch (_) {}
+		} catch (err) {
+			falhas++;
+			if (!primeiroErro) primeiroErro = String((err && err.message) || err);
+		}
 	}
+	// todas as consultas de preço falharam: avisa (antes voltava vazio, sem explicação)
+	if (!ofertas.length && falhas && falhas === (j.results || []).length) throw new BadRequestError(primeiroErro);
 	const total = num(j.paging && j.paging.total);
 	return { ofertas: ofertas, temMais: offset + limite < total };
 }
@@ -469,14 +530,54 @@ function conversoes() {
 	return { itens: [], temMais: false, scrollId: '' };
 }
 
+/**
+ * Diagnóstico passo a passo: conta, busca no catálogo e preço de um produto.
+ * Mostra em qual etapa o ML bloqueia (status HTTP + mensagem).
+ */
 function testar(app) {
-	const r = chamar(app, 'GET', '/users/me');
-	const me = exigirOk(r, 'Não consegui ler a conta');
 	const cfg = util().config(app);
-	return {
-		ok: true,
-		exemplo: `Conectado como ${me.nickname || me.id}` + (cfg.getString('ml_matt_word') ? ` · etiqueta ${cfg.getString('ml_matt_word')}` : ' · falta a etiqueta de afiliado')
+	const passos = [];
+	const passo = (nome, fn) => {
+		try {
+			const r = fn();
+			passos.push({ nome, ok: true, detalhe: r.detalhe || '' });
+			return r;
+		} catch (err) {
+			passos.push({ nome, ok: false, detalhe: String((err && err.message) || err).slice(0, 300) });
+			return null;
+		}
 	};
+	const me = passo('Conta', () => {
+		const j = exigirOk(chamar(app, 'GET', '/users/me'), 'Não consegui ler a conta');
+		return { detalhe: `conectado como ${j.nickname || j.id}`, j };
+	});
+	let produtoId = '';
+	if (me)
+		passo('Busca no catálogo', () => {
+			const j = exigirOk(chamar(app, 'GET', '/products/search?status=active&site_id=MLB&q=fone&limit=1'), 'A busca no catálogo falhou');
+			const p = (j.results || [])[0];
+			if (!p) throw new BadRequestError('A busca por “fone” não trouxe nenhum produto');
+			produtoId = p.id;
+			return { detalhe: `${num(j.paging && j.paging.total)} produtos para “fone”` };
+		});
+	if (produtoId)
+		passo('Preço do produto', () => {
+			// mesmo caminho da busca: ganhador do produto ou, sem ele, o primeiro anúncio
+			const p = exigirOk(chamar(app, 'GET', `/products/${encodeURIComponent(produtoId)}`), 'Não consegui ler o produto');
+			let it = p.buy_box_winner;
+			if (!it) {
+				const r = chamar(app, 'GET', `/products/${encodeURIComponent(produtoId)}/items?limit=1`);
+				if (r.status !== 404) it = (exigirOk(r, 'Não consegui ler o preço do produto').results || [])[0];
+			}
+			if (!it) return { detalhe: `${produtoId} sem anúncio ativo no momento` };
+			return { detalhe: `${produtoId}: R$ ${num(it.price).toFixed(2).replace('.', ',')}` };
+		});
+	const etiqueta = cfg.getString('ml_matt_word');
+	passos.push({ nome: 'Etiqueta de afiliado', ok: !!etiqueta, detalhe: etiqueta ? etiqueta : 'falta colar um link do Gerador de links' });
+	const falhou = passos.filter((p) => !p.ok);
+	const resumo = passos.map((p) => `${p.ok ? '✓' : '✗'} ${p.nome}: ${p.detalhe}`).join(' · ');
+	if (!me) throw new BadRequestError(resumo);
+	return { ok: !falhou.length, exemplo: resumo, passos };
 }
 
 module.exports = {
@@ -488,6 +589,9 @@ module.exports = {
 	etiquetaDoLink,
 	urlConectar,
 	concluirConexao,
+	explicarErroCallback,
+	registrarErro,
+	ultimoErro,
 	desconectar,
 	conectado,
 	redirectUri,
