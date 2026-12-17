@@ -456,6 +456,12 @@ function produtoCatalogo(app, id, jaTemDados) {
 			if (r2.status < 400 && r2.json && r2.json.results && r2.json.results.length) bw = r2.json.results[0];
 		} catch (_) {}
 	}
+	// sem vencedor e sem acesso aos anúncios (o ML bloqueia /items para muitos apps):
+	// usa o menor preço da faixa do produto, quando o ML informa
+	if (!bw) {
+		const min = precoDaFaixa(p);
+		if (min > 0) bw = { price: min };
+	}
 	if (!bw || !(num(bw.price) > 0)) return null;
 	return montar({
 		item_id: String(p.id || id),
@@ -470,6 +476,17 @@ function produtoCatalogo(app, id, jaTemDados) {
 		link_produto: p.permalink || `https://www.mercadolivre.com.br/p/${p.id || id}`,
 		categoria: p.domain_id || bw.category_id
 	});
+}
+
+/** Menor preço da faixa do produto (buy_box_winner_price_range / price_range), 0 se não houver. */
+function precoDaFaixa(p) {
+	for (const k of ['buy_box_winner_price_range', 'price_range']) {
+		const f = p && p[k];
+		if (!f) continue;
+		const v = num((f.min && (f.min.price || f.min.amount)) || f.min_price || f.min);
+		if (v > 0) return v;
+	}
+	return 0;
 }
 
 /** Mesmo contrato da Shopee: (itemId, shopId) → Oferta ou null. */
@@ -543,7 +560,7 @@ function testar(app) {
 			passos.push({ nome, ok: true, detalhe: r.detalhe || '' });
 			return r;
 		} catch (err) {
-			passos.push({ nome, ok: false, detalhe: String((err && err.message) || err).slice(0, 300) });
+			passos.push({ nome, ok: false, detalhe: String((err && err.message) || err).slice(0, 700) });
 			return null;
 		}
 	};
@@ -562,15 +579,46 @@ function testar(app) {
 		});
 	if (produtoId)
 		passo('Preço do produto', () => {
-			// mesmo caminho da busca: ganhador do produto ou, sem ele, o primeiro anúncio
-			const p = exigirOk(chamar(app, 'GET', `/products/${encodeURIComponent(produtoId)}`), 'Não consegui ler o produto');
-			let it = p.buy_box_winner;
-			if (!it) {
-				const r = chamar(app, 'GET', `/products/${encodeURIComponent(produtoId)}/items?limit=1`);
-				if (r.status !== 404) it = (exigirOk(r, 'Não consegui ler o preço do produto').results || [])[0];
+			// 10 produtos de "fone": quantos o ML entrega com preço para este app
+			const j = exigirOk(chamar(app, 'GET', '/products/search?status=active&site_id=MLB&q=fone&limit=10'), 'A busca no catálogo falhou');
+			let comVencedor = 0;
+			let comFaixa = 0;
+			let semPreco = 0;
+			let erroProduto = '';
+			let exemplo = '';
+			let itemId = '';
+			const chaves = {};
+			for (const r of j.results || []) {
+				const rp = chamar(app, 'GET', `/products/${encodeURIComponent(r.id)}`);
+				if (rp.status >= 400) {
+					if (!erroProduto) erroProduto = `HTTP ${rp.status}`;
+					continue;
+				}
+				const p = rp.json || {};
+				for (const k of Object.keys(p)) if (/price|winner/i.test(k)) chaves[k] = true;
+				if (p.buy_box_winner && num(p.buy_box_winner.price) > 0) {
+					comVencedor++;
+					if (!itemId) itemId = p.buy_box_winner.item_id || '';
+					if (!exemplo) exemplo = `${p.id}: R$ ${num(p.buy_box_winner.price).toFixed(2).replace('.', ',')}`;
+				} else if (precoDaFaixa(p) > 0) comFaixa++;
+				else semPreco++;
 			}
-			if (!it) return { detalhe: `${produtoId} sem anúncio ativo no momento` };
-			return { detalhe: `${produtoId}: R$ ${num(it.price).toFixed(2).replace('.', ',')}` };
+			const st = (c) => {
+				try {
+					return chamar(app, 'GET', c).status;
+				} catch (_) {
+					return 'falhou';
+				}
+			};
+			const tecnico =
+				`anúncios do produto: HTTP ${st(`/products/${encodeURIComponent(produtoId)}/items?limit=1`)}` +
+				(itemId ? ` · anúncio: HTTP ${st(`/items/${encodeURIComponent(itemId)}`)}` : '') +
+				` · busca do site: HTTP ${st('/sites/MLB/search?q=fone&limit=1')}` +
+				` · campos de preço: ${Object.keys(chaves).join(', ') || 'nenhum'}` +
+				(erroProduto ? ` · leitura do produto: ${erroProduto}` : '');
+			const det = `de 10 produtos, ${comVencedor} com preço do vendedor e ${comFaixa} com faixa de preço; ${semPreco} sem preço liberado para o app${exemplo ? ' (ex.: ' + exemplo + ')' : ''}. Técnico: ${tecnico}`;
+			if (!comVencedor && !comFaixa) throw new BadRequestError('O Mercado Livre não liberou o preço de nenhum produto para o seu app — ' + det);
+			return { detalhe: det };
 		});
 	const etiqueta = cfg.getString('ml_matt_word');
 	passos.push({ nome: 'Etiqueta de afiliado', ok: !!etiqueta, detalhe: etiqueta ? etiqueta : 'falta colar um link do Gerador de links' });
